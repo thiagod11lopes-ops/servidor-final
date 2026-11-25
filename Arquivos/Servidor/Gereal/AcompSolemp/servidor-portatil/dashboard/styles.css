@@ -1500,6 +1500,140 @@ button.pill {
   padding: 0.35rem 0.1rem;
 }
 
+.modal-card-cadastrados {
+  width: min(640px, 94vw);
+}
+
+.cadastrados-hint {
+  margin: 0 0 0.75rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.cadastrados-list {
+  max-height: 56vh;
+}
+
+.cadastrado-row {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.cadastrado-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.cadastrado-info {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.cadastrado-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.password-mask {
+  min-width: 5.5rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.12em;
+  user-select: none;
+}
+
+.password-mask.is-empty {
+  letter-spacing: 0;
+  font-family: var(--font);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.btn-alterar-senha {
+  appearance: none;
+  border: 1px solid rgba(122, 168, 146, 0.35);
+  background: rgba(85, 139, 113, 0.14);
+  color: var(--accent-bright);
+  font-family: var(--font);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.35rem 0.65rem;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-alterar-senha:hover:not(:disabled) {
+  background: rgba(85, 139, 113, 0.28);
+}
+
+.btn-alterar-senha:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cadastrado-reset {
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.cadastrado-reset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.cadastrado-reset input {
+  flex: 1 1 140px;
+  min-width: 0;
+  appearance: none;
+  border: 1px solid var(--panel-border);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  outline: none;
+}
+
+.cadastrado-reset input:focus {
+  border-color: rgba(122, 168, 146, 0.55);
+}
+
+.cadastrado-reset-msg {
+  margin: 0;
+  font-size: 0.68rem;
+  color: #f0a8a8;
+}
+
+.cadastrado-reset-msg.is-ok {
+  color: var(--accent-bright);
+}
+
+.modal-ok {
+  margin: 0 0 0.65rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  border: 1px solid rgba(122, 168, 146, 0.35);
+  background: rgba(85, 139, 113, 0.12);
+  color: var(--accent-bright);
+  font-size: 0.74rem;
+}
+
 @media (max-width: 1100px) {
   body.shell {
     height: auto;

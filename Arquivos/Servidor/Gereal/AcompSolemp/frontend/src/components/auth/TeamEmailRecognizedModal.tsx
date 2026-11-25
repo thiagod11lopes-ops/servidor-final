@@ -52,7 +52,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 /**
  * Primeiro acesso: e-mail liberado pelo gestor, usuário ainda sem login/senha.
  * Sim → entra no sistema do gestor (setor cadastrado).
- * Não → cadastro de senha para criar Portal do Gestor próprio.
+ * Não → remove o convite. A senha só existe se o gestor cadastrar de novo.
  */
 export function TeamEmailRecognizedModal({
   open,
@@ -180,11 +180,11 @@ export function TeamEmailRecognizedModal({
         color="text.secondary"
         sx={{ display: 'block', mb: error ? 1.5 : 0, lineHeight: 1.45 }}
       >
-        <strong>Sim</strong> — você cria a senha e entra no sistema do gestor
-        no setor cadastrado.
+        <strong>Sim</strong> — abre Cadastrar senha e entra no setor que o
+        gestor cadastrou.
         {' '}
-        <strong>Não</strong> — remove o convite e abre o cadastro de senha para
-        criar seu próprio login e banco de dados como Gestor.
+        <strong>Não</strong> — remove o convite. Sem novo cadastro do gestor,
+        este e-mail não cria senha.
       </Typography>
 
       {error && (

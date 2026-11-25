@@ -2,13 +2,13 @@ import path from 'path'
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
-// GitHub Pages: base path = nome do repositório no GitHub (ainda AcompSolemp).
-// A marca do produto é AcompOPMS; só altere repoName se o repositório for renomeado.
+// GitHub Pages: base path = nome do repositório. GITHUB_PAGES_BASE sobrescreve.
 const repoName = 'AcompSolemp'
 const isGitHubPages = process.env.GITHUB_PAGES === 'true'
+const pagesBase = (process.env.GITHUB_PAGES_BASE || `/${repoName}/`).replace(/\/?$/, '/')
 
 export default defineConfig({
-  base: isGitHubPages ? `/${repoName}/` : '/',
+  base: isGitHubPages ? pagesBase : '/',
   plugins: [react()],
   resolve: {
     alias: {
@@ -25,6 +25,12 @@ export default defineConfig({
         target: 'http://127.0.0.1:9788',
         changeOrigin: true,
       },
+      // Supabase local: o navegador em :5173 fala com o Vite, que encaminha ao Kong.
+      '/auth': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/rest': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/realtime': { target: 'http://127.0.0.1:8000', changeOrigin: true, ws: true },
+      '/storage': { target: 'http://127.0.0.1:8000', changeOrigin: true },
+      '/functions': { target: 'http://127.0.0.1:8000', changeOrigin: true },
     },
   },
   test: {

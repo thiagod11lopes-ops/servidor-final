@@ -1235,6 +1235,81 @@ function renderEmailList(ul, items, emptyText) {
   })
 }
 
+function closeCadastradoResetForms(exceptLi) {
+  document.querySelectorAll('#list-cadastrados .cadastrado-reset').forEach((form) => {
+    const li = form.closest('li')
+    if (exceptLi && li === exceptLi) return
+    form.hidden = true
+    const msg = form.querySelector('.cadastrado-reset-msg')
+    if (msg) {
+      msg.hidden = true
+      msg.textContent = ''
+      msg.classList.remove('is-ok')
+    }
+    form.querySelectorAll('input').forEach((input) => {
+      input.value = ''
+    })
+  })
+}
+
+function renderCadastradosList(ul, items, emptyText) {
+  ul.innerHTML = ''
+  if (!items || !items.length) {
+    const li = document.createElement('li')
+    li.className = 'email-empty'
+    li.textContent = emptyText
+    ul.appendChild(li)
+    return
+  }
+
+  items.forEach((item) => {
+    const li = document.createElement('li')
+    li.className = 'cadastrado-row'
+    li.dataset.email = item.email || ''
+
+    const nome = item.nome ? ` · ${item.nome}` : ''
+    const login = item.lastSignInAt ? ` · último login ${item.lastSignInAt}` : ''
+    const hasPassword = Boolean(item.hasPassword)
+    const maskText = hasPassword ? '••••••••' : 'Ainda sem senha'
+    const meta = `${item.perfil || 'USUARIO'}${nome}${login}${
+      hasPassword ? '' : ' · defina no AcompOPMS'
+    }`
+
+    li.innerHTML = `
+      <div class="cadastrado-main">
+        <div class="cadastrado-info">
+          <div class="em">${escapeHtml(item.email || '')}</div>
+          <div class="meta">${escapeHtml(meta)}</div>
+        </div>
+        <div class="cadastrado-actions">
+          <span class="password-mask${hasPassword ? '' : ' is-empty'}" aria-hidden="true">${maskText}</span>
+          <button
+            type="button"
+            class="btn-alterar-senha"
+            data-alterar-senha
+            ${hasPassword ? '' : 'disabled'}
+            title="${
+              hasPassword
+                ? 'Alterar senha deste e-mail'
+                : 'A primeira senha é criada no AcompOPMS'
+            }"
+          >Alterar senha</button>
+        </div>
+      </div>
+      <form class="cadastrado-reset" hidden autocomplete="off">
+        <div class="cadastrado-reset-row">
+          <input type="password" name="password" placeholder="Nova senha" minlength="6" required />
+          <input type="password" name="confirm" placeholder="Confirmar senha" minlength="6" required />
+          <button type="submit" class="btn-refresh">Salvar</button>
+          <button type="button" class="btn-ghost" data-cancel-reset>Cancelar</button>
+        </div>
+        <p class="cadastrado-reset-msg" hidden></p>
+      </form>
+    `
+    ul.appendChild(li)
+  })
+}
+
 let activeDetailTarget = null
 
 function closeEmailsModal() {
@@ -1289,17 +1364,22 @@ function openDetailModal(btn) {
 async function openEmailsModal() {
   const modal = $('modal-emails')
   const err = $('modal-emails-error')
+  const ok = $('modal-emails-ok')
+  const list = $('list-cadastrados')
   modal.hidden = false
   err.hidden = true
   err.textContent = ''
-  $('list-logged-in').innerHTML = '<li class="email-empty">Carregando…</li>'
-  $('list-pending').innerHTML = '<li class="email-empty">Carregando…</li>'
+  if (ok) {
+    ok.hidden = true
+    ok.textContent = ''
+  }
+  list.innerHTML = '<li class="email-empty">Carregando…</li>'
   try {
     const res = await fetch('/api/gestor-emails', { cache: 'no-store' })
     const data = await res.json()
     $('modal-emails-sub').textContent = data.gestorEmail
       ? `Equipe do gestor ${data.gestorEmail}`
-      : 'Cadastrados pelo gestor'
+      : 'E-mails cadastrados pelo gestor'
     if (data.error) {
       err.hidden = false
       err.textContent = data.error
@@ -1307,14 +1387,133 @@ async function openEmailsModal() {
       err.hidden = true
       err.textContent = ''
     }
-    renderEmailList($('list-logged-in'), data.loggedIn, 'Nenhum e-mail com login ainda.')
-    renderEmailList($('list-pending'), data.pending, 'Nenhum cadastro pendente de primeiro login.')
+    const items =
+      Array.isArray(data.cadastrados) && data.cadastrados.length
+        ? data.cadastrados
+        : [...(data.loggedIn || []), ...(data.pending || [])]
+    renderCadastradosList(list, items, 'Nenhum e-mail cadastrado pelo gestor ainda.')
   } catch (e) {
     err.hidden = false
     err.textContent = e instanceof Error ? e.message : 'Falha ao carregar e-mails'
-    renderEmailList($('list-logged-in'), [], '—')
-    renderEmailList($('list-pending'), [], '—')
+    renderCadastradosList(list, [], '—')
   }
+}
+
+async function saveCadastradoPassword(li, form) {
+  const email = (li.dataset.email || '').trim().toLowerCase()
+  const password = (form.password.value || '').trim()
+  const confirm = (form.confirm.value || '').trim()
+  const msg = form.querySelector('.cadastrado-reset-msg')
+  const okBanner = $('modal-emails-ok')
+  const errBanner = $('modal-emails-error')
+  const submitBtn = form.querySelector('button[type="submit"]')
+
+  const showFormError = (text) => {
+    if (!msg) return
+    msg.hidden = false
+    msg.classList.remove('is-ok')
+    msg.textContent = text
+  }
+
+  if (!email) {
+    showFormError('E-mail inválido.')
+    return
+  }
+  if (password.length < 6) {
+    showFormError('A nova senha deve ter pelo menos 6 caracteres.')
+    return
+  }
+  if (password !== confirm) {
+    showFormError('As senhas não coincidem.')
+    return
+  }
+
+  if (submitBtn) submitBtn.disabled = true
+  if (msg) {
+    msg.hidden = true
+    msg.textContent = ''
+    msg.classList.remove('is-ok')
+  }
+  if (okBanner) {
+    okBanner.hidden = true
+    okBanner.textContent = ''
+  }
+  if (errBanner) {
+    errBanner.hidden = true
+    errBanner.textContent = ''
+  }
+
+  try {
+    const res = await fetch('/api/gestor-reset-password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    form.hidden = true
+    form.password.value = ''
+    form.confirm.value = ''
+    if (okBanner) {
+      okBanner.hidden = false
+      okBanner.textContent = `Senha alterada para ${email}.`
+    }
+  } catch (e) {
+    showFormError(e instanceof Error ? e.message : 'Falha ao alterar a senha')
+  } finally {
+    if (submitBtn) submitBtn.disabled = false
+  }
+}
+
+function wireCadastradosModal() {
+  const list = $('list-cadastrados')
+  if (!list || list.dataset.wired === '1') return
+  list.dataset.wired = '1'
+
+  list.addEventListener('click', (ev) => {
+    const target = ev.target
+    if (!(target instanceof Element)) return
+
+    const cancelBtn = target.closest('[data-cancel-reset]')
+    if (cancelBtn) {
+      const form = cancelBtn.closest('.cadastrado-reset')
+      if (form) {
+        form.hidden = true
+        form.querySelectorAll('input').forEach((input) => {
+          input.value = ''
+        })
+        const msg = form.querySelector('.cadastrado-reset-msg')
+        if (msg) {
+          msg.hidden = true
+          msg.textContent = ''
+          msg.classList.remove('is-ok')
+        }
+      }
+      return
+    }
+
+    const alterBtn = target.closest('[data-alterar-senha]')
+    if (!alterBtn || alterBtn.disabled) return
+    const li = alterBtn.closest('li')
+    if (!li) return
+    const form = li.querySelector('.cadastrado-reset')
+    if (!form) return
+    closeCadastradoResetForms(li)
+    form.hidden = !form.hidden
+    if (!form.hidden) {
+      const first = form.querySelector('input[name="password"]')
+      if (first) first.focus()
+    }
+  })
+
+  list.addEventListener('submit', (ev) => {
+    const form = ev.target
+    if (!(form instanceof HTMLFormElement) || !form.classList.contains('cadastrado-reset')) return
+    ev.preventDefault()
+    const li = form.closest('li')
+    if (!li) return
+    void saveCadastradoPassword(li, form)
+  })
 }
 
 function wireDetailPanels() {
@@ -1384,6 +1583,7 @@ function boot() {
   window.addEventListener('resize', () => fitAddressFont($('stat-alias')))
   $('form-gestor').addEventListener('submit', (ev) => void saveGestorConfig(ev))
   $('btn-open-emails').addEventListener('click', () => void openEmailsModal())
+  wireCadastradosModal()
   document.querySelectorAll('[data-close-modal]').forEach((el) => {
     el.addEventListener('click', closeEmailsModal)
   })

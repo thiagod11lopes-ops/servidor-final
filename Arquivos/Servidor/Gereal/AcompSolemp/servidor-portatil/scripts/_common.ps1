@@ -109,6 +109,14 @@ function Get-AnonKeyFromSupabase([string]$DockerDir) {
   return ($line -replace '^\s*ANON_KEY=', '').Trim()
 }
 
+function Get-ServiceRoleKeyFromSupabase([string]$DockerDir) {
+  $envFile = Join-Path $DockerDir '.env'
+  if (-not (Test-Path $envFile)) { throw "Não achei .env em $DockerDir" }
+  $line = Get-Content $envFile -Encoding UTF8 | Where-Object { $_ -match '^\s*SERVICE_ROLE_KEY=' } | Select-Object -First 1
+  if (-not $line) { throw "SERVICE_ROLE_KEY não encontrada em $envFile" }
+  return ($line -replace '^\s*SERVICE_ROLE_KEY=', '').Trim()
+}
+
 function Test-DockerRunning {
   $prev = $ErrorActionPreference
   $ErrorActionPreference = 'SilentlyContinue'

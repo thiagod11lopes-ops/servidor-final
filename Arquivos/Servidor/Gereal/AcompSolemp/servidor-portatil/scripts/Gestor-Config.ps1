@@ -356,10 +356,11 @@ function Get-GestorTeamEmailLists {
   $gestor = [string]$cfg.gestorEmail
   if (-not $gestor) {
     return @{
-      gestorEmail = ''
-      loggedIn    = @()
-      pending     = @()
-      error       = 'Salve o e-mail do gestor no card acima (o mesmo com que voce entra no Portal do Gestor).'
+      gestorEmail  = ''
+      loggedIn     = @()
+      pending      = @()
+      cadastrados  = @()
+      error        = 'Salve o e-mail do gestor no card acima (o mesmo com que voce entra no Portal do Gestor).'
     }
   }
 
@@ -391,10 +392,11 @@ LIMIT 2;
 
   if (-not $tenantId) {
     return @{
-      gestorEmail = $gestor
-      loggedIn    = @()
-      pending     = @()
-      error       = "Nao achei organizacao para o gestor '$gestor'. Confira se o e-mail salvo e o mesmo do Portal do Gestor."
+      gestorEmail  = $gestor
+      loggedIn     = @()
+      pending      = @()
+      cadastrados  = @()
+      error        = "Nao achei organizacao para o gestor '$gestor'. Confira se o e-mail salvo e o mesmo do Portal do Gestor."
     }
   }
 
@@ -408,7 +410,9 @@ SELECT
     WHEN u.id IS NOT NULL AND u.last_sign_in_at IS NOT NULL THEN '1'
     ELSE '0'
   END,
-  coalesce(to_char(u.last_sign_in_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI'), '')
+  coalesce(to_char(u.last_sign_in_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI'), ''),
+  CASE WHEN u.id IS NOT NULL THEN '1' ELSE '0' END,
+  coalesce(u.id::text, '')
 FROM public.email_access ea
 LEFT JOIN auth.users u ON lower(u.email) = lower(trim(ea.email))
 WHERE ea.tenant_id = '$tenantSql'::uuid
@@ -419,24 +423,98 @@ ORDER BY lower(trim(ea.email));
 
   $loggedIn = @()
   $pending = @()
+  $cadastrados = @()
   foreach ($line in @($rows)) {
     if (-not $line -or -not "$line".Trim()) { continue }
-    $p = "$line" -split '\|', 5
+    $p = "$line" -split '\|', 7
     if ($p.Count -lt 4) { continue }
+    $hasPassword = ($p.Count -gt 5 -and $p[5] -eq '1')
     $item = [pscustomobject]@{
       email        = $p[0]
       perfil       = $p[1]
       nome         = $p[2]
       lastSignInAt = if ($p.Count -gt 4) { $p[4] } else { '' }
+      hasPassword  = $hasPassword
+      userId       = if ($p.Count -gt 6) { $p[6] } else { '' }
+      passwordMask = if ($hasPassword) { '••••••••' } else { '' }
     }
+    $cadastrados += $item
     if ($p[3] -eq '1') { $loggedIn += $item } else { $pending += $item }
   }
 
   return @{
-    gestorEmail = $gestor
-    loggedIn    = @($loggedIn)
-    pending     = @($pending)
-    error       = ''
+    gestorEmail  = $gestor
+    loggedIn     = @($loggedIn)
+    pending      = @($pending)
+    cadastrados  = @($cadastrados)
+    error        = ''
+  }
+}
+
+function Set-GestorTeamUserPassword([string]$Email, [string]$Password) {
+  $e = ([string]$Email).Trim().ToLowerInvariant()
+  if (-not $e) { throw 'Informe o e-mail.' }
+  if (-not (Test-MarinhaEmail $e)) {
+    throw 'O e-mail deve ser @marinha.mil.br.'
+  }
+  $pwd = [string]$Password
+  if ($pwd.Length -lt 6) {
+    throw 'A nova senha deve ter pelo menos 6 caracteres.'
+  }
+
+  $lists = Get-GestorTeamEmailLists
+  if ($lists.error) { throw [string]$lists.error }
+  $row = @($lists.cadastrados) | Where-Object {
+    ([string]$_.email).Trim().ToLowerInvariant() -eq $e
+  } | Select-Object -First 1
+  if (-not $row) {
+    throw 'Este e-mail nao foi cadastrado pelo gestor.'
+  }
+  if (-not $row.hasPassword -or -not $row.userId) {
+    throw 'Este e-mail ainda nao tem senha. A primeira senha e criada no AcompOPMS em Cadastrar senha.'
+  }
+
+  $cfg = Import-ServidorConfig
+  $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
+  $port = [string]$cfg.SUPABASE_PORT
+  if (-not $port) { $port = '8000' }
+  $serviceKey = Get-ServiceRoleKeyFromSupabase $dockerDir
+  $bodyObj = @{ password = $pwd }
+  $bodyJson = $bodyObj | ConvertTo-Json -Compress
+  $tmpBody = Join-Path $env:TEMP ("acomp-reset-pwd-" + [guid]::NewGuid().ToString('N') + '.json')
+  $tmpOut = Join-Path $env:TEMP ("acomp-reset-pwd-out-" + [guid]::NewGuid().ToString('N') + '.txt')
+  $tmpErr = Join-Path $env:TEMP ("acomp-reset-pwd-err-" + [guid]::NewGuid().ToString('N') + '.txt')
+  try {
+    [System.IO.File]::WriteAllText($tmpBody, $bodyJson, [System.Text.UTF8Encoding]::new($false))
+    $url = "http://127.0.0.1:$port/auth/v1/admin/users/$($row.userId)"
+    $code = & curl.exe -sS -o $tmpOut -w '%{http_code}' -X PUT $url `
+      -H "apikey: $serviceKey" `
+      -H "Authorization: Bearer $serviceKey" `
+      -H 'Content-Type: application/json' `
+      --data-binary "@$tmpBody" 2>$tmpErr
+    $outText = ''
+    if (Test-Path $tmpOut) { $outText = [System.IO.File]::ReadAllText($tmpOut) }
+    if ("$code" -ne '200') {
+      $detail = $outText
+      try {
+        $parsed = $outText | ConvertFrom-Json
+        if ($parsed.msg) { $detail = [string]$parsed.msg }
+        elseif ($parsed.message) { $detail = [string]$parsed.message }
+        elseif ($parsed.error_description) { $detail = [string]$parsed.error_description }
+      } catch { }
+      if (-not $detail) {
+        $errText = if (Test-Path $tmpErr) { [System.IO.File]::ReadAllText($tmpErr) } else { '' }
+        $detail = if ($errText) { $errText.Trim() } else { "HTTP $code" }
+      }
+      throw "Nao foi possivel alterar a senha: $detail"
+    }
+  } finally {
+    Remove-Item $tmpBody, $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+  }
+
+  return @{
+    ok    = $true
+    email = $e
   }
 }
 

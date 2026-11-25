@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authService } from '@/services/authService'
 import { useSupabaseDataSource } from '@/config/dataSource'
+import { env } from '@/config/env'
 import { isMarinhaEmail, normalizeEmailKey } from '@/utils/email'
 import { loginPerfilLabel } from '@/utils/loginPerfis'
 import {
@@ -19,6 +20,12 @@ const PERFIS_EQUIPE = [
   'FINANCEIRO',
   'EMPENHADO',
 ] as const
+
+function isServidorGestorEmail(email: string): boolean {
+  const allowed = env.allowedGestorEmail
+  if (!allowed) return false
+  return normalizeEmailKey(email) === allowed
+}
 
 function resolveTeamPerfis(access: {
   perfil?: string
@@ -65,6 +72,7 @@ export function useTeamEmailInvite(
   const [pendingTeamInvite, setPendingTeamInvite] = useState(false)
   const [info, setInfo] = useState('')
   const [signUpOpenSignal, setSignUpOpenSignal] = useState(0)
+  const [isTeamEmail, setIsTeamEmail] = useState(false)
   const emailLookupSeq = useRef(0)
   const dismissedUnregisteredRef = useRef<Set<string>>(new Set())
 
@@ -107,6 +115,7 @@ export function useTeamEmailInvite(
     if (!isMarinhaEmail(raw)) {
       setPendingTeamInvite(false)
       setUnregisteredModalOpen(false)
+      setIsTeamEmail(false)
       return
     }
 
@@ -114,8 +123,10 @@ export function useTeamEmailInvite(
     if (isTeamInviteAccepted(normalized)) {
       setPendingTeamInvite(false)
       setUnregisteredModalOpen(false)
+      setIsTeamEmail(true)
       return
     }
+    setIsTeamEmail(false)
 
     const seq = ++emailLookupSeq.current
     const timer = window.setTimeout(() => {
@@ -129,8 +140,10 @@ export function useTeamEmailInvite(
             if (seq !== emailLookupSeq.current) return
             if (!access) {
               setPendingTeamInvite(false)
+              setIsTeamEmail(false)
               return
             }
+            setIsTeamEmail(true)
             setRecognizedEmail(normalized)
             setGestorEmail(access.gestor_email)
             setRecognizedPerfis(resolveTeamPerfis(access))
@@ -145,6 +158,16 @@ export function useTeamEmailInvite(
             setPendingTeamInvite(false)
             setUnregisteredModalOpen(false)
             setTeamModalOpen(false)
+            setIsTeamEmail(false)
+            return
+          }
+
+          // O e-mail do gestor gravado no servidor tem o próprio aviso de senha.
+          if (isServidorGestorEmail(normalized)) {
+            setPendingTeamInvite(false)
+            setTeamModalOpen(false)
+            setUnregisteredModalOpen(false)
+            setIsTeamEmail(false)
             return
           }
 
@@ -156,8 +179,10 @@ export function useTeamEmailInvite(
             dismissedUnregisteredRef.current.has(normalized)
           ) {
             setUnregisteredModalOpen(false)
+            setIsTeamEmail(false)
             return
           }
+          setIsTeamEmail(false)
           setInfo('')
           openUnregisteredModal(normalized)
         } catch {
@@ -197,7 +222,7 @@ export function useTeamEmailInvite(
       if (!unregisteredModalEnabled) return true
       const normalized = normalizeEmailKey(email)
       const status = await authService.getLoginEmailStatus(normalized)
-      if (status.status === 'gestor') return true
+      if (status.status === 'gestor' || isServidorGestorEmail(normalized)) return true
       if (status.status === 'team') {
         return ensureTeamInviteAccepted(normalized)
       }
@@ -235,18 +260,18 @@ export function useTeamEmailInvite(
     // Evita o modal "não cadastrado" e vai direto ao cadastro de senha (banco próprio).
     if (normalized) dismissedUnregisteredRef.current.add(normalized)
     setUnregisteredModalOpen(false)
+    setIsTeamEmail(false)
     setInfo(
-      'Convite recusado. Defina uma senha para criar seu próprio login e banco de dados como Gestor.',
+      'Convite recusado. Cadastrar senha só fica disponível se o gestor cadastrar este e-mail novamente.',
     )
-    setSignUpOpenSignal((n) => n + 1)
   }, [recognizedEmail])
 
   const handleCadastrarUnregistered = useCallback(() => {
     const email = normalizeEmailKey(recognizedEmail)
     if (email) dismissedUnregisteredRef.current.add(email)
     setUnregisteredModalOpen(false)
-    setInfo('Defina uma senha para cadastrar este e-mail.')
-    setSignUpOpenSignal((n) => n + 1)
+    setIsTeamEmail(false)
+    setInfo('Este e-mail não foi cadastrado pelo gestor. Só esses e-mails podem criar senha.')
   }, [recognizedEmail])
 
   const handleCancelarUnregistered = useCallback(() => {
@@ -263,6 +288,7 @@ export function useTeamEmailInvite(
     gestorEmail,
     recognizedPerfilLabels,
     pendingTeamInvite,
+    isTeamEmail,
     info,
     setInfo,
     signUpOpenSignal,

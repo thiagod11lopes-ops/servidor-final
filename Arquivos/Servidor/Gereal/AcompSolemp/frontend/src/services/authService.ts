@@ -387,7 +387,7 @@ export const authService = {
     const teamAccess = await getEmailAccess(marinhaEmail)
     if (teamAccess) {
       throw new Error(
-        'Este e-mail foi cadastrado por um gestor. Aceite o cadastro e use Cadastrar-se para criar a senha — não cria Portal do Gestor.',
+        'Este e-mail foi cadastrado por um gestor. Aceite o cadastro e use Cadastrar senha — não cria Portal do Gestor.',
       )
     }
 

@@ -39,6 +39,7 @@ export default function TimelineEntryPage() {
     gestorEmail,
     recognizedPerfilLabels,
     pendingTeamInvite,
+    isTeamEmail,
     info,
     setInfo,
     signUpOpenSignal,
@@ -150,7 +151,7 @@ export default function TimelineEntryPage() {
 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {isSupabase
-            ? 'E-mail @marinha.mil.br liberado pelo gestor. Use Entrar ou Cadastrar-se no primeiro acesso.'
+            ? 'Cadastrar senha só aparece para o e-mail que o gestor já cadastrou.'
             : 'Informe o e-mail @marinha.mil.br cadastrado pelo gestor.'}
         </Typography>
 
@@ -200,16 +201,17 @@ export default function TimelineEntryPage() {
           {loading ? 'Entrando...' : 'Entrar'}
         </Button>
 
-        {isSupabase && (
+        {isSupabase && isTeamEmail && (
           <Stack spacing={1.5} sx={{ mt: 1.5 }}>
             <SignUpButton
               emailHint={recognizedEmail || email}
               openSignal={signUpOpenSignal}
               disabled={blockUntilInviteAccepted}
+              buttonLabel="Cadastrar senha"
               helperText={
                 blockUntilInviteAccepted
-                  ? 'Responda ao convite do gestor (Sim ou Não) para liberar Entrar e Cadastrar-se.'
-                  : 'O gestor libera o e-mail @marinha.mil.br. Ao aceitar (Sim), defina a senha para entrar no setor cadastrado.'
+                  ? 'Responda ao convite do gestor (Sim ou Não) para liberar Cadastrar senha.'
+                  : 'Este e-mail foi cadastrado pelo gestor. Defina a senha para entrar no setor.'
               }
               onSubmit={handleSignUp}
             />

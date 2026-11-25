@@ -710,8 +710,22 @@ try {
               gestorEmail = (Get-GestorConfig).gestorEmail
               loggedIn    = @()
               pending     = @()
+              cadastrados = @()
               error       = $_.Exception.Message
             } | ConvertTo-Json -Depth 4 -Compress) 'application/json; charset=utf-8' 200
+        }
+        continue
+      }
+
+      if ($path -eq '/api/gestor-reset-password' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $body = Read-RequestBody $req | ConvertFrom-Json
+          $email = [string]$body.email
+          $password = [string]$body.password
+          $saved = Set-GestorTeamUserPassword -Email $email -Password $password
+          Send-Text $res ($saved | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
         }
         continue
       }

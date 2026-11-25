@@ -24,6 +24,7 @@ interface SignUpButtonProps {
   helperText?: string
   /** Incrementar para abrir o modal de cadastro automaticamente. */
   openSignal?: number
+  buttonLabel?: string
   onSubmit: (values: SignUpFormValues) => Promise<void>
 }
 
@@ -33,6 +34,7 @@ export function SignUpButton({
   disabled = false,
   helperText = 'Use o e-mail institucional @marinha.mil.br. O link de recuperação de senha será enviado para este mesmo e-mail.',
   openSignal = 0,
+  buttonLabel = 'Cadastrar senha',
   onSubmit,
 }: SignUpButtonProps) {
   const [open, setOpen] = useState(false)
@@ -89,11 +91,11 @@ export function SignUpButton({
         onClick={openDialog}
         disabled={disabled}
       >
-        Cadastrar-se
+        {buttonLabel}
       </Button>
 
       <Dialog open={open} onClose={() => !loading && setOpen(false)} fullWidth maxWidth="xs">
-        <DialogTitle>Cadastrar-se</DialogTitle>
+        <DialogTitle>Cadastrar senha</DialogTitle>
         <DialogContent>
           <Box sx={{ pt: 1 }}>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

@@ -12,19 +12,21 @@ import VisibilityOff from '@mui/icons-material/VisibilityOff'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { useAuth, useGestorAuth } from '@/contexts/AuthContext'
 import { authService } from '@/services/authService'
 import { canAccessGestorRoute } from '@/utils/permissions'
 import { useSupabaseDataSource } from '@/config/dataSource'
-import { isMarinhaEmail, MARINHA_EMAIL_HINT } from '@/utils/email'
+import { env } from '@/config/env'
+import { isMarinhaEmail, MARINHA_EMAIL_HINT, normalizeEmailKey } from '@/utils/email'
 import { mapSupabaseAuthError } from '@/supabase/authErrors'
 import { ForgotPasswordButton } from '@/components/auth/ForgotPasswordLink'
 import { SignUpButton } from '@/components/auth/SignUpButton'
 import { TeamEmailRecognizedModal } from '@/components/auth/TeamEmailRecognizedModal'
 import { EmailNaoCadastradoModal } from '@/components/auth/EmailNaoCadastradoModal'
+import { GestorDefinirSenhaModal } from '@/components/auth/GestorDefinirSenhaModal'
 import { useTeamEmailInvite } from '@/hooks/useTeamEmailInvite'
 
 const localLoginSchema = z.object({
@@ -40,13 +42,24 @@ const supabaseLoginSchema = z.object({
   senha: z.string().min(6, 'A senha deve ter pelo menos 6 caracteres'),
 })
 
+const gestorEmailOnlySchema = z.object({
+  login: z
+    .string()
+    .min(1, 'Informe o e-mail')
+    .refine(isMarinhaEmail, MARINHA_EMAIL_HINT),
+  senha: z.string(),
+})
+
 type LoginForm = z.infer<typeof localLoginSchema>
+type GestorSenhaModo = null | 'aviso' | 'campos' | 'login'
 
 /**
  * Entrada unificada: só e-mail + senha.
  * - E-mail liberado pelo gestor → modal de aceite (1º acesso) e entra nos setores cadastrados.
  * - E-mail já gestor → entra no Portal do Gestor.
- * - E-mail não cadastrado → modal com Cadastrar (senha) ou Cancelar.
+ * - E-mail do gestor gravado no servidor → aviso e definição de senha.
+ * - E-mail cadastrado pelo gestor → botão Cadastrar senha.
+ * - Qualquer outro e-mail não cria senha.
  */
 export default function LoginGestorPage() {
   const { login, loginSemSenha, register, logout } = useGestorAuth()
@@ -57,8 +70,14 @@ export default function LoginGestorPage() {
   const redirectTo =
     (location.state as { from?: { pathname: string } } | null)?.from?.pathname ?? null
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
+  const [confirmSenha, setConfirmSenha] = useState('')
   const [error, setError] = useState('')
   const [openAccessLoading, setOpenAccessLoading] = useState(false)
+  const [gestorModo, setGestorModo] = useState<GestorSenhaModo>(null)
+  const [gestorModalOpen, setGestorModalOpen] = useState(false)
+  const gestorModoRef = useRef<GestorSenhaModo>(null)
+  gestorModoRef.current = gestorModo
 
   const {
     register: registerField,
@@ -66,7 +85,15 @@ export default function LoginGestorPage() {
     watch,
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({
-    resolver: zodResolver(isSupabase ? supabaseLoginSchema : localLoginSchema),
+    resolver: async (values, context, options) => {
+      const modo = gestorModoRef.current
+      const schema = !isSupabase
+        ? localLoginSchema
+        : modo === 'aviso'
+          ? gestorEmailOnlySchema
+          : supabaseLoginSchema
+      return zodResolver(schema)(values, context, options)
+    },
     defaultValues: isSupabase
       ? { login: '', senha: '' }
       : { login: 'gestor', senha: 'gestor123' },
@@ -80,6 +107,7 @@ export default function LoginGestorPage() {
     gestorEmail,
     recognizedPerfilLabels,
     pendingTeamInvite,
+    isTeamEmail,
     info,
     setInfo,
     signUpOpenSignal,
@@ -87,9 +115,53 @@ export default function LoginGestorPage() {
     ensureRegisteredOrSignup,
     handleAcceptTeamInvite,
     handleDeclineTeamInvite,
-    handleCadastrarUnregistered,
     handleCancelarUnregistered,
   } = useTeamEmailInvite(emailHint)
+
+  const normalizedEmail = normalizeEmailKey(emailHint || '')
+  const emailEhGestor =
+    isSupabase &&
+    Boolean(env.allowedGestorEmail) &&
+    isMarinhaEmail(normalizedEmail) &&
+    normalizedEmail === env.allowedGestorEmail
+
+  useEffect(() => {
+    if (!emailEhGestor) {
+      setGestorModo(null)
+      setGestorModalOpen(false)
+      setConfirmSenha('')
+      return
+    }
+    if (gestorModoRef.current === 'campos') return
+
+    setGestorModo('aviso')
+    setGestorModalOpen(true)
+    let cancel = false
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const status = await authService.getLoginEmailStatus(normalizedEmail)
+          if (cancel || gestorModoRef.current === 'campos') return
+          if (status.status === 'team') {
+            setGestorModo(null)
+            setGestorModalOpen(false)
+            return
+          }
+          if (status.status === 'gestor') {
+            setGestorModo('login')
+            setGestorModalOpen(false)
+          }
+        } catch {
+          // O aviso permanece: a senha do gestor é gravada em https://10.6.168.230.
+        }
+      })()
+    }, 400)
+
+    return () => {
+      cancel = true
+      window.clearTimeout(timer)
+    }
+  }, [emailEhGestor, normalizedEmail])
 
   const finishGestorLogin = async () => {
     const authUser = authService.getGestorUser()
@@ -112,6 +184,25 @@ export default function LoginGestorPage() {
   const onSubmit = async (data: LoginForm) => {
     try {
       setError('')
+
+      if (isSupabase && emailEhGestor && gestorModo === 'aviso') {
+        setGestorModalOpen(true)
+        return
+      }
+
+      if (isSupabase && emailEhGestor && gestorModo === 'campos') {
+        if (data.senha.length < 6) {
+          setError('A senha deve ter pelo menos 6 caracteres')
+          return
+        }
+        if (data.senha !== confirmSenha) {
+          setError('As senhas não coincidem')
+          return
+        }
+        await register({ login: data.login, senha: data.senha })
+        await finishGestorLogin()
+        return
+      }
 
       if (isSupabase) {
         const allowed = await ensureRegisteredOrSignup(data.login)
@@ -178,18 +269,18 @@ export default function LoginGestorPage() {
 
     if (isSupabase) {
       const teamAccess = await authService.getTeamEmailAccess(values.email)
-      if (teamAccess) {
-        const ok = await ensureTeamInviteAccepted(values.email)
-        if (!ok) {
-          setError('Aceite o cadastro feito pelo gestor para continuar o primeiro acesso.')
-          return
-        }
-        const result = await registerWithEmailTimeline(values.email, values.senha)
-        finishTimelineLogin(result.route)
+      if (!teamAccess) {
+        throw new Error(
+          'Cadastrar senha só é permitido para um e-mail cadastrado pelo gestor.',
+        )
+      }
+      const ok = await ensureTeamInviteAccepted(values.email)
+      if (!ok) {
+        setError('Aceite o cadastro feito pelo gestor para continuar o primeiro acesso.')
         return
       }
-      await register({ login: values.email, senha: values.senha })
-      await finishGestorLogin()
+      const result = await registerWithEmailTimeline(values.email, values.senha)
+      finishTimelineLogin(result.route)
       return
     }
 
@@ -228,6 +319,7 @@ export default function LoginGestorPage() {
           {...registerField('login')}
           error={Boolean(errors.login)}
         />
+        {gestorModo !== 'aviso' && (
         <TextField
           fullWidth
           label="Senha"
@@ -252,7 +344,34 @@ export default function LoginGestorPage() {
             },
           }}
         />
-        {isSupabase && (
+        )}
+        {gestorModo === 'campos' && (
+          <TextField
+            fullWidth
+            label="Confirmar senha"
+            type={showConfirm ? 'text' : 'password'}
+            margin="normal"
+            value={confirmSenha}
+            onChange={(event) => setConfirmSenha(event.target.value)}
+            helperText="Repita a senha. Ela fica gravada no servidor do gestor."
+            slotProps={{
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      onClick={() => setShowConfirm(!showConfirm)}
+                      edge="end"
+                      aria-label={showConfirm ? 'Ocultar confirmação' : 'Mostrar confirmação'}
+                    >
+                      {showConfirm ? <VisibilityOff /> : <Visibility />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
+        )}
+        {isSupabase && gestorModo !== 'aviso' && (
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5, mb: 1 }}>
             <ForgotPasswordButton emailHint={emailHint} variant="link" fullWidth={false} />
           </Box>
@@ -268,9 +387,15 @@ export default function LoginGestorPage() {
             fontWeight: 700,
             borderRadius: 2,
           }}
-          disabled={busy || blockUntilInviteAccepted}
+          disabled={busy || blockUntilInviteAccepted || gestorModo === 'aviso'}
         >
-          {isSubmitting ? 'Entrando...' : 'Entrar'}
+          {isSubmitting
+            ? gestorModo === 'campos'
+              ? 'Salvando...'
+              : 'Entrando...'
+            : gestorModo === 'campos'
+              ? 'Definir senha'
+              : 'Entrar'}
         </Button>
       </form>
 
@@ -285,16 +410,17 @@ export default function LoginGestorPage() {
         {openAccessLoading ? 'Entrando...' : 'Entrar sem senha'}
       </Button>
 
-      {isSupabase && (
+      {isSupabase && isTeamEmail && (
         <Stack spacing={1.5} sx={{ mt: 1.5 }}>
           <SignUpButton
             emailHint={recognizedEmail || emailHint}
             openSignal={signUpOpenSignal}
             disabled={blockUntilInviteAccepted}
+            buttonLabel="Cadastrar senha"
             helperText={
               blockUntilInviteAccepted
-                ? 'Responda ao convite do gestor (Sim ou Não) para liberar Entrar e Cadastrar-se.'
-                : 'E-mail novo: use Cadastrar no aviso (ou Cadastrar-se) para criar senha e virar Gestor com banco próprio.'
+                ? 'Responda ao convite do gestor (Sim ou Não) para liberar Cadastrar senha.'
+                : 'Este e-mail foi cadastrado pelo gestor. Defina a senha para entrar no setor.'
             }
             onSubmit={handleSignUp}
           />
@@ -313,8 +439,22 @@ export default function LoginGestorPage() {
       <EmailNaoCadastradoModal
         open={unregisteredModalOpen}
         email={recognizedEmail || emailHint}
-        onCadastrar={handleCadastrarUnregistered}
-        onCancelar={handleCancelarUnregistered}
+        onClose={handleCancelarUnregistered}
+      />
+
+      <GestorDefinirSenhaModal
+        open={gestorModalOpen}
+        email={normalizedEmail}
+        serverUrl={env.supabase.url || 'https://10.6.168.230'}
+        onConfirm={() => {
+          setGestorModalOpen(false)
+          setGestorModo('campos')
+          setConfirmSenha('')
+        }}
+        onCancel={() => {
+          setGestorModalOpen(false)
+          setGestorModo('login')
+        }}
       />
     </Box>
   )

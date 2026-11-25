@@ -167,7 +167,7 @@
                 required
               />
               <button type="submit" class="btn-refresh" id="btn-save-gestor">Salvar</button>
-              <button type="button" class="btn-ghost" id="btn-open-emails">E-mails</button>
+              <button type="button" class="btn-ghost" id="btn-open-emails">Cadastrados</button>
             </div>
             <p class="gestor-hint" id="gestor-status" hidden></p>
           </form>
@@ -272,26 +272,22 @@
 
     <div id="modal-emails" class="modal" hidden>
       <div class="modal-backdrop" data-close-modal></div>
-      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-emails-title">
+      <div class="modal-card modal-card-cadastrados" role="dialog" aria-modal="true" aria-labelledby="modal-emails-title">
         <header class="modal-head">
           <div>
-            <h2 id="modal-emails-title">E-mails da equipe</h2>
-            <p class="panel-desc" id="modal-emails-sub">Cadastrados pelo gestor</p>
+            <h2 id="modal-emails-title">Cadastrados</h2>
+            <p class="panel-desc" id="modal-emails-sub">E-mails cadastrados pelo gestor</p>
           </div>
           <button type="button" class="modal-close" data-close-modal aria-label="Fechar">×</button>
         </header>
         <div class="modal-body">
           <p class="modal-error" id="modal-emails-error" hidden></p>
-          <div class="email-columns">
-            <section class="email-col">
-              <h3>Já fizeram login</h3>
-              <ul id="list-logged-in" class="email-list"></ul>
-            </section>
-            <section class="email-col">
-              <h3>Cadastrados · ainda sem login</h3>
-              <ul id="list-pending" class="email-list"></ul>
-            </section>
-          </div>
+          <p class="modal-ok" id="modal-emails-ok" hidden></p>
+          <p class="cadastrados-hint">
+            A primeira senha continua sendo criada no AcompOPMS em <strong>Cadastrar senha</strong>.
+            Aqui só é possível alterar a senha de quem já criou.
+          </p>
+          <ul id="list-cadastrados" class="email-list cadastrados-list"></ul>
         </div>
       </div>
     </div>
