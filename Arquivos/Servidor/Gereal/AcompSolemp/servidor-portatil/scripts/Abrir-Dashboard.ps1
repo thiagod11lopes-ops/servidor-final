@@ -309,29 +309,87 @@ try {
   return (Get-ServerControlSnapshot)
 }
 
-# Encerra instancia anterior na mesma porta (nunca tenta matar PID de sistema)
-try {
-  $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
-    Select-Object -ExpandProperty OwningProcess -Unique
-  foreach ($pidOwn in @($owners)) {
-    if ($pidOwn -and $pidOwn -ne $PID -and $pidOwn -gt 8) {
-      $procName = $null
-      try { $procName = (Get-Process -Id $pidOwn -ErrorAction SilentlyContinue).ProcessName } catch { }
-      if ($procName -match '^(powershell|pwsh)$') {
-        Stop-Process -Id $pidOwn -Force -ErrorAction SilentlyContinue
+# Encerra instancia anterior do Dashboard.
+# No Windows o HttpListener costuma aparecer como PID 4 (System) na porta,
+# entao matar so pelo dono da porta nao basta — procura o PowerShell do script.
+function Stop-PreviousDashboardInstances {
+  $killIds = New-Object 'System.Collections.Generic.HashSet[int]'
+
+  try {
+    $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+      Select-Object -ExpandProperty OwningProcess -Unique
+    foreach ($pidOwn in @($owners)) {
+      if ($pidOwn -and $pidOwn -ne $PID -and $pidOwn -gt 8) {
+        [void]$killIds.Add([int]$pidOwn)
       }
     }
+  } catch { }
+
+  try {
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.ProcessId -ne $PID -and
+        $_.Name -match '^(powershell|pwsh)\.exe$' -and
+        $_.CommandLine -and
+        ($_.CommandLine -match 'Abrir-Dashboard\.ps1')
+      } |
+      ForEach-Object { [void]$killIds.Add([int]$_.ProcessId) }
+  } catch { }
+
+  foreach ($pidOwn in @($killIds)) {
+    $procName = $null
+    try { $procName = (Get-Process -Id $pidOwn -ErrorAction SilentlyContinue).ProcessName } catch { }
+    if ($procName -match '^(powershell|pwsh)$') {
+      Stop-Process -Id $pidOwn -Force -ErrorAction SilentlyContinue
+    }
   }
-  Start-Sleep -Milliseconds 400
-} catch { }
+
+  # Espera a URL prefix sair do HttpListener / HTTP.sys.
+  for ($i = 0; $i -lt 10; $i++) {
+    Start-Sleep -Milliseconds 300
+    $stillListening = $false
+    try {
+      $stillListening = [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    } catch { }
+    if (-not $stillListening) { break }
+  }
+}
+
+Stop-PreviousDashboardInstances
 
 $listener = [System.Net.HttpListener]::new()
 $prefix = "http://127.0.0.1:$Port/"
 $listener.Prefixes.Add($prefix)
-try {
-  $listener.Start()
-} catch {
-  throw "Nao foi possivel abrir a porta $Port. Feche outro Dashboard e tente de novo. $($_.Exception.Message)"
+$started = $false
+$lastStartError = ''
+for ($attempt = 1; $attempt -le 5; $attempt++) {
+  try {
+    $listener.Start()
+    $started = $true
+    break
+  } catch {
+    $lastStartError = $_.Exception.Message
+    if ($attempt -lt 5) {
+      Stop-PreviousDashboardInstances
+      try { $listener.Close() } catch { }
+      $listener = [System.Net.HttpListener]::new()
+      $listener.Prefixes.Add($prefix)
+      Start-Sleep -Milliseconds 500
+    }
+  }
+}
+if (-not $started) {
+  $msg = "Nao foi possivel abrir a porta $Port. Feche outro Dashboard e tente de novo. $lastStartError"
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    [System.Windows.Forms.MessageBox]::Show(
+      $msg,
+      'Dashboard AcompOPMS',
+      [System.Windows.Forms.MessageBoxButtons]::OK,
+      [System.Windows.Forms.MessageBoxIcon]::Error
+    ) | Out-Null
+  } catch { }
+  throw $msg
 }
 
 Write-Host "Dashboard AcompOPMS em $prefix"

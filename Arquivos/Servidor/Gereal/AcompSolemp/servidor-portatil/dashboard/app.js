@@ -1270,9 +1270,15 @@ function renderCadastradosList(ul, items, emptyText) {
     const nome = item.nome ? ` · ${item.nome}` : ''
     const login = item.lastSignInAt ? ` · último login ${item.lastSignInAt}` : ''
     const hasPassword = Boolean(item.hasPassword)
+    const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
     const maskText = hasPassword ? '••••••••' : 'Ainda sem senha'
-    const meta = `${item.perfil || 'USUARIO'}${nome}${login}${
-      hasPassword ? '' : ' · defina no AcompOPMS'
+    const perfilLabel = isGestor ? 'GESTOR' : item.perfil || 'USUARIO'
+    const meta = `${perfilLabel}${nome}${login}${
+      hasPassword
+        ? ''
+        : isGestor
+          ? ' · defina a senha no AcompOPMS'
+          : ' · defina no AcompOPMS'
     }`
 
     li.innerHTML = `

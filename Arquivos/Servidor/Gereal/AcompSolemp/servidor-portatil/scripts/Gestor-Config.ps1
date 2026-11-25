@@ -390,17 +390,59 @@ LIMIT 2;
     }
   }
 
+  # Gestor do sistema: senha fica no Auth do servidor (hash) e aparece em Cadastrados.
+  $gestorHasPassword = $false
+  $gestorUserId = ''
+  $gestorLastSignIn = ''
+  $gestorLoggedIn = $false
+  try {
+    $gestorAuth = Invoke-SupabaseSql @"
+SELECT
+  lower(u.email),
+  CASE WHEN u.last_sign_in_at IS NOT NULL THEN '1' ELSE '0' END,
+  coalesce(to_char(u.last_sign_in_at AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD HH24:MI'), ''),
+  u.id::text
+FROM auth.users u
+WHERE lower(u.email) = lower('$gestorSql')
+LIMIT 1;
+"@
+    foreach ($gLine in @($gestorAuth)) {
+      if (-not $gLine -or -not "$gLine".Trim()) { continue }
+      $gp = "$gLine" -split '\|', 4
+      if ($gp.Count -lt 4) { continue }
+      $gestorHasPassword = $true
+      $gestorLoggedIn = ($gp[1] -eq '1')
+      $gestorLastSignIn = $gp[2]
+      $gestorUserId = $gp[3]
+    }
+  } catch { }
+
+  $gestorItem = [pscustomobject]@{
+    email        = $gestor
+    perfil       = 'GESTOR'
+    nome         = 'Gestor do sistema'
+    lastSignInAt = $gestorLastSignIn
+    hasPassword  = $gestorHasPassword
+    userId       = $gestorUserId
+    passwordMask = if ($gestorHasPassword) { '••••••••' } else { '' }
+    isGestor     = $true
+  }
+
   if (-not $tenantId) {
+    $loggedOnly = @()
+    $pendingOnly = @()
+    if ($gestorLoggedIn) { $loggedOnly += $gestorItem } else { $pendingOnly += $gestorItem }
     return @{
       gestorEmail  = $gestor
-      loggedIn     = @()
-      pending      = @()
-      cadastrados  = @()
-      error        = "Nao achei organizacao para o gestor '$gestor'. Confira se o e-mail salvo e o mesmo do Portal do Gestor."
+      loggedIn     = @($loggedOnly)
+      pending      = @($pendingOnly)
+      cadastrados  = @($gestorItem)
+      error        = "Organizacao do gestor ainda nao encontrada. O e-mail do gestor ja aparece para recuperar senha no servidor."
     }
   }
 
   $tenantSql = $tenantId.Replace("'", "''")
+
   $rows = Invoke-SupabaseSql @"
 SELECT
   lower(trim(ea.email)),
@@ -424,6 +466,10 @@ ORDER BY lower(trim(ea.email));
   $loggedIn = @()
   $pending = @()
   $cadastrados = @()
+
+  $cadastrados += $gestorItem
+  if ($gestorLoggedIn) { $loggedIn += $gestorItem } else { $pending += $gestorItem }
+
   foreach ($line in @($rows)) {
     if (-not $line -or -not "$line".Trim()) { continue }
     $p = "$line" -split '\|', 7
@@ -437,6 +483,7 @@ ORDER BY lower(trim(ea.email));
       hasPassword  = $hasPassword
       userId       = if ($p.Count -gt 6) { $p[6] } else { '' }
       passwordMask = if ($hasPassword) { '••••••••' } else { '' }
+      isGestor     = $false
     }
     $cadastrados += $item
     if ($p[3] -eq '1') { $loggedIn += $item } else { $pending += $item }
@@ -468,9 +515,12 @@ function Set-GestorTeamUserPassword([string]$Email, [string]$Password) {
     ([string]$_.email).Trim().ToLowerInvariant() -eq $e
   } | Select-Object -First 1
   if (-not $row) {
-    throw 'Este e-mail nao foi cadastrado pelo gestor.'
+    throw 'Este e-mail nao esta na lista de cadastrados do servidor.'
   }
   if (-not $row.hasPassword -or -not $row.userId) {
+    if ($row.isGestor) {
+      throw 'O gestor ainda nao tem senha. A primeira senha e definida no AcompOPMS ao entrar com o e-mail do gestor.'
+    }
     throw 'Este e-mail ainda nao tem senha. A primeira senha e criada no AcompOPMS em Cadastrar senha.'
   }
 
