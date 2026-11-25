@@ -1,0 +1,7 @@
+﻿Os instaladores ficam em:
+  Servidor-final\instaladores\
+
+(Docker Desktop, Node.js, VC++ Redistributable, WSL update)
+
+O instalador Instalar-Servidor-AcompOPMS.cmd copia automaticamente
+para esta pasta quando necessario.
