@@ -39,7 +39,7 @@ interface PwaInstallModalProps {
 
 const STEPS = [
   { icon: <MoreVertRoundedIcon />, title: 'Menu do navegador', detail: 'Clique no ícone ⋮ no canto superior direito' },
-  { icon: <AppsRoundedIcon />, title: 'Instalar aplicativo', detail: 'Escolha Instalar aplicativo ou Instalar AcompSolemp' },
+  { icon: <AppsRoundedIcon />, title: 'Instalar aplicativo', detail: 'Escolha Instalar aplicativo ou Instalar AcompOPMS' },
   { icon: <DesktopWindowsRoundedIcon />, title: 'Atalho no Desktop', detail: 'Confirme — o atalho aparece na área de trabalho' },
 ] as const
 
@@ -119,7 +119,7 @@ export function PwaInstallModal({
             mb: 0.75,
           }}
         >
-          {phase === 'insecure' ? 'Abra em HTTPS' : 'Instalar AcompSolemp'}
+          {phase === 'insecure' ? 'Abra em HTTPS' : 'Instalar AcompOPMS'}
         </Typography>
 
         <Typography

@@ -47,9 +47,23 @@ function alignSupabaseUrlToPage(raw: string): string {
 }
 
 function readSupabaseUrl(): string {
-  return alignSupabaseUrlToPage(
+  const configured = alignSupabaseUrlToPage(
     (runtimeConfig().supabaseUrl || import.meta.env.VITE_SUPABASE_URL || '').trim(),
   )
+  if (typeof window === 'undefined' || !configured) return configured
+  try {
+    const page = new URL(window.location.href)
+    const api = new URL(configured)
+    const localPage = page.hostname === 'localhost' || page.hostname === '127.0.0.1'
+    // Túnel ou outro nome público: a API segue o mesmo endereço da página.
+    // O gateway local encaminha /auth, /rest, /realtime e /storage.
+    if (!localPage && page.hostname !== api.hostname) {
+      return page.origin
+    }
+  } catch {
+    // mantém a URL configurada
+  }
+  return configured
 }
 
 function readSupabaseAnonKey(): string {

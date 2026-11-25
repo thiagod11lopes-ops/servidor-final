@@ -105,7 +105,7 @@ export function PwaInstallGate() {
           mb: 3,
         }}
       >
-        {installed ? 'AcompSolemp instalado' : 'Instale o AcompSolemp'}
+        {installed ? 'AcompOPMS instalado' : 'Instale o AcompOPMS'}
       </Typography>
 
       {installed ? (

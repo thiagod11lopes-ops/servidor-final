@@ -1,7 +1,7 @@
 {
   "id": "/",
   "name": "AcompOPMS",
-  "short_name": "AcompSolemp",
+  "short_name": "AcompOPMS",
   "description": "AcompOPMS — Gestão de Materiais Consignados",
   "start_url": "/login",
   "scope": "/",

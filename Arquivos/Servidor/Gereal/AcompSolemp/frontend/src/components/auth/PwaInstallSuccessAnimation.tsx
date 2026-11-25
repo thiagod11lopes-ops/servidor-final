@@ -253,7 +253,7 @@ export function PwaInstallSuccessAnimation() {
           animation: `${fadeUp} 0.5s ease 0.5s both`,
         }}
       >
-        Abra o atalho <strong>AcompSolemp</strong> na área de trabalho para entrar no sistema.
+        Abra o atalho <strong>AcompOPMS</strong> na área de trabalho para entrar no sistema.
       </Typography>
     </Box>
   )
