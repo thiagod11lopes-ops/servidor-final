@@ -1294,27 +1294,32 @@ function renderCadastradosList(ul, items, emptyText) {
       (Boolean(item.userId) && !accessCode && item.hasPassword !== false && item.hasAccessCode !== true)
     const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
     li.dataset.isGestor = isGestor ? '1' : '0'
+    if (accessCode) li.dataset.accessCode = accessCode
+    else delete li.dataset.accessCode
     const funcoesItem = Array.isArray(item.funcoes)
       ? item.funcoes
       : Array.isArray(item.tipos)
         ? item.tipos
         : []
     li.dataset.funcoes = funcoesItem.join(',')
+    const showAccessCode = !hasPassword && Boolean(accessCode)
     const maskText = hasPassword
       ? '••••••••'
       : accessCode
-        ? `Código: ${accessCode}`
+        ? accessCode
         : 'Aguardando senha'
     const funcoesLabels = formatFuncoesLabels(item.funcoes || item.tipos || [])
     const perfilLabel = isGestor ? 'GESTOR' : funcoesLabels || 'SETOR'
     const metaParts = [perfilLabel]
     if (nome) metaParts.push(nome)
     if (setorNome) metaParts.push(setorNome)
-    if (!hasPassword && accessCode) metaParts.push(`código ${accessCode}`)
     const meta = metaParts.join(' · ')
     const excluirBtn = `<button type="button" class="btn-excluir-usuario" data-excluir-usuario title="${
       isGestor ? 'Excluir cadastro do gestor' : 'Excluir cadastro deste setor'
     }">Excluir</button>`
+    const copyAccessBtn = showAccessCode
+      ? `<button type="button" class="btn-copy-cadastrado-code" data-copy-access-code title="Copiar código de acesso" aria-label="Copiar código de acesso">Copiar</button>`
+      : ''
 
     li.innerHTML = `
       <div class="cadastrado-main">
@@ -1323,7 +1328,11 @@ function renderCadastradosList(ul, items, emptyText) {
           <div class="meta">${escapeHtml(meta)}</div>
         </div>
         <div class="cadastrado-actions">
-          <span class="password-mask${hasPassword ? '' : ' is-empty'}" data-password-mask aria-hidden="true">${escapeHtml(maskText)}</span>
+          <div class="cadastrado-code-wrap">
+            ${showAccessCode ? '<span class="cadastrado-code-label">Código</span>' : ''}
+            <span class="password-mask${hasPassword ? '' : ' is-empty'}${showAccessCode ? ' is-code' : ''}" data-password-mask aria-hidden="true">${escapeHtml(maskText)}</span>
+            ${copyAccessBtn}
+          </div>
           <div class="cadastrado-action-btns">
             <button
               type="button"
@@ -2239,17 +2248,88 @@ function fillGeneratedAccessCode() {
   el.value = generateAccessCodeClient()
 }
 
+async function copyTextToClipboard(text) {
+  const value = String(text || '')
+  if (!value) return false
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // fallback abaixo
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = value
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.left = '-9999px'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
 function wireAccessCodeGenerator() {
   const btn = $('btn-gerar-access-code')
-  if (!btn || btn.dataset.wired === '1') return
-  btn.dataset.wired = '1'
-  btn.addEventListener('click', () => {
-    fillGeneratedAccessCode()
+  if (btn && btn.dataset.wired !== '1') {
+    btn.dataset.wired = '1'
+    btn.addEventListener('click', () => {
+      fillGeneratedAccessCode()
+      const el = $('input-user-access-code')
+      if (el) {
+        el.focus()
+        el.select()
+      }
+      const copyBtn = $('btn-copy-access-code')
+      if (copyBtn) {
+        copyBtn.classList.remove('is-copied')
+        copyBtn.textContent = 'Copiar'
+      }
+    })
+  }
+
+  const copyBtn = $('btn-copy-access-code')
+  if (!copyBtn || copyBtn.dataset.wired === '1') return
+  copyBtn.dataset.wired = '1'
+  copyBtn.addEventListener('click', async () => {
     const el = $('input-user-access-code')
-    if (el) {
-      el.focus()
-      el.select()
+    const code = (el && el.value ? el.value : '').trim().toUpperCase()
+    if (!code) {
+      fillGeneratedAccessCode()
+      const generated = (($('input-user-access-code') && $('input-user-access-code').value) || '')
+        .trim()
+        .toUpperCase()
+      if (!generated) {
+        setGestorStatus('Gere um código antes de copiar.', 'bad')
+        return
+      }
+      const okGen = await copyTextToClipboard(generated)
+      if (!okGen) {
+        setGestorStatus('Não foi possível copiar o código.', 'bad')
+        return
+      }
+    } else {
+      const ok = await copyTextToClipboard(code)
+      if (!ok) {
+        setGestorStatus('Não foi possível copiar o código.', 'bad')
+        return
+      }
     }
+    copyBtn.classList.add('is-copied')
+    copyBtn.textContent = 'Copiado'
+    setGestorStatus('Código de acesso copiado.', 'ok')
+    window.setTimeout(() => {
+      if (copyBtn.textContent === 'Copiado') {
+        copyBtn.classList.remove('is-copied')
+        copyBtn.textContent = 'Copiar'
+      }
+    }, 1800)
   })
 }
 
@@ -2475,6 +2555,33 @@ function wireCadastradosModal() {
         }
       }
       if (li) li.classList.remove('is-resetting')
+      return
+    }
+
+    const copyAccessBtn = target.closest('[data-copy-access-code]')
+    if (copyAccessBtn) {
+      const li = copyAccessBtn.closest('li')
+      const code = ((li && li.dataset.accessCode) || '').trim().toUpperCase()
+      if (!code) {
+        setGestorStatus('Não há código de acesso para copiar.', 'bad')
+        return
+      }
+      void (async () => {
+        const ok = await copyTextToClipboard(code)
+        if (!ok) {
+          setGestorStatus('Não foi possível copiar o código.', 'bad')
+          return
+        }
+        copyAccessBtn.classList.add('is-copied')
+        copyAccessBtn.textContent = 'Copiado'
+        setGestorStatus(`Código ${code} copiado.`, 'ok')
+        window.setTimeout(() => {
+          if (copyAccessBtn.textContent === 'Copiado') {
+            copyAccessBtn.classList.remove('is-copied')
+            copyAccessBtn.textContent = 'Copiar'
+          }
+        }, 1800)
+      })()
       return
     }
 

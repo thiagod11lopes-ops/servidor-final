@@ -1268,6 +1268,15 @@ button.pill {
   white-space: nowrap;
 }
 
+.access-code-row .btn-copy-access-code {
+  min-width: 4.5rem;
+}
+
+.access-code-row .btn-copy-access-code.is-copied {
+  border-color: rgba(122, 168, 146, 0.55);
+  color: var(--accent-bright, #9fd4b8);
+}
+
 .gestor-option-block {
   margin-top: 0.65rem;
 }
@@ -2473,6 +2482,21 @@ button.pill {
   align-items: center;
 }
 
+.cadastrado-code-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  align-items: center;
+}
+
+.cadastrado-code-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
 .password-mask {
   min-width: 5.5rem;
   padding: 0.28rem 0.55rem;
@@ -2491,6 +2515,37 @@ button.pill {
   font-family: var(--font);
   font-size: 0.68rem;
   text-transform: uppercase;
+}
+
+.password-mask.is-code {
+  letter-spacing: 0.08em;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  color: var(--text);
+  user-select: text;
+}
+
+.btn-copy-cadastrado-code {
+  appearance: none;
+  border: 1px solid rgba(122, 168, 146, 0.35);
+  background: rgba(85, 139, 113, 0.14);
+  color: var(--accent-bright);
+  font-family: var(--font);
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.3rem 0.6rem;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-copy-cadastrado-code:hover {
+  background: rgba(85, 139, 113, 0.28);
+}
+
+.btn-copy-cadastrado-code.is-copied {
+  border-color: rgba(122, 168, 146, 0.55);
 }
 
 .btn-alterar-senha {
