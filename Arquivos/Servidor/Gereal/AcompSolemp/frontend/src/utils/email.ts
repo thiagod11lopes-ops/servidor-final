@@ -1,9 +1,19 @@
-export const MARINHA_EMAIL_DOMAIN = 'marinha.mil.br'
+import { env } from '@/config/env'
+import {
+  authEmailToHnmd,
+  HNMD_CODIGO_HINT,
+  isHnmdCodigo,
+  resolveLoginToAuthEmail,
+  resolveLoginToHnmdCodigo,
+} from '@/utils/hnmdCodigo'
 
-/** Super administrador: pode listar gestores e pausar contas. */
-export const SUPER_ADMIN_EMAIL = 'lopes.thiago.oliveira@marinha.mil.br'
+/** @deprecated Mantido só por compatibilidade de imports. */
+export const MARINHA_EMAIL_DOMAIN = 'hnmd.local'
 
-export const MARINHA_EMAIL_HINT = `Use um e-mail institucional @${MARINHA_EMAIL_DOMAIN}`
+/** @deprecated Não usar e-mail @marinha.mil.br. */
+export const SUPER_ADMIN_EMAIL = ''
+
+export const MARINHA_EMAIL_HINT = HNMD_CODIGO_HINT
 
 export function normalizeEmailKey(email: string): string {
   return email.trim().toLowerCase()
@@ -11,33 +21,30 @@ export function normalizeEmailKey(email: string): string {
 
 export function isSuperAdminEmail(email: string | null | undefined): boolean {
   if (!email) return false
-  return normalizeEmailKey(email) === SUPER_ADMIN_EMAIL
+  const allowed = env.allowedGestorEmail
+  if (!allowed) return false
+  try {
+    return normalizeEmailKey(resolveLoginToAuthEmail(email)) === normalizeEmailKey(allowed)
+  } catch {
+    return false
+  }
 }
 
-function domainOf(email: string): string | null {
-  const normalized = normalizeEmailKey(email)
-  const at = normalized.lastIndexOf('@')
-  if (at <= 0) return null
-  const local = normalized.slice(0, at)
-  const domain = normalized.slice(at + 1)
-  if (!local || !domain) return null
-  return domain
-}
-
-/** Aceita somente o domínio exato @marinha.mil.br (sem subdomínios). */
+/** Aceita código HNMD-XXXX (login atual). */
 export function isMarinhaEmail(email: string): boolean {
-  return domainOf(email) === MARINHA_EMAIL_DOMAIN
+  return isHnmdCodigo(email) || Boolean(authEmailToHnmd(email))
 }
 
+/**
+ * Normaliza o login para o e-mail sintético do Auth local.
+ * Não usa mais @marinha.mil.br.
+ */
 export function assertMarinhaEmail(email: string): string {
-  const normalized = normalizeEmailKey(email)
-  if (!normalized || !normalized.includes('@')) {
-    throw new Error('Informe um e-mail válido')
-  }
-  if (!isMarinhaEmail(normalized)) {
-    throw new Error(MARINHA_EMAIL_HINT)
-  }
-  return normalized
+  return resolveLoginToAuthEmail(email)
+}
+
+export function assertLoginCodigo(login: string): string {
+  return resolveLoginToHnmdCodigo(login)
 }
 
 /**
@@ -75,6 +82,5 @@ export function looksLikePasswordRecoveryUrl(
   ) {
     return true
   }
-  // PKCE: o redirect aponta para /redefinir-senha com ?code=
   return s.includes('code=') && path.includes('redefinir-senha')
 }

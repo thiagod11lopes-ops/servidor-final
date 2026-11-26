@@ -60,13 +60,14 @@ export function ForgotPasswordButton({
               A senha do AcompOPMS não é redefinida por e-mail automático.
             </Alert>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, lineHeight: 1.5 }}>
-              Se você é <strong>gestor</strong> ou usuário <strong>cadastrado</strong> e
-              esqueceu a senha, dirija-se ao <strong>CLTI</strong> e solicite a recuperação
-              da senha do AcompOPMS ao responsável pelo sistema de rede.
+              Se você é <strong>gestor</strong> ou usuário <strong>cadastrado</strong> com
+              código <strong>HNMD-XXXX</strong> e esqueceu a senha, dirija-se ao{' '}
+              <strong>CLTI</strong> e solicite a recuperação da senha do AcompOPMS ao
+              responsável pelo sistema de rede.
             </Typography>
             {emailHint.trim() ? (
               <Typography variant="body2" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
-                E-mail informado: {emailHint.trim().toLowerCase()}
+                Código informado: {emailHint.trim().toUpperCase()}
               </Typography>
             ) : null}
             <Typography

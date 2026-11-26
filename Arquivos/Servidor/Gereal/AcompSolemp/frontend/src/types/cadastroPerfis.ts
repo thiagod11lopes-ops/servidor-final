@@ -75,13 +75,13 @@ export const CADASTRO_PERFIS: CadastroPerfilOpcao[] = [
   },
   {
     id: 'confeccao',
-    label: 'Confecção de Solemp',
+    label: 'Confecção',
     perfil: 'CONFECCAO_SOLEMP',
-    graduacao: 'Confecção de Solemp',
-    campoNomeLabel: 'Nome do Responsável da Confecção de Solemp',
+    graduacao: 'Confecção',
+    campoNomeLabel: 'Nome do Responsável da Confecção',
     campoNomePlaceholder: 'Ex.: Sgt. Maria Souza',
     descricao:
-      'Responsável pela etapa Confecção de Solemp. Para também operar Aguardando NE, marque os dois tipos no cadastro.',
+      'Responsável pela etapa Confecção. Para também operar Aguardando NE, marque os dois tipos no cadastro.',
   },
   {
     id: 'financas',
@@ -91,7 +91,7 @@ export const CADASTRO_PERFIS: CadastroPerfilOpcao[] = [
     campoNomeLabel: 'Nome do Responsável de Aguardando NE',
     campoNomePlaceholder: 'Ex.: Ten. Santos',
     descricao:
-      'Responsável pela etapa Aguardando NE. Pode ser combinado com Confecção de Solemp no mesmo usuário.',
+      'Responsável pela etapa Aguardando NE. Pode ser combinado com Confecção no mesmo usuário.',
   },
   // Empenhado não é tipo de cadastro: é só a etapa final automática da cadeia Solemp.
 ]

@@ -26,6 +26,8 @@ LIMIT 2;
 function Get-GestorConfig {
   $path = Get-GestorConfigPath
   $email = ''
+  $codigo = ''
+  $nome = ''
   $source = 'none'
   if (Test-Path $path) {
     try {
@@ -34,6 +36,8 @@ function Get-GestorConfig {
         $email = ([string]$raw.gestorEmail).Trim().ToLowerInvariant()
         if ($email) { $source = 'config' }
       }
+      if ($raw.gestorCodigo) { $codigo = ([string]$raw.gestorCodigo).Trim().ToUpperInvariant() }
+      if ($raw.gestorNome) { $nome = ([string]$raw.gestorNome).Trim() }
     } catch { }
   }
   if (-not $email) {
@@ -44,14 +48,17 @@ function Get-GestorConfig {
     }
   }
   return @{
-    gestorEmail = $email
-    source      = $source
+    gestorEmail  = $email
+    gestorCodigo = $codigo
+    gestorNome   = $nome
+    source       = $source
   }
 }
 
 function Test-MarinhaEmail([string]$Email) {
+  # Compat: Auth interno HNMD usa *@hnmd.local (nao usa mais @marinha.mil.br).
   $e = $Email.Trim().ToLowerInvariant()
-  return ($e -match '^[^\s@]+@marinha\.mil\.br$')
+  return ($e -match '^\d+@hnmd\.local$')
 }
 
 function Get-GestorSinceMigrationPath {
@@ -217,7 +224,7 @@ function Set-GestorConfig([string]$Email) {
   $e = $Email.Trim().ToLowerInvariant()
   if (-not $e) { throw 'Informe o e-mail do gestor.' }
   if (-not (Test-MarinhaEmail $e)) {
-    throw 'O e-mail do gestor deve ser @marinha.mil.br.'
+    throw 'A identidade do gestor no Auth deve ser no formato N@hnmd.local (codigo HNMD).'
   }
 
   $previous = ''

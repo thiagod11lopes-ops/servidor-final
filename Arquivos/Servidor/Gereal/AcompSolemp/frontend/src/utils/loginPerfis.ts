@@ -38,7 +38,7 @@ export const LOGIN_PERFIL_OPCOES: LoginPerfilOpcao[] = [
   },
   {
     id: 'confeccao',
-    label: 'Confecção de Solemp',
+    label: 'Confecção',
     perfil: 'CONFECCAO_SOLEMP',
   },
   {

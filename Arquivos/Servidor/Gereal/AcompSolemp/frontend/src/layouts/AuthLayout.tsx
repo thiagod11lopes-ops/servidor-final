@@ -1,5 +1,5 @@
 import { Box, Paper, ThemeProvider } from '@mui/material'
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { lightTheme } from '@/theme/theme'
 import { premiumTokens } from '@/theme/tokens'
 
@@ -7,6 +7,10 @@ import { premiumTokens } from '@/theme/tokens'
  * Autenticação no visual Raycast: fundo claro atmosférico + cartão branco leve.
  */
 export function AuthLayout() {
+  const { pathname } = useLocation()
+  // Login do gestor tem aba Cadastro (tabela HNMD) — cartão um pouco mais largo.
+  const wideLogin = pathname === '/login' || pathname.endsWith('/login')
+
   return (
     <Box
       sx={{
@@ -40,7 +44,7 @@ export function AuthLayout() {
           sx={{
             position: 'relative',
             width: '100%',
-            maxWidth: 440,
+            maxWidth: wideLogin ? 640 : 440,
             p: { xs: 3, sm: 4 },
             borderRadius: '18px',
             overflow: 'hidden',

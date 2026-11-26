@@ -96,9 +96,20 @@ if (Test-Path $feEnv) {
 }
 
 $gestorEmailCfg = ''
+$gestorCodigoCfg = ''
+$gestorNomeCfg = ''
 try {
   . "$PSScriptRoot\Gestor-Config.ps1"
   $gestorEmailCfg = [string](Get-GestorConfig).gestorEmail
+} catch { }
+try {
+  . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+  $hnmd = Get-UsuariosHnmdLists
+  $gestorCodigoCfg = [string]$hnmd.gestorCodigo
+  $gestorNomeCfg = [string]$hnmd.gestorNome
+  if (-not $gestorEmailCfg -and $gestorCodigoCfg) {
+    $gestorEmailCfg = Get-HnmdAuthEmail $gestorCodigoCfg
+  }
 } catch { }
 
 $js = @(
@@ -111,6 +122,8 @@ $js = @(
   "  serverIp: '$ip',"
   "  publicUrl: '$publicUrl',"
   "  gestorEmail: '$gestorEmailCfg',"
+  "  gestorCodigo: '$gestorCodigoCfg',"
+  "  gestorNome: '$gestorNomeCfg',"
   '};'
 ) -join [Environment]::NewLine
 

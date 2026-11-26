@@ -34,6 +34,15 @@ interface AuthContextValue {
     password: string,
     expectedPerfil?: UserRole,
   ) => Promise<TimelineLoginResult>
+  loginHnmdWithPassword: (
+    codigo: string,
+    password: string,
+  ) => Promise<{ authUser: AuthUser; portal: Portal; route: string }>
+  claimHnmdAccessAndLogin: (
+    codigo: string,
+    accessCode: string,
+    password: string,
+  ) => Promise<{ authUser: AuthUser; portal: Portal; route: string }>
   logout: (portal: Portal) => Promise<void>
   startDemo: (userId: string, tabTitle?: string) => Promise<{ route: string }>
   startDemoGestorOverview: (tabTitle?: string) => Promise<{ route: string }>
@@ -158,6 +167,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   )
 
+  const applyHnmdLoginResult = useCallback(
+    (result: { authUser: AuthUser; portal: Portal; route: string }) => {
+      if (result.portal === 'gestor') {
+        setGestorUser(result.authUser)
+        return result
+      }
+      setGestorUser(null)
+      applyTimelineLogin({ setClinicaUser, setOrdenadorUser, setFinanceiroUser }, result)
+      return result
+    },
+    [],
+  )
+
+  const loginHnmdWithPassword = useCallback(
+    async (codigo: string, password: string) => {
+      const result = await authService.loginHnmdWithPassword(codigo, password)
+      return applyHnmdLoginResult(result)
+    },
+    [applyHnmdLoginResult],
+  )
+
+  const claimHnmdAccessAndLogin = useCallback(
+    async (codigo: string, accessCode: string, password: string) => {
+      const result = await authService.claimHnmdAccessAndLogin(codigo, accessCode, password)
+      return applyHnmdLoginResult(result)
+    },
+    [applyHnmdLoginResult],
+  )
+
   const logout = useCallback(async (portal: Portal) => {
     const wasImpersonating = Boolean(impersonationTargetEmail)
     await authService.logout(portal)
@@ -237,6 +275,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerGestor,
       loginWithEmailTimeline,
       registerWithEmailTimeline,
+      loginHnmdWithPassword,
+      claimHnmdAccessAndLogin,
       logout,
       startDemo,
       startDemoGestorOverview,
@@ -257,6 +297,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerGestor,
       loginWithEmailTimeline,
       registerWithEmailTimeline,
+      loginHnmdWithPassword,
+      claimHnmdAccessAndLogin,
       logout,
       startDemo,
       startDemoGestorOverview,

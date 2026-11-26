@@ -1159,39 +1159,24 @@ async function loadUserUsage() {
 
 async function loadGestorConfig() {
   try {
-    const res = await fetch('/api/gestor-config', { cache: 'no-store' })
+    const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
     const data = await res.json()
-    const email = data.gestorEmail || ''
-    const input = $('input-gestor-email')
-    if (input && !input.value.trim() && email) input.value = email
-    setGestorStatus('', null)
+    const summary = $('gestor-summary')
+    const gestorCodigo = data.gestorCodigo || ''
+    const gestorNome = data.gestorNome || ''
+    const total = Array.isArray(data.cadastrados) ? data.cadastrados.length : 0
+    if (summary) {
+      if (gestorCodigo) {
+        summary.textContent = `Gestor: ${gestorNome || '—'} · ${gestorCodigo} · ${total} usuário(s)`
+      } else {
+        summary.textContent = 'Nenhum usuário HNMD cadastrado. Cadastre o gestor primeiro.'
+      }
+    }
+    applyGestorCadastroGate(gestorCodigo, gestorNome)
+    setGestorStatus(data.error || '', data.error ? 'bad' : null)
   } catch (err) {
-    setGestorStatus('Não foi possível carregar a configuração do gestor.', 'bad')
+    setGestorStatus('Não foi possível carregar os usuários HNMD.', 'bad')
     console.error(err)
-  }
-}
-
-async function saveGestorConfig(event) {
-  event.preventDefault()
-  const btn = $('btn-save-gestor')
-  const email = ($('input-gestor-email').value || '').trim().toLowerCase()
-  btn.disabled = true
-  setGestorStatus('Salvando…', null)
-  try {
-    const res = await fetch('/api/gestor-config', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ gestorEmail: email }),
-    })
-    const data = await res.json()
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
-    $('input-gestor-email').value = data.gestorEmail || email
-    setGestorStatus('Salvo.', 'ok')
-    void loadUserUsage()
-  } catch (err) {
-    setGestorStatus(err instanceof Error ? err.message : 'Falha ao salvar', 'bad')
-  } finally {
-    btn.disabled = false
   }
 }
 
@@ -1240,6 +1225,8 @@ function closeCadastradoResetForms(exceptLi) {
     const li = form.closest('li')
     if (exceptLi && li === exceptLi) return
     form.hidden = true
+    form.setAttribute('hidden', '')
+    if (li) li.classList.remove('is-resetting')
     const msg = form.querySelector('.cadastrado-reset-msg')
     if (msg) {
       msg.hidden = true
@@ -1252,61 +1239,110 @@ function closeCadastradoResetForms(exceptLi) {
   })
 }
 
+function showCadastradosLoading(ul) {
+  if (!ul) return
+  ul.classList.add('is-loading')
+  ul.setAttribute('aria-busy', 'true')
+  ul.innerHTML = `
+    <li class="cadastrados-loading" aria-live="polite">
+      <div class="cadastrados-loading-orb" aria-hidden="true">
+        <span class="cadastrados-loading-core"></span>
+        <span class="cadastrados-loading-ring"></span>
+        <span class="cadastrados-loading-ring cadastrados-loading-ring-2"></span>
+      </div>
+      <p class="cadastrados-loading-title">Carregando cadastrados</p>
+      <p class="cadastrados-loading-sub">Sincronizando usuários HNMD…</p>
+      <div class="cadastrados-skeleton" aria-hidden="true">
+        <div class="cadastrados-skel-row"></div>
+        <div class="cadastrados-skel-row"></div>
+        <div class="cadastrados-skel-row"></div>
+        <div class="cadastrados-skel-row"></div>
+      </div>
+    </li>
+  `
+}
+
+let cachedCadastrados = []
+
 function renderCadastradosList(ul, items, emptyText) {
+  cachedCadastrados = Array.isArray(items) ? items.slice() : []
+  ul.classList.remove('is-loading')
+  ul.removeAttribute('aria-busy')
   ul.innerHTML = ''
   if (!items || !items.length) {
     const li = document.createElement('li')
-    li.className = 'email-empty'
+    li.className = 'email-empty cadastrado-enter'
     li.textContent = emptyText
     ul.appendChild(li)
     return
   }
 
-  items.forEach((item) => {
+  items.forEach((item, index) => {
     const li = document.createElement('li')
-    li.className = 'cadastrado-row'
-    li.dataset.email = item.email || ''
+    li.className = 'cadastrado-row cadastrado-enter'
+    li.style.setProperty('--enter-delay', `${Math.min(index, 12) * 45}ms`)
+    const codigo = item.codigo || item.email || ''
+    li.dataset.codigo = codigo
+    li.dataset.nome = item.nome ? String(item.nome) : ''
+    li.dataset.setor = item.setorNome ? String(item.setorNome) : ''
 
-    const nome = item.nome ? ` · ${item.nome}` : ''
-    const login = item.lastSignInAt ? ` · último login ${item.lastSignInAt}` : ''
-    const hasPassword = Boolean(item.hasPassword)
+    const nome = item.nome ? String(item.nome) : ''
+    const setorNome = item.setorNome ? String(item.setorNome) : ''
+    const accessCode = item.accessCode ? String(item.accessCode).trim().toUpperCase() : ''
+    const hasPassword =
+      item.hasPassword === true ||
+      (Boolean(item.userId) && !accessCode && item.hasPassword !== false && item.hasAccessCode !== true)
     const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
-    const maskText = hasPassword ? '••••••••' : 'Ainda sem senha'
-    const perfilLabel = isGestor ? 'GESTOR' : item.perfil || 'USUARIO'
-    const meta = `${perfilLabel}${nome}${login}${
-      hasPassword
-        ? ''
-        : isGestor
-          ? ' · defina a senha no AcompOPMS'
-          : ' · defina no AcompOPMS'
-    }`
+    li.dataset.isGestor = isGestor ? '1' : '0'
+    const funcoesItem = Array.isArray(item.funcoes)
+      ? item.funcoes
+      : Array.isArray(item.tipos)
+        ? item.tipos
+        : []
+    li.dataset.funcoes = funcoesItem.join(',')
+    const maskText = hasPassword
+      ? '••••••••'
+      : accessCode
+        ? `Código: ${accessCode}`
+        : 'Aguardando senha'
+    const funcoesLabels = formatFuncoesLabels(item.funcoes || item.tipos || [])
+    const perfilLabel = isGestor ? 'GESTOR' : funcoesLabels || 'SETOR'
+    const metaParts = [perfilLabel]
+    if (nome) metaParts.push(nome)
+    if (setorNome) metaParts.push(setorNome)
+    if (!hasPassword && accessCode) metaParts.push(`código ${accessCode}`)
+    const meta = metaParts.join(' · ')
+    const excluirBtn = `<button type="button" class="btn-excluir-usuario" data-excluir-usuario title="${
+      isGestor ? 'Excluir cadastro do gestor' : 'Excluir cadastro deste setor'
+    }">Excluir</button>`
 
     li.innerHTML = `
       <div class="cadastrado-main">
         <div class="cadastrado-info">
-          <div class="em">${escapeHtml(item.email || '')}</div>
+          <div class="em">${escapeHtml(codigo)}</div>
           <div class="meta">${escapeHtml(meta)}</div>
         </div>
         <div class="cadastrado-actions">
-          <span class="password-mask${hasPassword ? '' : ' is-empty'}" aria-hidden="true">${maskText}</span>
-          <button
-            type="button"
-            class="btn-alterar-senha"
-            data-alterar-senha
-            ${hasPassword ? '' : 'disabled'}
-            title="${
-              hasPassword
-                ? 'Alterar senha deste e-mail'
-                : 'A primeira senha é criada no AcompOPMS'
-            }"
-          >Alterar senha</button>
+          <span class="password-mask${hasPassword ? '' : ' is-empty'}" data-password-mask aria-hidden="true">${escapeHtml(maskText)}</span>
+          <div class="cadastrado-action-btns">
+            <button
+              type="button"
+              class="btn-alterar-senha"
+              data-alterar-senha
+              ${hasPassword ? '' : 'disabled'}
+              title="Alterar senha deste usuário"
+            >Alterar senha</button>
+            ${excluirBtn}
+          </div>
         </div>
       </div>
       <form class="cadastrado-reset" hidden autocomplete="off">
-        <div class="cadastrado-reset-row">
+        <div class="cadastrado-reset-fields">
           <input type="password" name="password" placeholder="Nova senha" minlength="6" required />
           <input type="password" name="confirm" placeholder="Confirmar senha" minlength="6" required />
-          <button type="submit" class="btn-refresh">Salvar</button>
+        </div>
+        <div class="cadastrado-reset-actions">
+          <button type="submit" class="btn-refresh">Salvar senha</button>
           <button type="button" class="btn-ghost" data-cancel-reset>Cancelar</button>
         </div>
         <p class="cadastrado-reset-msg" hidden></p>
@@ -1318,9 +1354,51 @@ function renderCadastradosList(ul, items, emptyText) {
 
 let activeDetailTarget = null
 
-function closeEmailsModal() {
-  const modal = $('modal-emails')
+function setWorkspaceAccordion(id, expanded) {
+  const panel = document.querySelector(`[data-accordion-id="${id}"]`)
+  if (!panel) return
+  const open = Boolean(expanded)
+  panel.classList.toggle('is-collapsed', !open)
+  const toggle = panel.querySelector('.workspace-accordion-toggle')
+  if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+}
+
+function wireWorkspaceAccordions() {
+  document.querySelectorAll('[data-accordion]').forEach((panel) => {
+    const toggle = panel.querySelector('.workspace-accordion-toggle')
+    if (!toggle || toggle.dataset.boundAccordion === '1') return
+    toggle.dataset.boundAccordion = '1'
+    toggle.addEventListener('click', () => {
+      const willOpen = panel.classList.contains('is-collapsed')
+      panel.classList.toggle('is-collapsed', !willOpen)
+      toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false')
+      if (willOpen && panel.getAttribute('data-accordion-id') === 'historico') {
+        void loadAuditAccess()
+      }
+    })
+  })
+}
+
+function closeCadastroModal() {
+  const modal = $('modal-cadastro')
   if (modal) modal.hidden = true
+  hideSetorSuggest($('list-setor-nome'))
+  hideSetorSuggest($('list-setor-codigo'))
+  hideSetorSuggest($('list-audit-setor-nome'))
+  hideSetorSuggest($('list-audit-setor-codigo'))
+  hideSetorSuggest($('list-audit-nomes'))
+  hideSetorSuggest($('list-audit-event'))
+  setAuditExampleMode(false)
+  const err = $('cadastrar-usuario-error')
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+}
+
+/** @deprecated use closeCadastroModal */
+function closeEmailsModal() {
+  closeCadastroModal()
 }
 
 function closeDetailModal() {
@@ -1367,46 +1445,397 @@ function openDetailModal(btn) {
   if (modal) modal.hidden = false
 }
 
-async function openEmailsModal() {
-  const modal = $('modal-emails')
+async function refreshCadastradosList() {
   const err = $('modal-emails-error')
   const ok = $('modal-emails-ok')
   const list = $('list-cadastrados')
-  modal.hidden = false
-  err.hidden = true
-  err.textContent = ''
+  const sub = $('modal-cadastro-sub')
+  const summary = $('gestor-summary')
+  if (!list) return
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
   if (ok) {
     ok.hidden = true
     ok.textContent = ''
   }
-  list.innerHTML = '<li class="email-empty">Carregando…</li>'
+  showCadastradosLoading(list)
   try {
-    const res = await fetch('/api/gestor-emails', { cache: 'no-store' })
+    const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
     const data = await res.json()
-    $('modal-emails-sub').textContent = data.gestorEmail
-      ? `Equipe do gestor ${data.gestorEmail}`
-      : 'E-mails cadastrados pelo gestor'
-    if (data.error) {
+    const gestorCodigo = data.gestorCodigo || ''
+    const gestorNome = data.gestorNome || ''
+    const items = Array.isArray(data.cadastrados) ? data.cadastrados : []
+    if (sub) {
+      sub.textContent = gestorCodigo
+        ? `Gestor ${gestorNome || ''} · ${gestorCodigo}`.trim()
+        : 'Inclusão, cadastrados e histórico de acessos HNMD'
+    }
+    if (summary) {
+      if (gestorCodigo) {
+        summary.textContent = `Gestor: ${gestorNome || '—'} · ${gestorCodigo} · ${items.length} usuário(s)`
+      } else {
+        summary.textContent = 'Nenhum usuário HNMD cadastrado. Cadastre o gestor primeiro.'
+      }
+    }
+    applyGestorCadastroGate(gestorCodigo, gestorNome)
+    if (data.error && err) {
       err.hidden = false
       err.textContent = data.error
-    } else {
-      err.hidden = true
-      err.textContent = ''
     }
-    const items =
-      Array.isArray(data.cadastrados) && data.cadastrados.length
-        ? data.cadastrados
-        : [...(data.loggedIn || []), ...(data.pending || [])]
-    renderCadastradosList(list, items, 'Nenhum e-mail cadastrado pelo gestor ainda.')
+    fillAuditNomeFromCadastrados(items)
+    renderCadastradosList(list, items, 'Nenhum usuário HNMD cadastrado ainda.')
   } catch (e) {
-    err.hidden = false
-    err.textContent = e instanceof Error ? e.message : 'Falha ao carregar e-mails'
+    if (err) {
+      err.hidden = false
+      err.textContent = e instanceof Error ? e.message : 'Falha ao carregar usuários'
+    }
+    fillAuditNomeFromCadastrados([])
     renderCadastradosList(list, [], '—')
   }
 }
 
+const USER_TIPO_LABELS = {
+  CLINICA: 'Clínica',
+  MEDICAMENTO: 'Medicamento',
+  AUDITORIA: 'Auditoria',
+  CONTABILIDADE_IMH: 'IMH',
+  CONFECCAO_SOLEMP: 'Confecção',
+  FINANCEIRO: 'Aguardando NE',
+}
+
+const USER_TIPO_ORDER = [
+  'CLINICA',
+  'MEDICAMENTO',
+  'AUDITORIA',
+  'CONTABILIDADE_IMH',
+  'CONFECCAO_SOLEMP',
+  'FINANCEIRO',
+]
+
+function formatFuncoesLabels(raw) {
+  const list = Array.isArray(raw) ? raw : []
+  const uniq = []
+  list.forEach((item) => {
+    const key = String(item || '')
+      .trim()
+      .toUpperCase()
+    if (!key || !USER_TIPO_LABELS[key] || uniq.includes(key)) return
+    uniq.push(key)
+  })
+  uniq.sort((a, b) => USER_TIPO_ORDER.indexOf(a) - USER_TIPO_ORDER.indexOf(b))
+  return uniq.map((k) => USER_TIPO_LABELS[k]).join(', ')
+}
+
+/** Espelho das marcações — sobrevive a disabled/hidden/FormData e ao display:flex que anula [hidden]. */
+const selectedUserTiposState = new Set()
+
+function normalizeUserTipoValue(raw) {
+  const value = String(raw || '')
+    .trim()
+    .toUpperCase()
+  return value && USER_TIPO_LABELS[value] ? value : ''
+}
+
+function getTipoCheckboxNodes() {
+  const root = $('input-user-tipos') || $('wrap-user-tipos')
+  const list = root
+    ? root.querySelectorAll(
+        'input[type="checkbox"][name="user-tipo"], input[type="checkbox"][data-user-tipo]',
+      )
+    : document.querySelectorAll(
+        'input[type="checkbox"][name="user-tipo"], input[type="checkbox"][data-user-tipo]',
+      )
+  return Array.from(list).filter((el) => el instanceof HTMLInputElement)
+}
+
+function syncSelectedUserTiposStateFromDom() {
+  selectedUserTiposState.clear()
+  getTipoCheckboxNodes().forEach((el) => {
+    if (!el.checked) return
+    const value = normalizeUserTipoValue(el.value || el.getAttribute('data-user-tipo'))
+    if (value) selectedUserTiposState.add(value)
+  })
+}
+
+/** Lê tipos marcados (estado → DOM → FormData). Não depende de :checked no seletor. */
+function getSelectedUserTipos() {
+  const selected = []
+  const push = (raw) => {
+    const value = normalizeUserTipoValue(raw)
+    if (!value || selected.includes(value)) return
+    selected.push(value)
+  }
+
+  selectedUserTiposState.forEach(push)
+  if (selected.length) return selected
+
+  getTipoCheckboxNodes().forEach((el) => {
+    // Lê .checked mesmo se disabled (FormData ignora disabled).
+    if (!el.checked) return
+    push(el.value || el.getAttribute('data-user-tipo'))
+  })
+  if (selected.length) return selected
+
+  const form = $('form-cadastrar-usuario')
+  if (form) {
+    try {
+      new FormData(form).getAll('user-tipo').forEach(push)
+    } catch {
+      // ignore
+    }
+  }
+  return selected
+}
+
+function clearSelectedUserTipos() {
+  selectedUserTiposState.clear()
+  getTipoCheckboxNodes().forEach((el) => {
+    el.checked = false
+  })
+}
+
+function enableUserTipoInputs() {
+  const wrap = $('wrap-user-tipos')
+  if (wrap) {
+    wrap.hidden = false
+    wrap.removeAttribute('hidden')
+    wrap.classList.remove('is-disabled')
+    wrap.setAttribute('aria-hidden', 'false')
+    // Nunca usar fieldset.disabled — desabilita filhos e quebra leitura.
+    wrap.disabled = false
+  }
+  getTipoCheckboxNodes().forEach((el) => {
+    el.disabled = false
+  })
+}
+
+function isGestorCadastroChecked() {
+  const check = $('input-user-is-gestor')
+  return Boolean(check && check.checked && !check.disabled)
+}
+
+function getIgnoreCodigoForTipoConflict() {
+  return normalizeHnmdCodigoClient(($('input-user-codigo') && $('input-user-codigo').value) || '')
+}
+
+/** Setores (≠ gestor) que já usam o tipo. */
+function findHoldersForTipo(tipo, ignoreCodigo) {
+  const key = String(tipo || '')
+    .trim()
+    .toUpperCase()
+  if (!key || !USER_TIPO_LABELS[key]) return []
+  const ignore = normalizeHnmdCodigoClient(ignoreCodigo || '')
+  return (cachedCadastrados || []).filter((item) => {
+    if (!item || item.isGestor) return false
+    const codigo = normalizeHnmdCodigoClient(item.codigo || '')
+    if (ignore && codigo && codigo === ignore) return false
+    const funcoes = Array.isArray(item.funcoes)
+      ? item.funcoes
+      : Array.isArray(item.tipos)
+        ? item.tipos
+        : []
+    return funcoes.some((f) => String(f || '').trim().toUpperCase() === key)
+  })
+}
+
+function closeTipoEmUsoModal() {
+  const modal = $('modal-tipo-em-uso')
+  if (modal) modal.hidden = true
+}
+
+function goToCadastradoCodigo(codigo) {
+  closeTipoEmUsoModal()
+  const want = normalizeHnmdCodigoClient(codigo || '')
+  setWorkspaceAccordion('novo-usuario', false)
+  setWorkspaceAccordion('historico-filtros', false)
+  setWorkspaceAccordion('historico', false)
+  setWorkspaceAccordion('cadastrados', true)
+  const list = $('list-cadastrados')
+  if (!list || !want) return
+  const rows = Array.from(list.querySelectorAll('li.cadastrado-row'))
+  const target = rows.find((li) => normalizeHnmdCodigoClient(li.dataset.codigo || '') === want)
+  if (!target) return
+  target.classList.remove('is-flash')
+  // reflow para reiniciar animação
+  void target.offsetWidth
+  target.classList.add('is-flash')
+  target.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  window.setTimeout(() => target.classList.remove('is-flash'), 1600)
+}
+
+function openTipoEmUsoModal(tipo, holders) {
+  const modal = $('modal-tipo-em-uso')
+  const msg = $('tipo-em-uso-message')
+  const list = $('list-tipo-em-uso')
+  const label = USER_TIPO_LABELS[tipo] || tipo
+  if (msg) {
+    msg.textContent =
+      `O tipo "${label}" já está atribuído a outro setor. Exclua o cadastro atual em Cadastrados antes de substituir.`
+  }
+  if (list) {
+    list.innerHTML = ''
+    ;(holders || []).forEach((item) => {
+      const li = document.createElement('li')
+      const codigo = String(item.codigo || '')
+      li.tabIndex = 0
+      li.setAttribute('role', 'button')
+      li.dataset.codigo = codigo
+      li.title = 'Abrir em Cadastrados'
+      const responsavel = String(item.nome || '').trim() || '—'
+      const setorNome = String(item.setorNome || '').trim()
+      li.innerHTML = `<div class="em">${escapeHtml(responsavel)}</div><div class="meta">${escapeHtml(
+        [codigo, setorNome, label].filter(Boolean).join(' · ') || '—',
+      )}</div>`
+      list.appendChild(li)
+    })
+  }
+  if (modal) modal.hidden = false
+}
+
+function handleUserTipoChange(ev) {
+  const input = ev.target
+  if (!(input instanceof HTMLInputElement)) return
+  if (input.name !== 'user-tipo' && !input.hasAttribute('data-user-tipo')) return
+  const tipo = normalizeUserTipoValue(input.value || input.getAttribute('data-user-tipo'))
+  if (!tipo) return
+  if (!input.checked) {
+    selectedUserTiposState.delete(tipo)
+    return
+  }
+  const holders = findHoldersForTipo(tipo, getIgnoreCodigoForTipoConflict())
+  if (holders.length) {
+    input.checked = false
+    selectedUserTiposState.delete(tipo)
+    openTipoEmUsoModal(tipo, holders)
+    return
+  }
+  selectedUserTiposState.add(tipo)
+}
+
+function wireUserTipoConflictGuard() {
+  const grid = $('input-user-tipos')
+  if (!grid || grid.dataset.wiredTipoConflict === '1') return
+  grid.dataset.wiredTipoConflict = '1'
+  grid.addEventListener('change', handleUserTipoChange)
+}
+
+function wireTipoEmUsoModal() {
+  document.querySelectorAll('[data-close-tipo-em-uso]').forEach((el) => {
+    el.addEventListener('click', closeTipoEmUsoModal)
+  })
+  const list = $('list-tipo-em-uso')
+  if (!list || list.dataset.wired === '1') return
+  list.dataset.wired = '1'
+  list.addEventListener('click', (ev) => {
+    const target = ev.target
+    if (!(target instanceof Element)) return
+    const li = target.closest('li[data-codigo]')
+    if (!li) return
+    goToCadastradoCodigo(li.dataset.codigo || '')
+  })
+  list.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' && ev.key !== ' ') return
+    const target = ev.target
+    if (!(target instanceof HTMLElement)) return
+    if (!target.matches('li[data-codigo]')) return
+    ev.preventDefault()
+    goToCadastradoCodigo(target.dataset.codigo || '')
+  })
+}
+
+/** Gestor marcado → oculta/desabilita tipos. Gestor já existe → opção Gestor indisponível. */
+function applyGestorCadastroGate(gestorCodigo, gestorNome) {
+  const wrap = $('wrap-is-gestor')
+  const check = $('input-user-is-gestor')
+  const hint = $('gestor-locked-hint')
+  const locked = Boolean(gestorCodigo)
+
+  if (wrap) {
+    wrap.hidden = false
+    wrap.classList.toggle('is-locked', locked)
+  }
+  if (check) {
+    if (locked) {
+      check.checked = false
+      check.disabled = true
+    } else {
+      check.disabled = false
+      // Sem gestor: formulário novo começa como gestor (tipos ocultos).
+      if (!check.dataset.userTouched) check.checked = true
+    }
+  }
+  if (hint) {
+    hint.hidden = !locked
+    if (locked) {
+      const who = [gestorNome, gestorCodigo].filter(Boolean).join(' · ')
+      hint.textContent = who
+        ? `Já existe gestor (${who}). Exclua o gestor em Cadastrados para liberar esta opção.`
+        : 'Já existe um gestor. Exclua o gestor atual em Cadastrados para liberar esta opção.'
+    }
+  }
+  syncUserTiposVisibility()
+}
+
+function syncUserTiposVisibility() {
+  const wrap = $('wrap-user-tipos')
+  if (!wrap) return
+  // Gestor marcado (e disponível) → sem tipos. Se gestor bloqueado/desmarcado → tipos ativos.
+  const isGestorChecked = isGestorCadastroChecked()
+  wrap.hidden = isGestorChecked
+  if (isGestorChecked) wrap.setAttribute('hidden', '')
+  else wrap.removeAttribute('hidden')
+  wrap.classList.toggle('is-disabled', isGestorChecked)
+  wrap.setAttribute('aria-hidden', isGestorChecked ? 'true' : 'false')
+  wrap.disabled = false
+  // Não desabilitar inputs: disabled + FormData / [hidden] anulado por display:flex quebrava a leitura.
+  getTipoCheckboxNodes().forEach((el) => {
+    el.disabled = false
+    if (isGestorChecked) el.checked = false
+  })
+  if (isGestorChecked) clearSelectedUserTipos()
+  else syncSelectedUserTiposStateFromDom()
+}
+
+async function openCadastroModal({
+  resetForm = true,
+  focusNome = true,
+  expandHistorico = false,
+} = {}) {
+  const modal = $('modal-cadastro')
+  if (!modal) return
+  if (resetForm) {
+    const form = $('form-cadastrar-usuario')
+    if (form) form.reset()
+    clearSelectedUserTipos()
+    const check = $('input-user-is-gestor')
+    if (check) delete check.dataset.userTouched
+    const err = $('cadastrar-usuario-error')
+    if (err) {
+      err.hidden = true
+      err.textContent = ''
+    }
+  }
+  hideSetorSuggest($('list-setor-nome'))
+  hideSetorSuggest($('list-setor-codigo'))
+  modal.hidden = false
+  setWorkspaceAccordion('novo-usuario', false)
+  setWorkspaceAccordion('historico-filtros', false)
+  setWorkspaceAccordion('cadastrados', false)
+  setWorkspaceAccordion('historico', Boolean(expandHistorico))
+  // Gate Gestor/tipos após carregar cadastrados (evita reset apagar o estado).
+  await refreshCadastradosList()
+  if (expandHistorico) void loadAuditAccess({ revealResults: true })
+}
+
+/** @deprecated use openCadastroModal */
+async function openEmailsModal() {
+  await openCadastroModal({ resetForm: false, focusNome: false })
+}
+
 async function saveCadastradoPassword(li, form) {
-  const email = (li.dataset.email || '').trim().toLowerCase()
+  const codigo = (li.dataset.codigo || '').trim().toUpperCase()
   const password = (form.password.value || '').trim()
   const confirm = (form.confirm.value || '').trim()
   const msg = form.querySelector('.cadastrado-reset-msg')
@@ -1421,8 +1850,8 @@ async function saveCadastradoPassword(li, form) {
     msg.textContent = text
   }
 
-  if (!email) {
-    showFormError('E-mail inválido.')
+  if (!codigo) {
+    showFormError('Código HNMD inválido.')
     return
   }
   if (password.length < 6) {
@@ -1453,21 +1882,569 @@ async function saveCadastradoPassword(li, form) {
     const res = await fetch('/api/gestor-reset-password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ codigo, password }),
     })
     const data = await res.json()
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
     form.hidden = true
+    form.setAttribute('hidden', '')
+    li.classList.remove('is-resetting')
     form.password.value = ''
     form.confirm.value = ''
     if (okBanner) {
       okBanner.hidden = false
-      okBanner.textContent = `Senha alterada para ${email}.`
+      okBanner.textContent = `Senha alterada para ${codigo}.`
     }
   } catch (e) {
     showFormError(e instanceof Error ? e.message : 'Falha ao alterar a senha')
   } finally {
     if (submitBtn) submitBtn.disabled = false
+  }
+}
+
+function getHnmdSetores() {
+  const list = window.__HNMD_SETORES__
+  return Array.isArray(list) ? list : []
+}
+
+function normalizeSetorQuery(raw) {
+  return String(raw || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Aceita HNMD-11.12, HNMD-23.4, HNMD-02.2-SEC, legado HNMD(11.12), etc. */
+function normalizeHnmdCodigoClient(raw) {
+  let compact = String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/\s+/g, '')
+    // hífens tipográficos → ASCII
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+  const withParens = compact.match(/^HNMD\((.+)\)$/)
+  if (withParens) compact = `HNMD-${withParens[1]}`
+  const glued = compact.match(/^HNMD(\d[\d.\-A-Z]*)$/)
+  if (glued) compact = `HNMD-${glued[1]}`
+  const onlyPath = compact.match(/^(\d+(?:\.\d+)*|[A-Z0-9]+(?:[.\-][A-Z0-9]+)*)$/)
+  if (onlyPath && !compact.startsWith('HNMD-')) compact = `HNMD-${onlyPath[1]}`
+  // Mesmo formato do Regimento / select (ex.: HNMD-12.14, HNMD-11.17SEC)
+  const ok = compact.match(/^HNMD-([A-Z0-9]+(?:[.\-][A-Z0-9]+)*)$/)
+  if (!ok) return ''
+  return `HNMD-${ok[1]}`
+}
+
+function canonicalizeHnmdCodigoKey(raw) {
+  const normalized = normalizeHnmdCodigoClient(raw)
+  if (!normalized) return ''
+  return normalized
+    .slice('HNMD-'.length)
+    .split(/([.\-])/)
+    .map((part) => (/^\d+$/.test(part) ? String(Number(part)) : part))
+    .join('')
+}
+
+function findSetorByCodigo(codigo) {
+  const raw = String(codigo || '').trim()
+  if (!raw) return null
+  const keyExact = normalizeSetorQuery(raw).replace(/\s+/g, '')
+  const keyNorm = normalizeSetorQuery(normalizeHnmdCodigoClient(raw) || '').replace(/\s+/g, '')
+  const keyCanon = canonicalizeHnmdCodigoKey(raw)
+  return (
+    getHnmdSetores().find((s) => {
+      const cod = normalizeSetorQuery(s.codigo).replace(/\s+/g, '')
+      if (cod === keyExact || (keyNorm && cod === keyNorm)) return true
+      return keyCanon && canonicalizeHnmdCodigoKey(s.codigo) === keyCanon
+    }) || null
+  )
+}
+
+function findSetorByNome(nome) {
+  const key = normalizeSetorQuery(nome)
+  if (!key) return null
+  const all = getHnmdSetores()
+  const exact = all.filter((s) => normalizeSetorQuery(s.nome) === key)
+  if (exact.length === 1) return exact[0]
+  if (exact.length > 1) return exact[0]
+  const partial = all.filter((s) => {
+    const n = normalizeSetorQuery(s.nome)
+    return n.includes(key) || key.includes(n)
+  })
+  if (partial.length === 1) return partial[0]
+  return null
+}
+
+function setorFromListItem(item) {
+  if (!item) return null
+  const codigo =
+    normalizeHnmdCodigoClient(item.codigo) ||
+    String(item.codigo || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[\u2010-\u2015\u2212]/g, '-')
+  if (!codigo) return null
+  return { codigo, nome: String(item.nome || '').trim() || codigo }
+}
+
+/** Resolve setor para cadastro: prioriza o select do Regimento; aceita HNMD-… com ponto. */
+function resolveSetorForCadastro(codigoRaw, setorNomeRaw) {
+  const setorNome = String(setorNomeRaw || '').trim()
+
+  // 1) Valor escolhido no select / combo (fonte da verdade)
+  const byCodigo = setorFromListItem(findSetorByCodigo(codigoRaw))
+  if (byCodigo) return byCodigo
+
+  const byNome = setorFromListItem(findSetorByNome(setorNome))
+  if (byNome) return byNome
+
+  // 2) Digitação livre no formato do Regimento (HNMD-12.14)
+  const codigo = normalizeHnmdCodigoClient(codigoRaw)
+  if (!codigo) return null
+  return { codigo, nome: setorNome || codigo }
+}
+
+/** Antes de salvar, sincroniza código ↔ nome com a lista do Regimento. */
+function syncCadastroSetorFields() {
+  const nomeEl = $('input-user-setor')
+  const codigoEl = $('input-user-codigo')
+  if (!nomeEl || !codigoEl) return
+  const fromCodigo = findSetorByCodigo(codigoEl.value)
+  if (fromCodigo) {
+    nomeEl.value = fromCodigo.nome
+    codigoEl.value = fromCodigo.codigo
+    return
+  }
+  const fromNome = findSetorByNome(nomeEl.value)
+  if (fromNome) {
+    nomeEl.value = fromNome.nome
+    codigoEl.value = fromNome.codigo
+  }
+}
+
+function filterSetores(query, mode) {
+  const qRaw = normalizeSetorQuery(query)
+  const qCode = qRaw.replace(/\s+/g, '')
+  const all = getHnmdSetores()
+  if (!qRaw) return all.slice(0, 40)
+  const scored = []
+  for (const s of all) {
+    const nome = normalizeSetorQuery(s.nome)
+    const codigo = normalizeSetorQuery(s.codigo).replace(/\s+/g, '')
+    const matchNome = nome.includes(qRaw)
+    const matchCodigo = codigo.includes(qCode)
+    if (mode === 'codigo' ? !matchCodigo : !(matchNome || matchCodigo)) continue
+    let score = 0
+    if (matchCodigo) {
+      if (codigo.startsWith(qCode)) score += 50
+      else score += 20
+    }
+    if (matchNome) {
+      if (nome.startsWith(qRaw)) score += 40
+      else score += 15
+    }
+    scored.push({ s, score })
+  }
+  scored.sort((a, b) => b.score - a.score || a.s.codigo.localeCompare(b.s.codigo, 'pt', { numeric: true }))
+  return scored.slice(0, 40).map((x) => x.s)
+}
+
+function hideSetorSuggest(listEl) {
+  if (!listEl) return
+  listEl.hidden = true
+  listEl.innerHTML = ''
+  listEl.dataset.active = ''
+}
+
+function renderSetorSuggest(listEl, items, activeIndex) {
+  if (!listEl) return
+  if (!items.length) {
+    hideSetorSuggest(listEl)
+    return
+  }
+  listEl.hidden = false
+  listEl.innerHTML = items
+    .map((s, i) => {
+      const active = i === activeIndex ? ' is-active' : ''
+      return `<li class="${active.trim()}" role="option" data-codigo="${escapeHtml(s.codigo)}" data-nome="${escapeHtml(s.nome)}" data-idx="${i}">
+        <span class="setor-suggest-nome">${escapeHtml(s.nome)}</span>
+        <span class="setor-suggest-codigo">${escapeHtml(s.codigo)}</span>
+      </li>`
+    })
+    .join('')
+  listEl.dataset.active = String(activeIndex >= 0 ? activeIndex : 0)
+}
+
+function applySetorSelectionTo(nomeInput, codigoInput, nomeList, codigoList, setor) {
+  if (!setor) return
+  if (nomeInput) nomeInput.value = setor.nome || ''
+  if (codigoInput) codigoInput.value = setor.codigo || ''
+  hideSetorSuggest(nomeList)
+  hideSetorSuggest(codigoList)
+}
+
+function applySetorSelection(setor) {
+  applySetorSelectionTo(
+    $('input-user-setor'),
+    $('input-user-codigo'),
+    $('list-setor-nome'),
+    $('list-setor-codigo'),
+    setor,
+  )
+}
+
+function wireSetorComboPair(nomeInput, codigoInput, nomeList, codigoList) {
+  if (!nomeInput || !codigoInput || !nomeList || !codigoList) return
+  if (nomeInput.dataset.wired === '1') return
+  nomeInput.dataset.wired = '1'
+
+  const apply = (setor) => applySetorSelectionTo(nomeInput, codigoInput, nomeList, codigoList, setor)
+
+  const bind = (input, listEl, mode) => {
+    let items = []
+    let active = 0
+
+    const refresh = () => {
+      items = filterSetores(input.value, mode)
+      active = 0
+      renderSetorSuggest(listEl, items, active)
+    }
+
+    input.addEventListener('input', () => {
+      refresh()
+      if (mode === 'nome') {
+        const exact = findSetorByNome(input.value)
+        if (exact) codigoInput.value = exact.codigo
+      } else {
+        const exact = findSetorByCodigo(input.value)
+        if (exact) nomeInput.value = exact.nome
+      }
+    })
+
+    input.addEventListener('focus', () => refresh())
+
+    input.addEventListener('keydown', (ev) => {
+      if (listEl.hidden || !items.length) return
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault()
+        active = (active + 1) % items.length
+        renderSetorSuggest(listEl, items, active)
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault()
+        active = (active - 1 + items.length) % items.length
+        renderSetorSuggest(listEl, items, active)
+      } else if (ev.key === 'Enter' && !listEl.hidden) {
+        ev.preventDefault()
+        apply(items[active])
+      } else if (ev.key === 'Escape') {
+        hideSetorSuggest(listEl)
+      }
+    })
+
+    listEl.addEventListener('mousedown', (ev) => {
+      const li = ev.target instanceof Element ? ev.target.closest('li[data-codigo]') : null
+      if (!li) return
+      ev.preventDefault()
+      apply({ codigo: li.dataset.codigo || '', nome: li.dataset.nome || '' })
+    })
+
+    input.addEventListener('blur', () => {
+      window.setTimeout(() => hideSetorSuggest(listEl), 140)
+    })
+  }
+
+  bind(nomeInput, nomeList, 'nome')
+  bind(codigoInput, codigoList, 'codigo')
+}
+
+function wireSetorCombos() {
+  wireSetorComboPair(
+    $('input-user-setor'),
+    $('input-user-codigo'),
+    $('list-setor-nome'),
+    $('list-setor-codigo'),
+  )
+  wireSetorComboPair(
+    $('audit-setor'),
+    $('audit-codigo'),
+    $('list-audit-setor-nome'),
+    $('list-audit-setor-codigo'),
+  )
+}
+
+function closeCadastrarUsuarioModal() {
+  closeCadastroModal()
+}
+
+function openCadastrarUsuarioModal() {
+  void openCadastroModal({ resetForm: true, focusNome: true })
+}
+
+function closeMultiSetorModal() {
+  const modal = $('modal-multi-setor')
+  if (modal) modal.hidden = true
+  pendingUsuarioPayload = null
+  const err = $('multi-setor-error')
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+}
+
+function openMultiSetorModal(payload, matches) {
+  pendingUsuarioPayload = payload
+  const modal = $('modal-multi-setor')
+  const msg = $('multi-setor-message')
+  const list = $('list-multi-setor')
+  if (msg) {
+    msg.textContent = `${payload.nome} já está cadastrada(o) em outro(s) setor(es). Confirma que também faz parte de ${payload.codigo} (${payload.setorNome})?`
+  }
+  if (list) {
+    list.innerHTML = ''
+    ;(matches || []).forEach((m) => {
+      const li = document.createElement('li')
+      li.innerHTML = `<div class="em">${escapeHtml(m.codigo || '')}</div><div class="meta">${escapeHtml(
+        [m.setorNome, m.nome].filter(Boolean).join(' · ') || '—',
+      )}</div>`
+      list.appendChild(li)
+    })
+  }
+  if (modal) modal.hidden = false
+}
+
+async function postUsuarioHnmd(payload, { confirmMultiSetor = false } = {}) {
+  const res = await fetch('/api/usuarios-hnmd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, confirmMultiSetor }),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { res, data }
+}
+
+function generateAccessCodeClient() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  let out = ''
+  for (let i = 0; i < 8; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)]
+  }
+  return out
+}
+
+function fillGeneratedAccessCode() {
+  const el = $('input-user-access-code')
+  if (!el) return
+  el.value = generateAccessCodeClient()
+}
+
+function wireAccessCodeGenerator() {
+  const btn = $('btn-gerar-access-code')
+  if (!btn || btn.dataset.wired === '1') return
+  btn.dataset.wired = '1'
+  btn.addEventListener('click', () => {
+    fillGeneratedAccessCode()
+    const el = $('input-user-access-code')
+    if (el) {
+      el.focus()
+      el.select()
+    }
+  })
+}
+
+async function saveUsuarioHnmd(event) {
+  event.preventDefault()
+  const err = $('cadastrar-usuario-error')
+  const btn = $('btn-salvar-usuario')
+  const nome = ($('input-user-nome').value || '').trim()
+  const isGestor = isGestorCadastroChecked()
+  // Antes de ler: garante fieldset visível e inputs habilitados; espelha marcações no Set.
+  if (!isGestor) {
+    enableUserTipoInputs()
+    syncSelectedUserTiposStateFromDom()
+  }
+  const funcoes = isGestor ? [] : getSelectedUserTipos()
+  let accessCode = (($('input-user-access-code') && $('input-user-access-code').value) || '')
+    .trim()
+    .toUpperCase()
+
+  const showError = (text) => {
+    if (!err) return
+    err.hidden = false
+    err.textContent = text
+  }
+
+  if (!nome) {
+    showError('Informe o nome da pessoa.')
+    return
+  }
+  syncCadastroSetorFields()
+  const setorNomeSynced = ($('input-user-setor').value || '').trim()
+  const codigoSynced = ($('input-user-codigo').value || '').trim()
+  const setor = resolveSetorForCadastro(codigoSynced, setorNomeSynced)
+  if (!setor) {
+    const setoresOk = getHnmdSetores().length > 0
+    showError(
+      setoresOk
+        ? 'Selecione o setor na lista sugerida (Setor/Clínica ou Identificação, ex.: HNMD-12.14).'
+        : 'Lista de setores não carregou. Recarregue o Dashboard (Ctrl+F5) e tente de novo.',
+    )
+    return
+  }
+  if (!setor.nome) {
+    showError('Informe o nome do setor / clínica.')
+    return
+  }
+  if (!isGestor && funcoes.length === 0) {
+    const debugNodes = getTipoCheckboxNodes()
+    console.warn('[cadastro-tipos]', {
+      isGestor,
+      nodeCount: debugNodes.length,
+      ids: debugNodes.map((el) => el.id || '(no-id)'),
+      values: debugNodes.map((el) => el.value),
+      checked: debugNodes.map((el) => el.checked),
+      disabled: debugNodes.map((el) => el.disabled),
+      state: Array.from(selectedUserTiposState),
+      wrapHidden: Boolean($('wrap-user-tipos') && $('wrap-user-tipos').hidden),
+    })
+    showError('Marque ao menos um Tipo de cadastro (o setor pode ter várias funções).')
+    return
+  }
+  if (!isGestor) {
+    for (const tipo of funcoes) {
+      const holders = findHoldersForTipo(tipo, setor.codigo)
+      if (holders.length) {
+        openTipoEmUsoModal(tipo, holders)
+        return
+      }
+    }
+  }
+  if (!accessCode) {
+    fillGeneratedAccessCode()
+    accessCode = (($('input-user-access-code') && $('input-user-access-code').value) || '')
+      .trim()
+      .toUpperCase()
+  }
+  if (accessCode.length < 6) {
+    showError('Clique em Gerar código de acesso antes de salvar.')
+    return
+  }
+
+  const payload = {
+    nome,
+    codigo: setor.codigo,
+    setorNome: setor.nome,
+    accessCode,
+    isGestor,
+    funcoes,
+  }
+
+  if (btn) btn.disabled = true
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+  try {
+    const { res, data } = await postUsuarioHnmd(payload, { confirmMultiSetor: false })
+    if (res.status === 409 && (data.error === 'multi_setor' || Array.isArray(data.matches))) {
+      openMultiSetorModal(payload, data.matches || [])
+      return
+    }
+    if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`)
+    const form = $('form-cadastrar-usuario')
+    if (form) form.reset()
+    const codeShown = String(data.accessCode || accessCode || '').trim().toUpperCase()
+    setGestorStatus(
+      codeShown
+        ? `Usuário ${setor.codigo} salvo. Código de acesso: ${codeShown}`
+        : `Usuário ${setor.codigo} (${setor.nome}) salvo no servidor.`,
+      'ok',
+    )
+    const okBanner = $('modal-emails-ok')
+    if (okBanner) {
+      okBanner.hidden = false
+      okBanner.textContent = codeShown
+        ? `Usuário ${setor.codigo} salvo. Entregue o código ${codeShown} para definir a senha no AcompOPMS.`
+        : `Usuário ${setor.codigo} salvo.`
+    }
+    void loadGestorConfig()
+    void loadUserUsage()
+    await refreshCadastradosList()
+  } catch (e) {
+    showError(e instanceof Error ? e.message : 'Falha ao cadastrar')
+  } finally {
+    if (btn) btn.disabled = false
+  }
+}
+
+async function confirmMultiSetorCadastro() {
+  if (!pendingUsuarioPayload) return
+  const btn = $('btn-confirm-multi-setor')
+  const err = $('multi-setor-error')
+  if (btn) btn.disabled = true
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+  try {
+    const { res, data } = await postUsuarioHnmd(pendingUsuarioPayload, { confirmMultiSetor: true })
+    if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`)
+    const codigo = pendingUsuarioPayload.codigo
+    const setorNome = pendingUsuarioPayload.setorNome
+    closeMultiSetorModal()
+    const form = $('form-cadastrar-usuario')
+    if (form) form.reset()
+    setGestorStatus(`Usuário ${codigo} (${setorNome}) salvo com multi-setor confirmado.`, 'ok')
+    const okBanner = $('modal-emails-ok')
+    if (okBanner) {
+      okBanner.hidden = false
+      okBanner.textContent = `Usuário ${codigo} salvo (multi-setor).`
+    }
+    void loadGestorConfig()
+    void loadUserUsage()
+    await refreshCadastradosList()
+  } catch (e) {
+    if (err) {
+      err.hidden = false
+      err.textContent = e instanceof Error ? e.message : 'Falha ao confirmar'
+    }
+  } finally {
+    if (btn) btn.disabled = false
+  }
+}
+
+async function excluirUsuarioHnmd(li) {
+  const codigo = (li?.dataset?.codigo || '').trim()
+  const nome = (li?.dataset?.nome || '').trim()
+  const setor = (li?.dataset?.setor || '').trim()
+  if (!codigo) return
+  const isGestor = li?.dataset?.isGestor === '1'
+  const ok = window.confirm(
+    isGestor
+      ? `Excluir o cadastro do gestor ${nome || ''} (${codigo})?\n\nSerá preciso cadastrar um novo gestor antes dos demais setores. A exclusão fica registrada em vermelho no histórico.`
+      : `Excluir o cadastro de ${nome || 'este usuário'} em ${codigo}${setor ? ` (${setor})` : ''}?\n\nIsso remove o acesso a este setor e fica registrado em vermelho no histórico.`,
+  )
+  if (!ok) return
+  try {
+    const res = await fetch('/api/usuarios-hnmd', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codigo }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    setGestorStatus(
+      isGestor ? `Gestor ${codigo} excluído. Cadastre um novo gestor quando precisar.` : `Cadastro ${codigo} excluído do setor.`,
+      'ok',
+    )
+    const items = Array.isArray(data.cadastrados) ? data.cadastrados : []
+    const list = $('list-cadastrados')
+    if (list) renderCadastradosList(list, items, 'Nenhum usuário HNMD cadastrado ainda.')
+    void loadGestorConfig()
+    void loadUserUsage()
+  } catch (e) {
+    window.alert(e instanceof Error ? e.message : 'Falha ao excluir')
   }
 }
 
@@ -1483,8 +2460,10 @@ function wireCadastradosModal() {
     const cancelBtn = target.closest('[data-cancel-reset]')
     if (cancelBtn) {
       const form = cancelBtn.closest('.cadastrado-reset')
+      const li = cancelBtn.closest('li')
       if (form) {
         form.hidden = true
+        form.setAttribute('hidden', '')
         form.querySelectorAll('input').forEach((input) => {
           input.value = ''
         })
@@ -1495,6 +2474,14 @@ function wireCadastradosModal() {
           msg.classList.remove('is-ok')
         }
       }
+      if (li) li.classList.remove('is-resetting')
+      return
+    }
+
+    const excluirBtn = target.closest('[data-excluir-usuario]')
+    if (excluirBtn) {
+      const li = excluirBtn.closest('li')
+      if (li) void excluirUsuarioHnmd(li)
       return
     }
 
@@ -1505,10 +2492,17 @@ function wireCadastradosModal() {
     const form = li.querySelector('.cadastrado-reset')
     if (!form) return
     closeCadastradoResetForms(li)
-    form.hidden = !form.hidden
-    if (!form.hidden) {
+    const opening = form.hidden || form.hasAttribute('hidden')
+    if (opening) {
+      form.hidden = false
+      form.removeAttribute('hidden')
+      li.classList.add('is-resetting')
       const first = form.querySelector('input[name="password"]')
       if (first) first.focus()
+    } else {
+      form.hidden = true
+      form.setAttribute('hidden', '')
+      li.classList.remove('is-resetting')
     }
   })
 
@@ -1531,8 +2525,519 @@ function wireDetailPanels() {
   })
 }
 
+const AUDIT_EVENT_LABELS = {
+  login_ok: 'Login OK',
+  login_fail: 'Login falhou',
+  logout: 'Logout',
+  password_change: 'Troca de senha',
+  user_register: 'Inclusão de cadastro',
+  user_remove: 'Exclusão de cadastro',
+}
+
+let pendingUsuarioPayload = null
+
+function closeAuditModal() {
+  setAuditExampleMode(false)
+  const err = $('audit-error')
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+}
+
+function getAuditFilterState() {
+  return {
+    codigo: ($('audit-codigo')?.value || '').trim(),
+    setor: ($('audit-setor')?.value || '').trim(),
+    pessoa: ($('audit-pessoa')?.value || '').trim(),
+    event: ($('audit-event')?.value || '').trim(),
+    from: ($('audit-from')?.value || '').trim(),
+    to: ($('audit-to')?.value || '').trim(),
+    onlySwaps: Boolean($('audit-only-swaps')?.checked),
+  }
+}
+
+function getAuditFilterQuery() {
+  const f = getAuditFilterState()
+  const params = new URLSearchParams()
+  if (f.codigo) params.set('codigo', f.codigo)
+  if (f.setor) params.set('setor', f.setor)
+  if (f.pessoa) params.set('pessoa', f.pessoa)
+  if (f.event) {
+    params.set('eventType', f.event)
+    params.set('event', f.event)
+  }
+  if (f.from) params.set('from', f.from)
+  if (f.to) params.set('to', f.to)
+  if (f.onlySwaps) params.set('onlySwaps', '1')
+  params.set('limit', '200')
+  return params
+}
+
+function normalizeAuditItems(raw) {
+  if (Array.isArray(raw)) return raw
+  if (raw && typeof raw === 'object') return [raw]
+  return []
+}
+
+function applyAuditFiltersLocal(items, filters) {
+  const f = filters || getAuditFilterState()
+  const codigo = f.codigo
+  const setor = f.setor
+  const pessoa = f.pessoa
+  const event = f.event
+  const onlySwaps = f.onlySwaps
+  const from = f.from
+  const to = f.to
+  const swapEvents = new Set(['password_change', 'user_register', 'user_remove'])
+
+  return normalizeAuditItems(items).filter((item) => {
+    if (!item || typeof item !== 'object') return false
+    if (event && item.event !== event) return false
+    if (onlySwaps && !swapEvents.has(item.event)) return false
+    if (codigo && String(item.codigo || '') !== codigo) return false
+    if (setor && String(item.setorNome || '') !== setor) return false
+    if (pessoa) {
+      const p = String(item.pessoaNome || '').toLowerCase()
+      if (!p.includes(pessoa.toLowerCase())) return false
+    }
+    if (from || to) {
+      const when = String(item.occurredAt || '').slice(0, 10)
+      if (from && when && when < from) return false
+      if (to && when && when > to) return false
+    }
+    return true
+  })
+}
+
+function uniqueSortedStrings(values) {
+  const set = new Set()
+  normalizeAuditItems(values).forEach((v) => {
+    const s = String(v == null ? '' : v).trim()
+    if (s) set.add(s)
+  })
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }))
+}
+
+let auditNomeOptions = []
+
+const AUDIT_EVENT_OPTIONS = [
+  { value: '', label: 'Todos' },
+  { value: 'login_ok', label: 'Login OK' },
+  { value: 'login_fail', label: 'Login falhou' },
+  { value: 'logout', label: 'Logout' },
+  { value: 'password_change', label: 'Troca de senha' },
+  { value: 'user_register', label: 'Inclusão de cadastro' },
+  { value: 'user_remove', label: 'Exclusão de cadastro' },
+]
+
+function fillAuditNomeFromCadastrados(items) {
+  auditNomeOptions = uniqueSortedStrings(
+    normalizeAuditItems(items)
+      .map((item) => item && item.nome)
+      .filter(Boolean),
+  )
+}
+
+function renderSimpleSuggest(listEl, labels, activeIndex) {
+  if (!listEl) return
+  if (!labels.length) {
+    hideSetorSuggest(listEl)
+    return
+  }
+  listEl.hidden = false
+  listEl.innerHTML = labels
+    .map((label, i) => {
+      const active = i === activeIndex ? ' is-active' : ''
+      return `<li class="${active.trim()}" role="option" data-value="${escapeHtml(label)}" data-idx="${i}">
+        <span class="setor-suggest-nome">${escapeHtml(label)}</span>
+      </li>`
+    })
+    .join('')
+  listEl.dataset.active = String(activeIndex >= 0 ? activeIndex : 0)
+}
+
+function wireAuditNomeCombo() {
+  const input = $('audit-pessoa')
+  const listEl = $('list-audit-nomes')
+  if (!input || !listEl || input.dataset.wired === '1') return
+  input.dataset.wired = '1'
+  let items = []
+  let active = 0
+
+  const refresh = () => {
+    const q = normalizeSetorQuery(input.value)
+    items = !q
+      ? auditNomeOptions.slice(0, 40)
+      : auditNomeOptions.filter((n) => normalizeSetorQuery(n).includes(q)).slice(0, 40)
+    active = 0
+    renderSimpleSuggest(listEl, items, active)
+  }
+
+  input.addEventListener('input', refresh)
+  input.addEventListener('focus', refresh)
+  input.addEventListener('keydown', (ev) => {
+    if (listEl.hidden || !items.length) return
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      active = (active + 1) % items.length
+      renderSimpleSuggest(listEl, items, active)
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      active = (active - 1 + items.length) % items.length
+      renderSimpleSuggest(listEl, items, active)
+    } else if (ev.key === 'Enter' && !listEl.hidden) {
+      ev.preventDefault()
+      input.value = items[active] || input.value
+      hideSetorSuggest(listEl)
+    } else if (ev.key === 'Escape') {
+      hideSetorSuggest(listEl)
+    }
+  })
+  listEl.addEventListener('mousedown', (ev) => {
+    const li = ev.target instanceof Element ? ev.target.closest('li[data-value]') : null
+    if (!li) return
+    ev.preventDefault()
+    input.value = li.getAttribute('data-value') || ''
+    hideSetorSuggest(listEl)
+  })
+  input.addEventListener('blur', () => {
+    window.setTimeout(() => hideSetorSuggest(listEl), 140)
+  })
+}
+
+function setAuditEventValue(value) {
+  const hidden = $('audit-event')
+  const display = $('audit-event-display')
+  const opt = AUDIT_EVENT_OPTIONS.find((o) => o.value === value) || AUDIT_EVENT_OPTIONS[0]
+  if (hidden) hidden.value = opt.value
+  if (display) display.value = opt.value ? opt.label : ''
+}
+
+function wireAuditEventCombo() {
+  const display = $('audit-event-display')
+  const listEl = $('list-audit-event')
+  if (!display || !listEl || display.dataset.wired === '1') return
+  display.dataset.wired = '1'
+  let active = 0
+  const labels = AUDIT_EVENT_OPTIONS.map((o) => o.label)
+
+  const refresh = () => {
+    active = 0
+    renderSimpleSuggest(listEl, labels, active)
+  }
+
+  display.addEventListener('focus', refresh)
+  display.addEventListener('click', refresh)
+  display.addEventListener('keydown', (ev) => {
+    if (listEl.hidden) {
+      if (ev.key === 'ArrowDown' || ev.key === 'Enter') {
+        ev.preventDefault()
+        refresh()
+      }
+      return
+    }
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      active = (active + 1) % AUDIT_EVENT_OPTIONS.length
+      renderSimpleSuggest(listEl, labels, active)
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      active = (active - 1 + AUDIT_EVENT_OPTIONS.length) % AUDIT_EVENT_OPTIONS.length
+      renderSimpleSuggest(listEl, labels, active)
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault()
+      setAuditEventValue(AUDIT_EVENT_OPTIONS[active].value)
+      hideSetorSuggest(listEl)
+    } else if (ev.key === 'Escape') {
+      hideSetorSuggest(listEl)
+    }
+  })
+  listEl.addEventListener('mousedown', (ev) => {
+    const li = ev.target instanceof Element ? ev.target.closest('li[data-idx]') : null
+    if (!li) return
+    ev.preventDefault()
+    const idx = Number(li.getAttribute('data-idx') || 0)
+    const opt = AUDIT_EVENT_OPTIONS[idx] || AUDIT_EVENT_OPTIONS[0]
+    setAuditEventValue(opt.value)
+    hideSetorSuggest(listEl)
+  })
+  display.addEventListener('blur', () => {
+    window.setTimeout(() => hideSetorSuggest(listEl), 140)
+  })
+}
+
+let auditExampleActive = false
+let auditExampleItems = []
+
+function setAuditExampleBanner(visible) {
+  const banner = $('audit-example-banner')
+  if (!banner) return
+  banner.hidden = !visible
+}
+
+function setAuditExampleMode(active) {
+  auditExampleActive = Boolean(active)
+  if (!auditExampleActive) auditExampleItems = []
+  setAuditExampleBanner(auditExampleActive)
+  const btn = $('btn-audit-example')
+  if (!btn) return
+  btn.textContent = auditExampleActive ? 'Exemplos carregados' : 'Carregar exemplo'
+  btn.classList.toggle('is-active', auditExampleActive)
+  btn.setAttribute('aria-pressed', auditExampleActive ? 'true' : 'false')
+}
+
+function refreshAuditExampleView() {
+  const err = $('audit-error')
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+  const items = normalizeAuditItems(auditExampleItems)
+  renderAuditList(applyAuditFiltersLocal(items))
+}
+
+function getAuditExampleItems() {
+  const now = new Date()
+  const stamp = (minutesAgo) => {
+    const d = new Date(now.getTime() - minutesAgo * 60 * 1000)
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:00`
+  }
+  return [
+    {
+      occurredAt: stamp(12),
+      event: 'login_ok',
+      codigo: 'HNMD-11.1',
+      setorNome: 'Clínica de Cardiologia',
+      pessoaNome: 'Carlos Mendes',
+      detail: 'Login gestor',
+      clientIp: '10.6.168.42',
+      success: true,
+      isSwap: false,
+    },
+    {
+      occurredAt: stamp(45),
+      event: 'login_fail',
+      codigo: 'HNMD-11.1',
+      setorNome: 'Clínica de Cardiologia',
+      pessoaNome: '',
+      detail: 'Credenciais inválidas',
+      clientIp: '10.6.168.55',
+      success: false,
+      isSwap: false,
+    },
+    {
+      occurredAt: stamp(90),
+      event: 'password_change',
+      codigo: 'HNMD-11.1',
+      setorNome: 'Clínica de Cardiologia',
+      pessoaNome: 'Carlos Mendes',
+      detail: 'Alteracao de senha no Dashboard',
+      clientIp: '10.6.168.10',
+      success: true,
+    },
+    {
+      occurredAt: stamp(150),
+      event: 'user_register',
+      codigo: 'HNMD-12.14',
+      setorNome: 'Clínica de Traumato-Ortopedia',
+      pessoaNome: 'Ana Ribeiro',
+      detail: 'Inclusao de cadastro no setor',
+      clientIp: '10.6.168.10',
+      success: true,
+    },
+    {
+      occurredAt: stamp(180),
+      event: 'user_remove',
+      codigo: 'HNMD-11.1',
+      setorNome: 'Clínica de Cardiologia',
+      pessoaNome: 'Pedro Souza',
+      detail: 'Exclusao de cadastro do setor',
+      clientIp: '10.6.168.10',
+      success: true,
+    },
+    {
+      occurredAt: stamp(240),
+      event: 'logout',
+      codigo: 'HNMD-01',
+      setorNome: 'Diretor',
+      pessoaNome: 'Thiago Lopes de Oliveira',
+      detail: 'Logout gestor',
+      clientIp: '10.6.168.230',
+      success: true,
+    },
+    {
+      occurredAt: stamp(360),
+      event: 'login_ok',
+      codigo: 'HNMD-12.14',
+      setorNome: 'Clínica de Traumato-Ortopedia',
+      pessoaNome: 'Ana Ribeiro',
+      detail: 'Login gestor',
+      clientIp: '10.6.168.88',
+      success: true,
+    },
+    {
+      occurredAt: stamp(400),
+      event: 'user_register',
+      codigo: 'HNMD-11.1',
+      setorNome: 'Clínica de Cardiologia',
+      pessoaNome: 'Ana Ribeiro',
+      detail: 'Inclusao de cadastro; multi-setor confirmado',
+      clientIp: '10.6.168.10',
+      success: true,
+    },
+    {
+      occurredAt: stamp(420),
+      event: 'password_change',
+      codigo: 'HNMD-24',
+      setorNome: 'Centro Local de Tecnologia da Informação – CLTI',
+      pessoaNome: 'Equipe CLTI',
+      detail: 'Alteracao de senha no Dashboard',
+      clientIp: '10.6.168.10',
+      success: true,
+    },
+  ]
+}
+
+function revealAuditResults() {
+  setWorkspaceAccordion('historico', true)
+}
+
+function loadAuditExample() {
+  if (auditExampleActive) {
+    setAuditExampleMode(false)
+    void loadAuditAccess()
+    return
+  }
+  auditExampleItems = getAuditExampleItems()
+  setAuditExampleMode(true)
+  revealAuditResults()
+  refreshAuditExampleView()
+}
+
+function renderAuditList(items) {
+  const ul = $('list-audit-access')
+  if (!ul) return
+  const list = normalizeAuditItems(items)
+  ul.innerHTML = ''
+  if (!list.length) {
+    const li = document.createElement('li')
+    li.className = 'audit-empty'
+    li.textContent = 'Nenhum registro encontrado para os filtros.'
+    ul.appendChild(li)
+    return
+  }
+  list.forEach((item) => {
+    const li = document.createElement('li')
+    if (item.event === 'user_register') li.classList.add('is-user-register')
+    if (item.event === 'user_remove') li.classList.add('is-user-remove')
+    if (item.event === 'password_change') li.classList.add('is-password-change')
+    if (item.success === false || item.event === 'login_fail') li.classList.add('is-fail')
+    const eventLabel = AUDIT_EVENT_LABELS[item.event] || item.event
+    const main = [item.codigo, item.setorNome].filter(Boolean).join(' · ') || '—'
+    const metaParts = []
+    if (item.pessoaNome) metaParts.push(item.pessoaNome)
+    if (item.detail) metaParts.push(item.detail)
+    if (item.clientIp) metaParts.push(`IP ${item.clientIp}`)
+    li.innerHTML = `
+      <div class="audit-row-top">
+        <span class="audit-when">${escapeHtml(item.occurredAt || '')}</span>
+        <span class="audit-event">${escapeHtml(eventLabel)}</span>
+      </div>
+      <div class="audit-main">${escapeHtml(main)}</div>
+      <div class="audit-meta">${escapeHtml(metaParts.join(' · ') || '—')}</div>
+    `
+    ul.appendChild(li)
+  })
+}
+
+async function loadAuditAccess({ revealResults = false } = {}) {
+  const err = $('audit-error')
+  if (err) {
+    err.hidden = true
+    err.textContent = ''
+  }
+  if (revealResults) revealAuditResults()
+  if (auditExampleActive) {
+    refreshAuditExampleView()
+    return
+  }
+  setAuditExampleMode(false)
+  const listEl = $('list-audit-access')
+  if (listEl) {
+    listEl.innerHTML = '<li class="audit-empty">Filtrando…</li>'
+  }
+  try {
+    const params = getAuditFilterQuery()
+    const res = await fetch(`/api/audit-access?${params.toString()}`, { cache: 'no-store' })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    if (data.error) throw new Error(data.error)
+    const items = normalizeAuditItems(data.items)
+    // Filtro local garante Evento mesmo se a API ignorar o parâmetro
+    renderAuditList(applyAuditFiltersLocal(items, getAuditFilterState()))
+  } catch (e) {
+    renderAuditList([])
+    if (err) {
+      err.hidden = false
+      err.textContent = e instanceof Error ? e.message : 'Falha ao carregar histórico'
+    }
+  }
+}
+
+function openAuditModal() {
+  void openCadastroModal({ resetForm: false, focusNome: false, expandHistorico: true })
+}
+
+function clearAuditFilters() {
+  ;['audit-codigo', 'audit-setor', 'audit-pessoa', 'audit-from', 'audit-to'].forEach((id) => {
+    const el = $(id)
+    if (el) el.value = ''
+  })
+  setAuditEventValue('')
+  hideSetorSuggest($('list-audit-nomes'))
+  hideSetorSuggest($('list-audit-event'))
+  const only = $('audit-only-swaps')
+  if (only) only.checked = false
+  if (auditExampleActive) {
+    revealAuditResults()
+    refreshAuditExampleView()
+  } else {
+    void loadAuditAccess({ revealResults: true })
+  }
+}
+
+function exportAuditCsv() {
+  const params = getAuditFilterQuery()
+  params.set('format', 'csv')
+  window.open(`/api/audit-access?${params.toString()}`, '_blank')
+}
+
+function wireAuditModal() {
+  wireAuditNomeCombo()
+  wireAuditEventCombo()
+  setAuditEventValue('')
+  const form = $('form-audit-filters')
+  if (form) {
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault()
+      void loadAuditAccess({ revealResults: true })
+    })
+  }
+  const clearBtn = $('btn-audit-clear')
+  if (clearBtn) clearBtn.addEventListener('click', clearAuditFilters)
+  const exampleBtn = $('btn-audit-example')
+  if (exampleBtn) exampleBtn.addEventListener('click', loadAuditExample)
+  const exportBtn = $('btn-audit-export')
+  if (exportBtn) exportBtn.addEventListener('click', exportAuditCsv)
+}
+
 function closeAnyModal() {
-  closeEmailsModal()
+  closeCadastroModal()
+  closeMultiSetorModal()
+  closeTipoEmUsoModal()
+  closeAuditModal()
   closeDetailModal()
   closeServerErrorModal()
 }
@@ -1587,12 +3092,33 @@ function boot() {
   const powerBtn = $('btn-server-power')
   if (powerBtn) powerBtn.addEventListener('click', () => void toggleServerPower())
   window.addEventListener('resize', () => fitAddressFont($('stat-alias')))
-  $('form-gestor').addEventListener('submit', (ev) => void saveGestorConfig(ev))
-  $('btn-open-emails').addEventListener('click', () => void openEmailsModal())
-  wireCadastradosModal()
-  document.querySelectorAll('[data-close-modal]').forEach((el) => {
-    el.addEventListener('click', closeEmailsModal)
+  const btnCadastro = $('btn-open-cadastro')
+  if (btnCadastro) btnCadastro.addEventListener('click', () => void openCadastroModal())
+  const formCadastrar = $('form-cadastrar-usuario')
+  if (formCadastrar) formCadastrar.addEventListener('submit', (ev) => void saveUsuarioHnmd(ev))
+  const checkGestor = $('input-user-is-gestor')
+  if (checkGestor) {
+    checkGestor.addEventListener('change', () => {
+      checkGestor.dataset.userTouched = '1'
+      syncUserTiposVisibility()
+    })
+  }
+  syncUserTiposVisibility()
+  wireUserTipoConflictGuard()
+  wireTipoEmUsoModal()
+  wireAccessCodeGenerator()
+  wireSetorCombos()
+  document.querySelectorAll('[data-close-cadastro]').forEach((el) => {
+    el.addEventListener('click', closeCadastroModal)
   })
+  wireWorkspaceAccordions()
+  wireAuditModal()
+  wireCadastradosModal()
+  document.querySelectorAll('[data-close-multi-setor]').forEach((el) => {
+    el.addEventListener('click', closeMultiSetorModal)
+  })
+  const btnMulti = $('btn-confirm-multi-setor')
+  if (btnMulti) btnMulti.addEventListener('click', () => void confirmMultiSetorCadastro())
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Escape') closeAnyModal()
   })

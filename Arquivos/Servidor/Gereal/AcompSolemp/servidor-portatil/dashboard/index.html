@@ -10,11 +10,12 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/styles.css?v=20260326h" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <script src="https://code.highcharts.com/highcharts.js" defer></script>
     <script src="https://code.highcharts.com/highcharts-3d.js" defer></script>
-    <script src="/app.js" defer></script>
+    <script src="/setores-hnmd.js?v=20260326h"></script>
+    <script src="/app.js?v=20260326h" defer></script>
   </head>
   <body class="shell is-loading">
     <div class="bg-glow" aria-hidden="true"></div>
@@ -27,7 +28,7 @@
           <span class="boot-ring"></span>
           <span class="boot-ring boot-ring-2"></span>
         </div>
-        <p class="boot-kicker">AcompOPMS</p>
+        <p class="boot-kicker">AcompOMPS</p>
         <h2 class="boot-title">Carregando Dashboard</h2>
         <p class="boot-sub" id="boot-loader-text">Coletando métricas do servidor…</p>
         <div class="boot-bar" aria-hidden="true"><span class="boot-bar-fill"></span></div>
@@ -154,23 +155,15 @@
       <section class="bottom-grid">
         <article class="panel panel-gestor">
           <div class="panel-head compact">
-            <h2>Gestor do sistema</h2>
+            <h2>Usuários do servidor</h2>
           </div>
-          <form id="form-gestor" class="gestor-form" autocomplete="off">
+          <div class="gestor-form">
+            <p class="gestor-summary" id="gestor-summary">Nenhum usuário HNMD cadastrado.</p>
             <div class="gestor-row">
-              <input
-                id="input-gestor-email"
-                class="gestor-input"
-                type="email"
-                placeholder="E-MAIL"
-                aria-label="E-mail"
-                required
-              />
-              <button type="submit" class="btn-refresh" id="btn-save-gestor">Salvar</button>
-              <button type="button" class="btn-ghost" id="btn-open-emails">Cadastrados</button>
+              <button type="button" class="btn-refresh" id="btn-open-cadastro">Cadastro</button>
             </div>
             <p class="gestor-hint" id="gestor-status" hidden></p>
-          </form>
+          </div>
         </article>
 
         <div class="collapse-rail">
@@ -270,25 +263,317 @@
       </div>
     </div>
 
-    <div id="modal-emails" class="modal" hidden>
-      <div class="modal-backdrop" data-close-modal></div>
-      <div class="modal-card modal-card-cadastrados" role="dialog" aria-modal="true" aria-labelledby="modal-emails-title">
+    <div id="modal-multi-setor" class="modal" hidden>
+      <div class="modal-backdrop" data-close-multi-setor></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-multi-setor-title">
         <header class="modal-head">
           <div>
-            <h2 id="modal-emails-title">Cadastrados</h2>
-            <p class="panel-desc" id="modal-emails-sub">E-mails cadastrados pelo gestor</p>
+            <h2 id="modal-multi-setor-title">Pessoa em mais de um setor</h2>
+            <p class="panel-desc">Confirme se a mesma pessoa realmente atua nos setores</p>
           </div>
-          <button type="button" class="modal-close" data-close-modal aria-label="Fechar">×</button>
+          <button type="button" class="modal-close" data-close-multi-setor aria-label="Fechar">×</button>
         </header>
         <div class="modal-body">
-          <p class="modal-error" id="modal-emails-error" hidden></p>
-          <p class="modal-ok" id="modal-emails-ok" hidden></p>
-          <p class="cadastrados-hint">
-            Inclui o <strong>gestor</strong> e a equipe. A primeira senha nasce no AcompOPMS;
-            aqui a senha fica mascarada no servidor e pode ser alterada pelo responsável (CLTI / rede).
-            Quem esquecer a senha deve procurar o CLTI — não há envio automático por e-mail.
+          <p id="multi-setor-message" class="cadastrados-hint"></p>
+          <ul id="list-multi-setor" class="email-list"></ul>
+          <p class="field-hint">Se confirmar, o cadastro será incluído também neste setor (contas separadas por código HNMD).</p>
+          <p class="modal-error" id="multi-setor-error" hidden></p>
+          <div class="cadastrar-actions">
+            <button type="button" class="btn-ghost" data-close-multi-setor>Cancelar</button>
+            <button type="button" class="btn-refresh" id="btn-confirm-multi-setor">Confirmar multi-setor</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-tipo-em-uso" class="modal" hidden>
+      <div class="modal-backdrop" data-close-tipo-em-uso></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-tipo-em-uso-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-tipo-em-uso-title">Tipo de cadastro já em uso</h2>
+            <p class="panel-desc">Exclua o cadastro atual antes de substituir a função</p>
+          </div>
+          <button type="button" class="modal-close" data-close-tipo-em-uso aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p id="tipo-em-uso-message" class="cadastrados-hint"></p>
+          <ul id="list-tipo-em-uso" class="email-list tipo-em-uso-list"></ul>
+          <p class="field-hint">
+            Clique no responsável para abrir <strong>Cadastrados</strong> e excluir o setor antes de atribuir este tipo a outro.
           </p>
-          <ul id="list-cadastrados" class="email-list cadastrados-list"></ul>
+          <div class="cadastrar-actions">
+            <button type="button" class="btn-refresh" data-close-tipo-em-uso>Entendi</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-cadastro" class="modal modal-fullscreen" hidden>
+      <div class="modal-backdrop" data-close-cadastro></div>
+      <div
+        class="modal-card modal-card-fullscreen workspace-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-cadastro-title"
+      >
+        <header class="workspace-head">
+          <div class="workspace-head-text">
+            <p class="workspace-kicker">Servidor HNMD</p>
+            <h2 id="modal-cadastro-title">Cadastro</h2>
+            <p class="panel-desc" id="modal-cadastro-sub">Inclusão, cadastrados e histórico de acessos HNMD</p>
+          </div>
+          <div class="workspace-head-actions">
+            <button type="button" class="btn-ghost" data-close-cadastro>Fechar</button>
+            <button type="button" class="modal-close" data-close-cadastro aria-label="Fechar">×</button>
+          </div>
+        </header>
+
+        <div class="workspace-shell workspace-shell-cadastro">
+          <aside class="workspace-side">
+            <div class="workspace-panel workspace-accordion is-collapsed" data-accordion data-accordion-id="novo-usuario">
+              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
+                <span class="workspace-accordion-titles">
+                  <h3>Novo usuário</h3>
+                  <p>Setor do Regimento Interno · senha oculta no servidor</p>
+                </span>
+                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
+              </button>
+              <div class="workspace-accordion-body">
+                <form id="form-cadastrar-usuario" class="cadastrar-usuario-form" autocomplete="off">
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-nome">Nome da pessoa</label>
+                    <input id="input-user-nome" class="gestor-input" type="text" required placeholder="Nome completo" />
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-setor">Setor / Clínica</label>
+                    <div class="setor-combo" data-setor-combo="nome">
+                      <input
+                        id="input-user-setor"
+                        class="gestor-input"
+                        type="text"
+                        required
+                        placeholder="Ex.: Clínica de Traumato-Ortopedia"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-setor-nome"
+                      />
+                      <ul id="list-setor-nome" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-codigo">Identificação do setor</label>
+                    <div class="setor-combo" data-setor-combo="codigo">
+                      <input
+                        id="input-user-codigo"
+                        class="gestor-input"
+                        type="text"
+                        required
+                        placeholder="Ex.: HNMD-12.14"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-setor-codigo"
+                      />
+                      <ul id="list-setor-codigo" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                    <p class="field-hint">Escolha na lista sugerida (ex.: HNMD-12.14). Nome e identificação se completam.</p>
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-access-code">Código de acesso</label>
+                    <div class="access-code-row">
+                      <input
+                        id="input-user-access-code"
+                        class="gestor-input"
+                        type="text"
+                        readonly
+                        placeholder="Gere o código para entregar à pessoa"
+                        spellcheck="false"
+                        autocomplete="off"
+                      />
+                      <button type="button" class="btn-ghost" id="btn-gerar-access-code">Gerar código de acesso</button>
+                    </div>
+                    <p class="field-hint">
+                      Sem senha no cadastro. A pessoa escolhe o setor no AcompOPMS, informa este código e define a senha.
+                    </p>
+                  </div>
+
+                  <div class="gestor-option-block" id="wrap-is-gestor">
+                    <label class="check-gestor" id="label-is-gestor">
+                      <input type="checkbox" id="input-user-is-gestor" />
+                      <span>Cadastrar como <strong>Gestor</strong> (fica sempre no topo)</span>
+                    </label>
+                    <p class="field-hint gestor-locked-hint" id="gestor-locked-hint" hidden>
+                      Já existe um gestor. Exclua o gestor atual em Cadastrados para liberar esta opção.
+                    </p>
+                  </div>
+
+                  <fieldset class="field-block tipo-cadastro-block" id="wrap-user-tipos">
+                    <legend class="field-label">Tipo de cadastro</legend>
+                    <p class="field-hint">Setor pode ter várias funções (marque uma ou mais). Oculto ao cadastrar Gestor.</p>
+                    <div class="tipo-cadastro-grid" id="input-user-tipos" role="group" aria-label="Tipo de cadastro">
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CLINICA" name="user-tipo" value="CLINICA" data-user-tipo="CLINICA" /> Clínica</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-MEDICAMENTO" name="user-tipo" value="MEDICAMENTO" data-user-tipo="MEDICAMENTO" /> Medicamento</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-AUDITORIA" name="user-tipo" value="AUDITORIA" data-user-tipo="AUDITORIA" /> Auditoria</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CONTABILIDADE_IMH" name="user-tipo" value="CONTABILIDADE_IMH" data-user-tipo="CONTABILIDADE_IMH" /> IMH</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CONFECCAO_SOLEMP" name="user-tipo" value="CONFECCAO_SOLEMP" data-user-tipo="CONFECCAO_SOLEMP" /> Confecção</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-FINANCEIRO" name="user-tipo" value="FINANCEIRO" data-user-tipo="FINANCEIRO" /> Aguardando NE</label>
+                    </div>
+                  </fieldset>
+
+                  <p class="modal-error" id="cadastrar-usuario-error" hidden></p>
+                  <div class="workspace-side-actions">
+                    <button type="submit" class="btn-refresh" id="btn-salvar-usuario">Salvar no servidor</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            <div class="workspace-panel workspace-accordion is-collapsed" data-accordion data-accordion-id="historico-filtros">
+              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
+                <span class="workspace-accordion-titles">
+                  <h3>Filtros do histórico</h3>
+                  <p>Localize registros por nome, setor ou período</p>
+                </span>
+                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
+              </button>
+              <div class="workspace-accordion-body">
+                <div class="audit-inline-actions">
+                  <button type="button" class="btn-ghost" id="btn-audit-example" aria-pressed="false">Carregar exemplo</button>
+                  <button type="button" class="btn-ghost" id="btn-audit-export">Exportar CSV</button>
+                </div>
+                <form id="form-audit-filters" class="audit-filters" autocomplete="off">
+                  <div class="field-block">
+                    <label class="field-label" for="audit-pessoa">Nome</label>
+                    <div class="setor-combo" data-audit-combo="nome">
+                      <input
+                        id="audit-pessoa"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Digite ou escolha o nome"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-nomes"
+                      />
+                      <ul id="list-audit-nomes" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-setor">Setor / Clínica</label>
+                    <div class="setor-combo" data-setor-combo="audit-nome">
+                      <input
+                        id="audit-setor"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Ex.: Clínica de Traumato-Ortopedia"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-setor-nome"
+                      />
+                      <ul id="list-audit-setor-nome" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-codigo">Identificação do setor</label>
+                    <div class="setor-combo" data-setor-combo="audit-codigo">
+                      <input
+                        id="audit-codigo"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Ex.: HNMD-12.14"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-setor-codigo"
+                      />
+                      <ul id="list-audit-setor-codigo" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-event-display">Evento</label>
+                    <div class="setor-combo" data-audit-combo="evento">
+                      <input
+                        id="audit-event-display"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Todos"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-event"
+                        readonly
+                      />
+                      <input id="audit-event" type="hidden" value="" />
+                      <ul id="list-audit-event" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-row-2">
+                    <div class="field-block">
+                      <label class="field-label" for="audit-from">De</label>
+                      <input id="audit-from" class="gestor-input" type="date" />
+                    </div>
+                    <div class="field-block">
+                      <label class="field-label" for="audit-to">Até</label>
+                      <input id="audit-to" class="gestor-input" type="date" />
+                    </div>
+                  </div>
+                  <label class="check-gestor audit-only-swaps">
+                    <input type="checkbox" id="audit-only-swaps" />
+                    <span>Só inclusão / exclusão / troca de senha</span>
+                  </label>
+                  <div class="workspace-side-actions">
+                    <button type="button" class="btn-ghost" id="btn-audit-clear">Limpar</button>
+                    <button type="submit" class="btn-refresh" id="btn-audit-search">Filtrar</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </aside>
+
+          <section class="workspace-main">
+            <div class="workspace-panel workspace-panel-fill workspace-accordion is-collapsed" data-accordion data-accordion-id="cadastrados">
+              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
+                <span class="workspace-accordion-titles">
+                  <h3>Cadastrados</h3>
+                  <p>Gestor no topo · senhas mascaradas · alteração/exclusão pelo CLTI</p>
+                </span>
+                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
+              </button>
+              <div class="workspace-accordion-body">
+                <p class="modal-error" id="modal-emails-error" hidden></p>
+                <p class="modal-ok" id="modal-emails-ok" hidden></p>
+                <ul id="list-cadastrados" class="email-list cadastrados-list"></ul>
+              </div>
+            </div>
+
+            <div class="workspace-panel workspace-panel-fill workspace-accordion is-collapsed" data-accordion data-accordion-id="historico">
+              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
+                <span class="workspace-accordion-titles">
+                  <h3 id="modal-audit-title">Histórico de acessos</h3>
+                  <p>Resultados dos filtros · login, cadastro e senha</p>
+                </span>
+                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
+              </button>
+              <div class="workspace-accordion-body">
+                <p class="audit-legend">
+                  <span class="audit-legend-register">Verde</span> inclusão ·
+                  <span class="audit-legend-user">Vermelho</span> exclusão ·
+                  <span class="audit-legend-password">Laranja</span> senha
+                </p>
+                <p class="modal-error" id="audit-error" hidden></p>
+                <p class="audit-example-banner" id="audit-example-banner" hidden>
+                  Prévia com dados fictícios — os filtros valem só nestes exemplos. Clique de novo em <strong>Exemplos carregados</strong> para voltar ao histórico real.
+                </p>
+                <ul id="list-audit-access" class="audit-list"></ul>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
     </div>

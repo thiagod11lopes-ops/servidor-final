@@ -103,10 +103,22 @@ export function mapSupabaseAuthError(error: unknown): Error {
     lower.includes('load failed') ||
     lower.includes('network request failed')
   ) {
+    let authUrl = ''
+    try {
+      if (typeof window !== 'undefined') {
+        const runtime = (window as Window & { __ACOMP_SERVER__?: { supabaseUrl?: string } })
+          .__ACOMP_SERVER__
+        authUrl = (runtime?.supabaseUrl || '').trim()
+      }
+    } catch {
+      // ignore
+    }
+    const target = authUrl || 'o endereço do servidor (supabaseUrl)'
     return new Error(
       'Não foi possível conectar ao servidor de autenticação (Failed to fetch). ' +
-        'Confira se VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY estão corretos no build, ' +
-        'se o projeto Supabase está ativo e se a rede permite acesso a *.supabase.co.',
+        `O AcompOPMS tentou falar com ${target}. ` +
+        'Confira se esta máquina está na rede com esse IP, se o HTTPS do gateway está no ar ' +
+        'e se o navegador aceitou o certificado do servidor.',
     )
   }
 

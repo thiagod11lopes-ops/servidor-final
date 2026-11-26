@@ -1,7 +1,7 @@
 @echo off
 setlocal
 title AcompOPMS - Certificado
-set "SERVER=192.168.1.115"
+set "SERVER=10.6.168.230"
 set "CA=%TEMP%\AcompOPMS-rootCA.pem"
 
 net session >nul 2>&1

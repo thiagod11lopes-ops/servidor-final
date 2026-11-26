@@ -25,6 +25,15 @@ export default defineConfig({
         target: 'http://127.0.0.1:9788',
         changeOrigin: true,
       },
+      '/api/audit-access': {
+        target: 'http://127.0.0.1:9787',
+        changeOrigin: true,
+      },
+      // Lista HNMD do Dashboard (aba Cadastro no login).
+      '/api/usuarios-hnmd': {
+        target: 'http://127.0.0.1:9787',
+        changeOrigin: true,
+      },
       // Supabase local: o navegador em :5173 fala com o Vite, que encaminha ao Kong.
       '/auth': { target: 'http://127.0.0.1:8000', changeOrigin: true },
       '/rest': { target: 'http://127.0.0.1:8000', changeOrigin: true },

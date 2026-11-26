@@ -11,6 +11,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Coletar-Metricas-Dashboard.ps1"
 . "$PSScriptRoot\Resolver-Check-Dashboard.ps1"
 . "$PSScriptRoot\Gestor-Config.ps1"
+. "$PSScriptRoot\Usuarios-Hnmd.ps1"
+. "$PSScriptRoot\Access-Audit.ps1"
 
 $root = Get-ServidorRoot
 $webRoot = Join-Path $root 'dashboard'
@@ -394,6 +396,12 @@ if (-not $started) {
 
 Write-Host "Dashboard AcompOPMS em $prefix"
 Write-Host 'A janela do navegador e este PowerShell ficam vinculados: feche o Dashboard para encerrar os dois.'
+try {
+  [void](Ensure-AccessAuditLog)
+  Write-Host 'Auditoria de acessos: tabela pronta.'
+} catch {
+  Write-Host ("Auditoria de acessos: aviso - {0}" -f $_.Exception.Message)
+}
 
 function Get-ContentType([string]$Path) {
   switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
@@ -761,26 +769,239 @@ try {
 
       if ($path -eq '/api/gestor-emails' -and $req.HttpMethod -eq 'GET') {
         try {
-          $lists = Get-GestorTeamEmailLists
+          $lists = Get-UsuariosHnmdLists
           Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
         } catch {
           Send-Text $res (@{
-              gestorEmail = (Get-GestorConfig).gestorEmail
-              loggedIn    = @()
-              pending     = @()
-              cadastrados = @()
-              error       = $_.Exception.Message
+              gestorCodigo = ''
+              gestorNome   = ''
+              cadastrados  = @()
+              error        = $_.Exception.Message
             } | ConvertTo-Json -Depth 4 -Compress) 'application/json; charset=utf-8' 200
         }
+        continue
+      }
+
+      if ($path -eq '/api/usuarios-hnmd/check-nome' -and $req.HttpMethod -eq 'GET') {
+        try {
+          $nome = [string]$req.QueryString['nome']
+          $ignore = [string]$req.QueryString['codigo']
+          $hits = @(Find-UsuariosHnmdByNome -Nome $nome -IgnoreCodigo $ignore)
+          Send-Text $res (@{ matches = @($hits) } | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ matches = @(); error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 200
+        }
+        continue
+      }
+
+      if ($path -eq '/api/usuarios-hnmd/verify-access' -and $req.HttpMethod -eq 'POST') {
+        try {
+          . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+          $body = Read-RequestBody $req | ConvertFrom-Json
+          $verified = Test-UsuarioHnmdAccessCode -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode)
+          Send-Text $res ($verified | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+        }
+        continue
+      }
+
+      if ($path -eq '/api/usuarios-hnmd/claim-password' -and $req.HttpMethod -eq 'POST') {
+        try {
+          . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+          $body = Read-RequestBody $req | ConvertFrom-Json
+          $claimed = Claim-UsuarioHnmdPassword -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode) -Password ([string]$body.password)
+          try {
+            [void](Add-AccessAuditEvent `
+              -Event 'password_change' `
+              -Codigo ([string]$claimed.codigo) `
+              -SetorNome ([string]$claimed.setorNome) `
+              -PessoaNome ([string]$claimed.nome) `
+              -AuthEmail ([string]$claimed.authEmail) `
+              -UserId ([string]$claimed.userId) `
+              -Success $true `
+              -Detail 'Primeiro acesso: senha definida com codigo' `
+              -ClientIp ([string]$req.RemoteEndPoint.Address) `
+              -UserAgent ([string]$req.UserAgent))
+          } catch { }
+          Send-Text $res ($claimed | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+        }
+        continue
+      }
+
+      if ($path -eq '/api/usuarios-hnmd') {
+        if ($req.HttpMethod -eq 'GET') {
+          try {
+            $lists = Get-UsuariosHnmdLists
+            Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{
+                gestorCodigo = ''
+                gestorNome   = ''
+                cadastrados  = @()
+                error        = $_.Exception.Message
+              } | ConvertTo-Json -Depth 4 -Compress) 'application/json; charset=utf-8' 200
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'POST') {
+          try {
+            # Recarrega validação HNMD (ex.: HNMD-12.14) sem exigir reinício do Dashboard.
+            . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $nome = [string]$body.nome
+            $codigo = [string]$body.codigo
+            $setorNome = [string]$body.setorNome
+            $password = [string]$body.password
+            $accessCode = [string]$body.accessCode
+            $isGestor = $false
+            if ($null -ne $body.isGestor) { $isGestor = [bool]$body.isGestor }
+            $funcoes = @()
+            if ($null -ne $body.funcoes) { $funcoes = @($body.funcoes) }
+            elseif ($null -ne $body.tipos) { $funcoes = @($body.tipos) }
+            $confirmMulti = $false
+            if ($null -ne $body.confirmMultiSetor) { $confirmMulti = [bool]$body.confirmMultiSetor }
+            $existing = @(Find-UsuariosHnmdByNome -Nome $nome -IgnoreCodigo $codigo)
+            if ($existing.Count -gt 0 -and -not $confirmMulti) {
+              Send-Text $res (@{
+                  error          = 'multi_setor'
+                  message        = 'Esta pessoa ja esta cadastrada em outro setor.'
+                  matches        = @($existing)
+                } | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8' 409
+              continue
+            }
+            $saved = Add-UsuarioHnmd -Nome $nome -Codigo $codigo -Password $password -IsGestor $isGestor -SetorNome $setorNome -Funcoes $funcoes -AccessCode $accessCode
+            try {
+              $detailReg = if ($isGestor) { 'Inclusao de cadastro (gestor)' } else { 'Inclusao de cadastro no setor' }
+              if ($existing.Count -gt 0) {
+                $detailReg = "$detailReg; multi-setor confirmado"
+              }
+              if (-not $password) { $detailReg = "$detailReg; codigo de acesso gerado" }
+              [void](Add-AccessAuditEvent -Event 'user_register' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailReg -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
+            } catch { }
+            Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'DELETE') {
+          try {
+            . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $codigo = [string]$body.codigo
+            $removed = Remove-UsuarioHnmd -Codigo $codigo
+            try {
+              $detailRem = if ([bool]$removed.wasGestor) { 'Exclusao de cadastro (gestor)' } else { 'Exclusao de cadastro do setor' }
+              [void](Add-AccessAuditEvent `
+                -Event 'user_remove' `
+                -Codigo ([string]$removed.codigo) `
+                -SetorNome ([string]$removed.setorNome) `
+                -PessoaNome ([string]$removed.nome) `
+                -AuthEmail ([string]$removed.authEmail) `
+                -UserId ([string]$removed.userId) `
+                -Success $true `
+                -Detail $detailRem `
+                -ClientIp ([string]$req.RemoteEndPoint.Address) `
+                -UserAgent ([string]$req.UserAgent))
+            } catch { }
+            Send-Text $res ((Get-UsuariosHnmdLists) | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        Send-Text $res '{"error":"Method not allowed"}' 'application/json; charset=utf-8' 405
+        continue
+      }
+
+      if ($path -eq '/api/audit-access') {
+        if ($req.HttpMethod -eq 'GET') {
+          try {
+            $q = $req.QueryString
+            $onlySwaps = $false
+            if ([string]$q['onlySwaps'] -in @('1', 'true', 'True', 'yes')) { $onlySwaps = $true }
+            $limit = 300
+            try { if ($q['limit']) { $limit = [int]$q['limit'] } } catch { $limit = 300 }
+            $format = ([string]$q['format']).Trim().ToLowerInvariant()
+            # eventType evita ambiguidade; event permanece por compatibilidade
+            $eventName = ([string]$q['eventType']).Trim()
+            if (-not $eventName) { $eventName = ([string]$q['event']).Trim() }
+            $result = Get-AccessAuditEvents `
+              -Codigo ([string]$q['codigo']) `
+              -Setor ([string]$q['setor']) `
+              -Pessoa ([string]$q['pessoa']) `
+              -EventName $eventName `
+              -From ([string]$q['from']) `
+              -To ([string]$q['to']) `
+              -OnlySwaps:$onlySwaps `
+              -Limit $limit
+            if ($format -eq 'csv') {
+              $csv = Format-AccessAuditCsv @($result.items)
+              Send-Text $res $csv 'text/csv; charset=utf-8'
+            } else {
+              # Sem facets: Nome/setor vêm dos cadastrados e do combo do regimento
+              $payload = @{
+                items = @($result.items)
+                error = $result.error
+              }
+              Send-Text $res ($payload | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+            }
+          } catch {
+            Send-Text $res (@{ items = @(); error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 200
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'POST') {
+          try {
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $saved = Add-AccessAuditEvent `
+              -Event ([string]$body.event) `
+              -Codigo ([string]$body.codigo) `
+              -SetorNome ([string]$body.setorNome) `
+              -PessoaNome ([string]$body.pessoaNome) `
+              -AuthEmail ([string]$body.authEmail) `
+              -UserId ([string]$body.userId) `
+              -Success ($(if ($null -eq $body.success) { $true } else { [bool]$body.success })) `
+              -Detail ([string]$body.detail) `
+              -ClientIp ($(if ($body.clientIp) { [string]$body.clientIp } else { [string]$req.RemoteEndPoint.Address })) `
+              -UserAgent ($(if ($body.userAgent) { [string]$body.userAgent } else { [string]$req.UserAgent }))
+            Send-Text $res ($saved | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        Send-Text $res '{"error":"Method not allowed"}' 'application/json; charset=utf-8' 405
         continue
       }
 
       if ($path -eq '/api/gestor-reset-password' -and $req.HttpMethod -eq 'POST') {
         try {
           $body = Read-RequestBody $req | ConvertFrom-Json
-          $email = [string]$body.email
+          $codigo = [string]$body.codigo
+          if (-not $codigo) { $codigo = [string]$body.email }
           $password = [string]$body.password
-          $saved = Set-GestorTeamUserPassword -Email $email -Password $password
+          $saved = Set-UsuarioHnmdPassword -Codigo $codigo -Password $password
+          try {
+            $store = Read-UsuariosHnmdStore
+            $row = @($store.users) | Where-Object {
+              (Normalize-HnmdCodigo ([string]$_.codigo)) -eq (Normalize-HnmdCodigo $codigo)
+            } | Select-Object -First 1
+            [void](Add-AccessAuditEvent `
+              -Event 'password_change' `
+              -Codigo $(if ($row) { [string]$row.codigo } else { $codigo }) `
+              -SetorNome $(if ($row) { [string]$row.setorNome } else { '' }) `
+              -PessoaNome $(if ($row) { [string]$row.nome } else { '' }) `
+              -AuthEmail $(if ($row) { [string]$row.authEmail } else { '' }) `
+              -UserId $(if ($row) { [string]$row.userId } else { '' }) `
+              -Success $true `
+              -Detail 'Alteracao de senha no Dashboard' `
+              -ClientIp ([string]$req.RemoteEndPoint.Address) `
+              -UserAgent ([string]$req.UserAgent))
+          } catch { }
           Send-Text $res ($saved | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
         } catch {
           Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400

@@ -47,6 +47,17 @@ import {
 } from '@/services/tenantService'
 import { STORAGE_KEYS, storageGet, storageRemove, storageSet } from '@/storage/indexedDb'
 import { supabaseAuthAdapter } from '@/supabase/authAdapter'
+import { auditCodigoFromLogin, recordAccessAudit } from '@/services/accessAudit'
+import {
+  hnmdToAuthEmail,
+  resolveLoginToAuthEmail,
+  resolveLoginToHnmdCodigo,
+} from '@/utils/hnmdCodigo'
+import {
+  claimHnmdPassword,
+  type UsuarioHnmdFuncao,
+  verifyHnmdAccessCode,
+} from '@/services/usuariosHnmdService'
 import {
   getEmailAccess,
   getLoginEmailStatus as fetchLoginEmailStatus,
@@ -300,6 +311,124 @@ export const authService = {
     return completePortalLogin(portal, user)
   },
 
+  /**
+   * Primeiro acesso HNMD: valida código → cria senha no Auth → entra.
+   * Tipo/gestor já vêm do cadastro do Dashboard.
+   */
+  async claimHnmdAccessAndLogin(
+    codigo: string,
+    accessCode: string,
+    password: string,
+  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+    setOpenAccessSession(false)
+    if (password.length < 6) {
+      throw new Error('A senha deve ter pelo menos 6 caracteres')
+    }
+    const claimed = await claimHnmdPassword(codigo, accessCode, password)
+    const authEmail = claimed.authEmail || hnmdToAuthEmail(claimed.codigo)
+    const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
+    return this.completeHnmdLoginSession(authSession, {
+      codigo: claimed.codigo,
+      authEmail,
+      nome: claimed.nome,
+      isGestor: claimed.isGestor,
+      funcoes: claimed.funcoes,
+    })
+  },
+
+  /** Login HNMD com senha já definida (após o primeiro acesso). */
+  async loginHnmdWithPassword(
+    codigo: string,
+    password: string,
+  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+    setOpenAccessSession(false)
+    if (password.length < 6) {
+      throw new Error('A senha deve ter pelo menos 6 caracteres')
+    }
+    const hnmd = resolveLoginToHnmdCodigo(codigo)
+    const authEmail = resolveLoginToAuthEmail(hnmd)
+    const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
+    const meta = authSession.user.user_metadata || {}
+    const funcoes = Array.isArray(meta.funcoes)
+      ? (meta.funcoes as UsuarioHnmdFuncao[])
+      : []
+    return this.completeHnmdLoginSession(authSession, {
+      codigo: hnmd,
+      authEmail,
+      nome: String(meta.nome || authSession.user.email || ''),
+      isGestor: Boolean(meta.isGestor),
+      funcoes,
+    })
+  },
+
+  async completeHnmdLoginSession(
+    authSession: Awaited<ReturnType<typeof supabaseAuthAdapter.signInWithPassword>>,
+    meta: {
+      codigo: string
+      authEmail: string
+      nome: string
+      isGestor: boolean
+      funcoes: UsuarioHnmdFuncao[]
+    },
+  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+    if (meta.isGestor) {
+      try {
+        assertAllowedGestorEmail(meta.codigo)
+      } catch {
+        assertAllowedGestorEmail(meta.authEmail)
+      }
+      const authUser = await this.completeGestorSupabaseSession(authSession, meta.authEmail)
+      void recordAccessAudit({
+        event: 'login_ok',
+        codigo: meta.codigo,
+        authEmail: meta.authEmail,
+        pessoaNome: authUser.nome,
+        userId: authSession.user.id,
+        success: true,
+        detail: 'Login gestor HNMD',
+      })
+      return { authUser, portal: 'gestor', route: '/gestor/dashboard' }
+    }
+
+    const selected = (
+      meta.funcoes.length > 0 ? meta.funcoes : (['CLINICA'] as UsuarioHnmdFuncao[])
+    ).map((p) => String(p).toUpperCase()) as UserRole[]
+    const { perfil, perfis } = buildUserPerfis(selected)
+    const user: User = {
+      id: authSession.user.id,
+      nome: meta.nome?.trim() || meta.codigo,
+      posto: '',
+      graduacao: '',
+      login: meta.codigo,
+      email: meta.authEmail,
+      perfil,
+      perfis,
+      clinicaId: null,
+      ativo: true,
+    }
+    const portal = portalForPerfil(perfil)
+    const authUser = await completePortalLogin(portal, user, { activePerfil: perfil })
+    void recordAccessAudit({
+      event: 'login_ok',
+      codigo: meta.codigo,
+      authEmail: meta.authEmail,
+      pessoaNome: authUser.nome,
+      userId: authSession.user.id,
+      success: true,
+      detail: `Login setor HNMD (${perfis.join(',')})`,
+    })
+    return {
+      authUser,
+      portal,
+      route: getHomeRouteForPerfil(perfil),
+    }
+  },
+
+  /** Valida código de acesso antes de pedir a senha. */
+  async verifyHnmdAccessCode(codigo: string, accessCode: string) {
+    return verifyHnmdAccessCode(codigo, accessCode)
+  },
+
   /** Entra no Portal do Gestor sem e-mail/senha (dados locais IndexedDB). */
   async loginGestorSemSenha(): Promise<AuthUser> {
     setOpenAccessSession(true)
@@ -326,19 +455,46 @@ export const authService = {
   },
 
   async loginGestorSupabase(credentials: LoginCredentials): Promise<AuthUser> {
-    const marinhaEmail = assertMarinhaEmail(credentials.login)
-    assertAllowedGestorEmail(marinhaEmail)
+    const codigoLogin = auditCodigoFromLogin(credentials.login)
+    let marinhaEmail = ''
+    const auditFail = async (detail: string, email = marinhaEmail) => {
+      void recordAccessAudit({
+        event: 'login_fail',
+        codigo: codigoLogin,
+        authEmail: email,
+        success: false,
+        detail,
+      })
+    }
+
+    try {
+      marinhaEmail = assertMarinhaEmail(credentials.login)
+      assertAllowedGestorEmail(marinhaEmail)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Login não autorizado'
+      await auditFail(msg)
+      throw e instanceof Error ? e : new Error(msg)
+    }
+
     if (credentials.senha.length < 6) {
+      await auditFail('A senha deve ter pelo menos 6 caracteres')
       throw new Error('A senha deve ter pelo menos 6 caracteres')
     }
 
-    await assertAccountNotPaused(marinhaEmail)
+    try {
+      await assertAccountNotPaused(marinhaEmail)
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : 'Conta pausada'
+      await auditFail(msg)
+      throw e instanceof Error ? e : new Error(msg)
+    }
 
     const teamAccess = await getEmailAccess(marinhaEmail)
     if (teamAccess) {
-      throw new Error(
-        'Este e-mail foi cadastrado por um gestor na equipe. Use Entrar após aceitar o cadastro (não cria Portal do Gestor).',
-      )
+      const msg =
+        'Este e-mail foi cadastrado por um gestor na equipe. Use Entrar após aceitar o cadastro (não cria Portal do Gestor).'
+      await auditFail(msg)
+      throw new Error(msg)
     }
 
     try {
@@ -346,7 +502,18 @@ export const authService = {
         marinhaEmail,
         credentials.senha,
       )
-      return await this.completeGestorSupabaseSession(authSession, marinhaEmail)
+      const user = await this.completeGestorSupabaseSession(authSession, marinhaEmail)
+      void recordAccessAudit({
+        event: 'login_ok',
+        codigo: codigoLogin,
+        authEmail: marinhaEmail,
+        pessoaNome: user.nome,
+        userId: authSession.user.id,
+        setorNome: String(authSession.user.user_metadata?.setorNome || ''),
+        success: true,
+        detail: 'Login gestor',
+      })
+      return user
     } catch (error) {
       // E-mail livre sem conta Auth: Entrar cria a conta e o banco do Gestor.
       const message = error instanceof Error ? error.message.toLowerCase() : ''
@@ -354,21 +521,39 @@ export const authService = {
         message.includes('invalid login') ||
         message.includes('invalid credentials') ||
         message.includes('e-mail ou senha inválidos')
-      if (!invalidLogin) throw mapSupabaseAuthError(error)
+      if (!invalidLogin) {
+        await auditFail(mapSupabaseAuthError(error).message)
+        throw mapSupabaseAuthError(error)
+      }
 
       try {
         const authSession = await supabaseAuthAdapter.signUpWithPassword(
           marinhaEmail,
           credentials.senha,
         )
-        return await this.completeGestorSupabaseSession(authSession, marinhaEmail)
+        const user = await this.completeGestorSupabaseSession(authSession, marinhaEmail)
+        void recordAccessAudit({
+          event: 'login_ok',
+          codigo: codigoLogin,
+          authEmail: marinhaEmail,
+          pessoaNome: user.nome,
+          userId: authSession.user.id,
+          setorNome: String(authSession.user.user_metadata?.setorNome || ''),
+          success: true,
+          detail: 'Primeiro acesso (conta criada)',
+        })
+        return user
       } catch (signUpError) {
         const already =
           signUpError instanceof Error &&
           /já possui conta|already registered|already been registered/i.test(
             signUpError.message,
           )
-        if (already) throw mapSupabaseAuthError(error)
+        if (already) {
+          await auditFail('Credenciais inválidas')
+          throw mapSupabaseAuthError(error)
+        }
+        await auditFail(mapSupabaseAuthError(signUpError).message)
         throw mapSupabaseAuthError(signUpError)
       }
     }
@@ -724,6 +909,20 @@ export const authService = {
   async logout(portal: Portal): Promise<void> {
     await delay(null, 100)
     const current = readStoredUser(sessionKey(portal))
+    if (useSupabaseDataSource() && current && portal === 'gestor') {
+      const codigo =
+        auditCodigoFromLogin(current.email || '') ||
+        String((current as { codigo?: string }).codigo || '')
+      void recordAccessAudit({
+        event: 'logout',
+        codigo,
+        authEmail: current.email || (codigo ? hnmdToAuthEmail(codigo) : ''),
+        pessoaNome: current.nome,
+        userId: current.id,
+        success: true,
+        detail: 'Logout gestor',
+      })
+    }
     setSession(portal, null)
 
     // Multi-perfil: limpa sessões irmãs do mesmo usuário.
