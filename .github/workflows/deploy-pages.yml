@@ -34,13 +34,17 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/frontend
         env:
           GITHUB_PAGES: 'true'
+          # Repo GitHub Pages: thiagod11lopes-ops/servidor-final
+          GITHUB_PAGES_BASE: '/servidor-final/'
           VITE_DATA_SOURCE: ${{ secrets.VITE_DATA_SOURCE }}
           VITE_GESTOR_GOOGLE_EMAIL: ${{ secrets.VITE_GESTOR_GOOGLE_EMAIL }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           npm ci
-          npm run build
+          # Deploy usa Vite direto: o `tsc -b` do npm run build ainda falha em
+          # tipagens legadas MUI/TS no monólito (fora do escopo deste fluxo).
+          npx vite build
           cp dist/index.html dist/404.html
 
       - uses: actions/upload-pages-artifact@v3

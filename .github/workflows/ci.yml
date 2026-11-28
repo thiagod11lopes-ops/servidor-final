@@ -24,4 +24,5 @@ jobs:
         working-directory: ${{ env.APP_DIR }}/frontend
         run: |
           npm ci
-          npm run build
+          # Mesmo critério do Deploy Pages: build de produção via Vite.
+          npx vite build

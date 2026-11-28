@@ -40,7 +40,10 @@ export async function mergeSimpleArrayFromNormalized<T extends IdRow>(
       for (const row of existing) {
         if (row?.id && !byId.has(row.id)) byId.set(row.id, row)
       }
-      return { ...data, chatMensagens: [...byId.values()] as AppData['chatMensagens'] }
+      return {
+        ...data,
+        chatMensagens: [...byId.values()] as unknown as AppData['chatMensagens'],
+      }
     }
   }
   return { ...data, [field]: rows }

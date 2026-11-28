@@ -75,27 +75,29 @@ export function ChatStartSearch({ particulares, onSelect, compact = false }: Cha
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Buscar setor, gestor ou responsável"
         aria-label="Buscar setor, gestor ou responsável"
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start">
-              <SearchRoundedIcon sx={{ fontSize: compact ? 18 : 20, color: 'text.secondary' }} />
-            </InputAdornment>
-          ),
-          endAdornment: query ? (
-            <InputAdornment position="end">
-              <IconButton
-                size="small"
-                aria-label="Limpar busca"
-                onClick={() => setQuery('')}
-                edge="end"
-              >
-                <ClearRoundedIcon sx={{ fontSize: 16 }} />
-              </IconButton>
-            </InputAdornment>
-          ) : undefined,
-          sx: {
-            fontSize: compact ? '0.82rem' : '0.9rem',
-            bgcolor: alpha(theme.palette.background.paper, 0.9),
+        slotProps={{
+          input: {
+            startAdornment: (
+              <InputAdornment position="start">
+                <SearchRoundedIcon sx={{ fontSize: compact ? 18 : 20, color: 'text.secondary' }} />
+              </InputAdornment>
+            ),
+            endAdornment: query ? (
+              <InputAdornment position="end">
+                <IconButton
+                  size="small"
+                  aria-label="Limpar busca"
+                  onClick={() => setQuery('')}
+                  edge="end"
+                >
+                  <ClearRoundedIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </InputAdornment>
+            ) : undefined,
+            sx: {
+              fontSize: compact ? '0.82rem' : '0.9rem',
+              bgcolor: alpha(theme.palette.background.paper, 0.9),
+            },
           },
         }}
       />
