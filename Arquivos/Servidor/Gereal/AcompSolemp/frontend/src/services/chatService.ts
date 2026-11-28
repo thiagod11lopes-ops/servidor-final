@@ -7,6 +7,12 @@ import {
   getRoleLabel,
 } from '@/mocks/seed'
 import { useCloudAppDataSync } from '@/config/dataSource'
+import { shortClinicaDisplayName } from '@/utils/clinicaDisplayName'
+import { canonicalizeHnmdCodigo } from '@/utils/hnmdCodigo'
+import {
+  fetchUsuariosHnmdParaChat,
+  mapHnmdPublicoToUser,
+} from '@/services/usuariosHnmdService'
 
 export const CHAT_GRUPO_THREAD_ID = 'grupo'
 
@@ -14,6 +20,43 @@ export const CHAT_GRUPO_THREAD_ID = 'grupo'
 export const CHAT_EDIT_DELETE_WINDOW_MS = 60 * 60 * 1000
 
 export const CHAT_DELETED_PLACEHOLDER = 'Esta mensagem foi apagada'
+
+/** Status de entrega das mensagens enviadas (estilo WhatsApp). */
+export type ChatDeliveryStatus = 'sent' | 'delivered' | 'read'
+
+/** Destinatários esperados de uma mensagem (exceto o autor). */
+export function resolveOutgoingRecipients(
+  threadId: string,
+  autorId: string,
+  usuarios: User[],
+): string[] {
+  if (threadId === CHAT_GRUPO_THREAD_ID) {
+    return (usuarios ?? [])
+      .filter((u) => u.ativo && u.id !== autorId)
+      .map((u) => u.id)
+  }
+  const peer = parseChatDmPeerId(threadId, autorId)
+  return peer ? [peer] : []
+}
+
+/**
+ * 1 traço = enviada (peer offline / ainda não sincronizou)
+ * 2 traços = recebida no cliente do destinatário
+ * 2 traços verdes = lida
+ */
+export function getOutgoingDeliveryStatus(
+  m: ChatMessage,
+  recipientIds: string[],
+): ChatDeliveryStatus {
+  const recipients = recipientIds.filter((id) => id && id !== m.autorId)
+  if (!recipients.length) return 'sent'
+  const lidas = m.lidasPor ?? []
+  const recebidas = m.recebidasPor ?? []
+  const has = (lista: string[], id: string) => lista.includes(id)
+  if (recipients.every((id) => has(lidas, id))) return 'read'
+  if (recipients.every((id) => has(recebidas, id) || has(lidas, id))) return 'delivered'
+  return 'sent'
+}
 
 /** Conversa 1:1 entre dois usuários (ids ordenados). */
 export function chatDmThreadId(userIdA: string, userIdB: string): string {
@@ -53,16 +96,143 @@ function ensureChat(data: AppData): ChatMessage[] {
   return data.chatMensagens
 }
 
-/** Participantes: gestores ativos + usuários cadastrados ativos. */
+function sameHnmdLogin(a: string, b: string): boolean {
+  const ca = canonicalizeHnmdCodigo(a)
+  const cb = canonicalizeHnmdCodigo(b)
+  if (ca && cb) return ca === cb
+  const ta = a.trim().toUpperCase()
+  const tb = b.trim().toUpperCase()
+  if (!ta || !tb) return false
+  return ta === tb
+}
+
+function normIdentity(value: string | null | undefined): string {
+  return String(value || '').trim().toLowerCase()
+}
+
+/**
+ * Mesma pessoa no bate-papo (id Auth, login HNMD ou e-mail).
+ * Evita DM consigo mesmo quando há cópia com id diferente no AppData.
+ */
+export function isSameChatPerson(
+  a: Pick<User, 'id' | 'login' | 'email'>,
+  b: Pick<User, 'id' | 'login' | 'email'>,
+): boolean {
+  if (a.id && b.id && a.id === b.id) return true
+  if (sameHnmdLogin(a.login || '', b.login || '')) return true
+  const aEmail = normIdentity(a.email)
+  const bEmail = normIdentity(b.email)
+  const aLogin = normIdentity(a.login)
+  const bLogin = normIdentity(b.login)
+  if (aEmail && bEmail && aEmail === bEmail) return true
+  if (aEmail && bLogin && aEmail === bLogin) return true
+  if (bEmail && aLogin && bEmail === aLogin) return true
+  return false
+}
+
+/** Participantes: gestores ativos + usuários cadastrados ativos (exceto eu). */
 export function listChatParticipants(data: AppData, me: User): User[] {
   return (data.usuarios ?? [])
-    .filter((u) => u.ativo && u.id !== me.id)
+    .filter((u) => u.ativo && !isSameChatPerson(u, me))
     .sort((a, b) => {
       const ga = a.perfil === 'GESTOR' || a.perfil === 'ADMINISTRADOR' ? 0 : 1
       const gb = b.perfil === 'GESTOR' || b.perfil === 'ADMINISTRADOR' ? 0 : 1
       if (ga !== gb) return ga - gb
       return a.nome.localeCompare(b.nome, 'pt-BR')
     })
+}
+
+/**
+ * Garante o usuário logado + cadastros HNMD (com senha) em AppData.usuarios.
+ * Sem isso o bate-papo fica vazio: o Dashboard cadastra fora do blob de usuários.
+ */
+async function ensureChatUsersSynced(me: User): Promise<AppData> {
+  const data = await loadLatestAppData()
+  if (!Array.isArray(data.usuarios)) data.usuarios = []
+  let changed = false
+
+  const upsert = (user: User, opts?: { forceNome?: boolean }) => {
+    const idx = data.usuarios.findIndex((u) => isSameChatPerson(u, user))
+    if (idx < 0) {
+      data.usuarios.push({ ...user, ativo: true })
+      changed = true
+      return
+    }
+    const prev = data.usuarios[idx]
+    const next: User = {
+      ...prev,
+      ...user,
+      id: user.id,
+      // Sempre aplicar nome de guerra quando veio do sync HNMD.
+      nome: opts?.forceNome && user.nome ? user.nome : user.nome || prev.nome,
+      ativo: true,
+      perfis: user.perfis?.length ? user.perfis : prev.perfis,
+    }
+    if (
+      prev.id !== next.id ||
+      prev.nome !== next.nome ||
+      prev.posto !== next.posto ||
+      prev.perfil !== next.perfil ||
+      prev.ativo !== next.ativo ||
+      (prev.email || '') !== (next.email || '') ||
+      (prev.login || '') !== (next.login || '') ||
+      (prev.setorNome || '') !== (next.setorNome || '')
+    ) {
+      data.usuarios[idx] = next
+      changed = true
+    }
+  }
+
+  upsert({ ...me, ativo: true })
+
+  try {
+    const rows = await fetchUsuariosHnmdParaChat()
+    for (const row of rows) {
+      const mapped = mapHnmdPublicoToUser(row)
+      if (!mapped) continue
+      // Mantém o id da sessão atual se for a mesma pessoa (evita DM consigo mesmo).
+      if (isSameChatPerson(mapped, me)) {
+        upsert(
+          {
+            ...mapped,
+            id: me.id,
+            nome: (row.nomeGuerra || mapped.nome || me.nome).trim(),
+            posto: me.posto || mapped.posto,
+            setorNome: mapped.setorNome || me.setorNome || null,
+          },
+          { forceNome: Boolean(row.nomeGuerra) },
+        )
+        continue
+      }
+      upsert(mapped, { forceNome: Boolean(row.nomeGuerra) })
+    }
+  } catch {
+    // Dashboard offline: mantém só o que já estiver no AppData.
+  }
+
+  // Colapsa cópias residuais do usuário logado (ids diferentes no AppData).
+  const selfRows = data.usuarios.filter((u) => isSameChatPerson(u, me))
+  if (selfRows.length > 1) {
+    const merged: User = {
+      ...selfRows[0],
+      ...me,
+      id: me.id,
+      ativo: true,
+      nome: me.nome || selfRows[0].nome,
+      posto: me.posto || selfRows[0].posto,
+      login: me.login || selfRows[0].login,
+      email: me.email || selfRows[0].email,
+      setorNome: me.setorNome || selfRows[0].setorNome || null,
+    }
+    data.usuarios = [...data.usuarios.filter((u) => !isSameChatPerson(u, me)), merged]
+    changed = true
+  } else if (selfRows.length === 1 && selfRows[0].id !== me.id) {
+    selfRows[0].id = me.id
+    changed = true
+  }
+
+  if (changed) await persistChatSend(data)
+  return data
 }
 
 export interface ChatThreadSummary {
@@ -97,9 +267,41 @@ function unreadInThread(mensagens: ChatMessage[], threadId: string, user: User):
   ).length
 }
 
+/** Nome de guerra com Posto/Graduação ao lado (ex.: "CMG Andréia"). */
 function peerLabel(user: User): string {
-  const posto = user.posto?.trim()
-  return posto ? `${posto} ${user.nome}` : user.nome
+  const nome = String(user.nome || '').trim() || user.login || 'Usuário'
+  const posto = String(user.posto || user.graduacao || '').trim()
+  return posto ? `${posto} ${nome}` : nome
+}
+
+function resolveClinicaOuSetorNome(data: AppData, user: User): string {
+  const fromField = String(user.setorNome || '').trim()
+  if (fromField) {
+    return user.perfil === 'CLINICA' || user.perfil === 'MEDICAMENTO' || user.perfil === 'EMPENHADO'
+      ? shortClinicaDisplayName(fromField)
+      : fromField
+  }
+  if (user.clinicaId) {
+    const clinica = (data.clinicas ?? []).find((c) => c.id === user.clinicaId)
+    const nome = String(clinica?.nome || '').trim()
+    if (nome) return shortClinicaDisplayName(nome)
+  }
+  return ''
+}
+
+/** Ex.: "Particular · Clínica · Nefrologia" (sem o prefixo "Clínica de"). */
+function peerSubtitle(data: AppData, user: User): string {
+  const role = getRoleLabel(user.perfil)
+  const isClinicaLike =
+    user.perfil === 'CLINICA' ||
+    user.perfil === 'MEDICAMENTO' ||
+    user.perfil === 'EMPENHADO'
+  if (isClinicaLike) {
+    const clinicaNome = resolveClinicaOuSetorNome(data, user)
+    return clinicaNome ? `Particular · ${role} · ${clinicaNome}` : `Particular · ${role}`
+  }
+  const setorNome = resolveClinicaOuSetorNome(data, user)
+  return setorNome ? `Particular · ${role} · ${setorNome}` : `Particular · ${role}`
 }
 
 async function persistChatSend(data: AppData): Promise<void> {
@@ -129,7 +331,7 @@ function findOwnedMessage(
 export const chatService = {
   async listThreads(user: User): Promise<ChatThreadSummary[]> {
     await delay(null, 80)
-    const data = await loadLatestAppData()
+    const data = await ensureChatUsersSynced(user)
     const mensagens = ensureChat(data)
     const peers = listChatParticipants(data, user)
 
@@ -151,12 +353,11 @@ export const chatService = {
     for (const peer of peers) {
       const threadId = chatDmThreadId(user.id, peer.id)
       const msgs = visibleThreadMessages(mensagens, threadId, user.id)
-      const setor = getRoleLabel(peer.perfil)
       threads.push({
         threadId,
         kind: 'dm',
         label: peerLabel(peer),
-        subtitle: `Particular · ${setor}`,
+        subtitle: peerSubtitle(data, peer),
         peerUserId: peer.id,
         peerPerfil: peer.perfil,
         lastMessage: msgs.length ? msgs[msgs.length - 1] : null,
@@ -215,11 +416,12 @@ export const chatService = {
       id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       threadId,
       autorId: user.id,
-      autorNome: user.nome,
+      autorNome: peerLabel(user),
       autorPerfil: user.perfil,
       texto: limpo,
       data: new Date().toISOString(),
       lidasPor: [user.id],
+      recebidasPor: [user.id],
       apagadaPara: [],
       apagadaParaTodos: false,
       editadoEm: null,
@@ -287,6 +489,10 @@ export const chatService = {
       if (!isChatMessageVisibleTo(m, user.id)) continue
       if (m.apagadaParaTodos) continue
       if (m.autorId === user.id) continue
+      if (!(m.recebidasPor ?? []).includes(user.id)) {
+        m.recebidasPor = [...(m.recebidasPor ?? []), user.id]
+        changed = true
+      }
       if (!(m.lidasPor ?? []).includes(user.id)) {
         m.lidasPor = [...(m.lidasPor ?? []), user.id]
         changed = true
@@ -296,11 +502,42 @@ export const chatService = {
   },
 
   /**
+   * Marca mensagens como recebidas no cliente do usuário logado
+   * (está online / sincronizou) — sem abrir a conversa = 2 traços cinza.
+   * Usa o cache local (sem reload/sync de usuários) para não disparar
+   * tempestade de flush que apagava o chat no Realtime.
+   */
+  async markDeliveredForUser(user: User): Promise<boolean> {
+    const data = loadAppData()
+    const mensagens = ensureChat(data)
+    if (!mensagens.length) return false
+    let changed = false
+    for (const m of mensagens) {
+      if (!chatThreadInvolvesUser(m.threadId, user.id)) continue
+      if (!isChatMessageVisibleTo(m, user.id)) continue
+      if (m.apagadaParaTodos) continue
+      if (m.autorId === user.id) continue
+      if (!(m.recebidasPor ?? []).includes(user.id)) {
+        m.recebidasPor = [...(m.recebidasPor ?? []), user.id]
+        changed = true
+      }
+    }
+    if (changed) await persistChatSend(data)
+    return changed
+  },
+
+  /** IDs dos outros participantes ativos (para ticks do grupo). */
+  async listOtherParticipantIds(user: User): Promise<string[]> {
+    const data = loadAppData()
+    return listChatParticipants(data, user).map((u) => u.id)
+  },
+
+  /**
    * Conta mensagens não lidas apenas nas conversas do usuário
    * (grupo geral + DMs em que ele participa) — alimenta o badge do ícone.
    */
   async unreadCount(user: User): Promise<number> {
-    const data = await loadLatestAppData()
+    const data = await ensureChatUsersSynced(user)
     const mensagens = ensureChat(data)
     return mensagens.filter(
       (m) =>

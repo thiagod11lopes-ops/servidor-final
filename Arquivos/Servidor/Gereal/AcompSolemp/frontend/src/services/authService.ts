@@ -37,6 +37,11 @@ import {
 } from '@/utils/userPerfis'
 import { DEMO_ROUTE_BASE, mapPortalPath } from '@/utils/portalPaths'
 import { portalForPerfil } from '@/utils/portalForPerfil'
+import { assertPasswordPolicy } from '@/utils/passwordPolicy'
+import {
+  markAuthSessionGuard,
+  shouldClearEphemeralAuthOnBootstrap,
+} from '@/utils/trustedDevice'
 import { ensureDemoUserById, initDemoAppData } from '@/services/demoCadastrosService'
 import {
   getStoredOrgCode,
@@ -268,6 +273,22 @@ function findLocalUserByEmail(email: string): User | null {
 export const authService = {
   bootstrap(): void {
     migrateLegacyAuth()
+    if (shouldClearEphemeralAuthOnBootstrap()) {
+      setSession('gestor', null)
+      setSession('clinica', null)
+      setSession('ordenador', null)
+      setSession('financeiro', null)
+      setOpenAccessSession(false)
+      writeImpersonation(null)
+      writeDemoMode(null)
+      if (useSupabaseDataSource()) {
+        setTenantId(null)
+        setStoredOrgCode(null)
+        void supabaseAuthAdapter.signOut()
+      }
+      return
+    }
+    markAuthSessionGuard()
   },
 
   usesSupabaseAuth(): boolean {
@@ -319,18 +340,22 @@ export const authService = {
     codigo: string,
     accessCode: string,
     password: string,
+    nomeGuerra: string,
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
     setOpenAccessSession(false)
-    if (password.length < 6) {
-      throw new Error('A senha deve ter pelo menos 6 caracteres')
+    assertPasswordPolicy(password)
+    const guerra = String(nomeGuerra || '').trim()
+    if (!guerra) {
+      throw new Error('Informe o Nome de Guerra.')
     }
-    const claimed = await claimHnmdPassword(codigo, accessCode, password)
+    const claimed = await claimHnmdPassword(codigo, accessCode, password, guerra)
     const authEmail = claimed.authEmail || hnmdToAuthEmail(claimed.codigo)
     const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
     return this.completeHnmdLoginSession(authSession, {
       codigo: claimed.codigo,
       authEmail,
-      nome: claimed.nome,
+      nome: claimed.nomeGuerra || claimed.nome || guerra,
+      posto: claimed.postoGraduacao || '',
       isGestor: claimed.isGestor,
       funcoes: claimed.funcoes,
     })
@@ -355,7 +380,8 @@ export const authService = {
     return this.completeHnmdLoginSession(authSession, {
       codigo: hnmd,
       authEmail,
-      nome: String(meta.nome || authSession.user.email || ''),
+      nome: String(meta.nomeGuerra || meta.nome || meta.full_name || '').trim(),
+      posto: String(meta.posto || meta.postoGraduacao || '').trim(),
       isGestor: Boolean(meta.isGestor),
       funcoes,
     })
@@ -367,17 +393,32 @@ export const authService = {
       codigo: string
       authEmail: string
       nome: string
+      posto?: string
       isGestor: boolean
       funcoes: UsuarioHnmdFuncao[]
     },
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+    const sessionMeta = authSession.user.user_metadata || {}
+    const displayName =
+      meta.nome?.trim() ||
+      String(sessionMeta.nomeGuerra || '').trim() ||
+      String(sessionMeta.nome || '').trim() ||
+      String(sessionMeta.full_name || '').trim() ||
+      meta.codigo
+    const posto =
+      String(meta.posto || '').trim() ||
+      String(sessionMeta.posto || sessionMeta.postoGraduacao || '').trim()
+
     if (meta.isGestor) {
       try {
         assertAllowedGestorEmail(meta.codigo)
       } catch {
         assertAllowedGestorEmail(meta.authEmail)
       }
-      const authUser = await this.completeGestorSupabaseSession(authSession, meta.authEmail)
+      const authUser = await this.completeGestorSupabaseSession(authSession, meta.authEmail, {
+        displayName,
+        posto,
+      })
       void recordAccessAudit({
         event: 'login_ok',
         codigo: meta.codigo,
@@ -394,17 +435,32 @@ export const authService = {
       meta.funcoes.length > 0 ? meta.funcoes : (['CLINICA'] as UsuarioHnmdFuncao[])
     ).map((p) => String(p).toUpperCase()) as UserRole[]
     const { perfil, perfis } = buildUserPerfis(selected)
+    const setorNome = String(
+      sessionMeta.setorNome || sessionMeta.setor_nome || '',
+    ).trim()
     const user: User = {
       id: authSession.user.id,
-      nome: meta.nome?.trim() || meta.codigo,
-      posto: '',
+      nome: displayName,
+      posto,
       graduacao: '',
       login: meta.codigo,
       email: meta.authEmail,
       perfil,
       perfis,
       clinicaId: null,
+      setorNome: setorNome || null,
       ativo: true,
+    }
+    // Inclui no AppData para o bate-papo enxergar o setor (cadastro HNMD não passa pelo blob).
+    try {
+      const data = loadAppData()
+      const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
+      saveAppData({
+        ...data,
+        usuarios: [...usuarios.filter((u) => u.id !== user.id && u.login !== user.login), user],
+      })
+    } catch {
+      // Segue o login mesmo se a persistência local falhar.
     }
     const portal = portalForPerfil(perfil)
     const authUser = await completePortalLogin(portal, user, { activePerfil: perfil })
@@ -424,7 +480,7 @@ export const authService = {
     }
   },
 
-  /** Valida código de acesso antes de pedir a senha. */
+  /** Valida o token de primeiro acesso antes de pedir a senha. */
   async verifyHnmdAccessCode(codigo: string, accessCode: string) {
     return verifyHnmdAccessCode(codigo, accessCode)
   },
@@ -563,9 +619,7 @@ export const authService = {
     setOpenAccessSession(false)
     const marinhaEmail = assertMarinhaEmail(credentials.login)
     assertAllowedGestorEmail(marinhaEmail)
-    if (credentials.senha.length < 6) {
-      throw new Error('A senha deve ter pelo menos 6 caracteres')
-    }
+    assertPasswordPolicy(credentials.senha)
 
     await assertAccountNotPaused(marinhaEmail)
 
@@ -590,6 +644,7 @@ export const authService = {
   async completeGestorSupabaseSession(
     authSession: Awaited<ReturnType<typeof supabaseAuthAdapter.signInWithPassword>>,
     marinhaEmail: string,
+    options?: { displayName?: string; posto?: string },
   ): Promise<AuthUser> {
     // Trava de segurança: e-mail liberado em Cadastros nunca provisiona tenant de gestor.
     const teamAccess = await getEmailAccess(marinhaEmail)
@@ -598,6 +653,18 @@ export const authService = {
         'Este e-mail pertence à equipe do gestor (Timeline). Não é possível usá-lo no Portal do Gestor.',
       )
     }
+
+    const emailLocal = marinhaEmail.split('@')[0] || ''
+    const metaNome = String(
+      options?.displayName ||
+        authSession.user.user_metadata?.nome ||
+        authSession.user.user_metadata?.full_name ||
+        '',
+    ).trim()
+    const resolvedDisplayName =
+      metaNome && metaNome.toLowerCase() !== emailLocal.toLowerCase()
+        ? metaNome
+        : metaNome || emailLocal || 'Gestor'
 
     // E-mail livre: remove perfil de equipe órfão e cria banco próprio se necessário.
     const { clearOrphanTeamProfileForGestor } = await import(
@@ -611,7 +678,7 @@ export const authService = {
       const { tenant, profile: created, owner } = await provisionGestorTenant({
         authUserId: authSession.user.id,
         email: marinhaEmail,
-        displayName: authSession.user.user_metadata?.full_name,
+        displayName: resolvedDisplayName,
         initialAppData: generateEmptyTenantData(),
       })
       profile = created
@@ -619,7 +686,7 @@ export const authService = {
       setStoredOrgCode(tenant.org_code)
       applyRemoteAppData({
         ...generateEmptyTenantData(),
-        usuarios: [owner],
+        usuarios: [{ ...owner, nome: resolvedDisplayName }],
         tenantMeta: {
           orgCode: tenant.org_code,
           ownerEmail: marinhaEmail,
@@ -627,7 +694,11 @@ export const authService = {
           createdAt: tenant.created_at,
         },
       })
-      return completePortalLogin('gestor', owner)
+      return completePortalLogin('gestor', {
+        ...owner,
+        nome: resolvedDisplayName,
+        posto: options?.posto || owner.posto || '',
+      })
     }
 
     // Perfil de equipe (não gestor) que chegou aqui por engano
@@ -660,11 +731,8 @@ export const authService = {
       const orgCode = loadAppData().tenantMeta?.orgCode ?? getStoredOrgCode()
       owner = {
         id: profile.app_user_id || `user-owner-${profile.tenant_id}`,
-        nome:
-          authSession.user.user_metadata?.full_name?.trim() ||
-          marinhaEmail.split('@')[0] ||
-          'Gestor',
-        posto: '',
+        nome: resolvedDisplayName,
+        posto: options?.posto || '',
         graduacao: 'Gestor Geral',
         login: 'gestor',
         email: marinhaEmail,
@@ -685,9 +753,34 @@ export const authService = {
           createdAt: new Date().toISOString(),
         },
       })
+    } else {
+      const currentNome = String(owner.nome || '').trim()
+      const looksLikeEmailLocal =
+        !currentNome ||
+        currentNome.toLowerCase() === emailLocal.toLowerCase() ||
+        /^\d+$/.test(currentNome)
+      const nextPosto = options?.posto || owner.posto || ''
+      const shouldUpdateNome =
+        looksLikeEmailLocal && resolvedDisplayName && resolvedDisplayName !== currentNome
+      const shouldUpdatePosto = Boolean(options?.posto) && options!.posto !== owner.posto
+      if (shouldUpdateNome || shouldUpdatePosto) {
+        owner = {
+          ...owner,
+          nome: shouldUpdateNome ? resolvedDisplayName : owner.nome,
+          posto: nextPosto,
+        }
+        saveAppData({
+          ...data,
+          usuarios: data.usuarios.map((u) => (u.id === owner!.id ? owner! : u)),
+        })
+      }
     }
 
-    return completePortalLogin('gestor', owner)
+    return completePortalLogin('gestor', {
+      ...owner,
+      nome: resolvedDisplayName || owner.nome,
+      posto: options?.posto || owner.posto || '',
+    })
   },
 
   /** Se o e-mail foi liberado em Cadastros pelo gestor, retorna o acesso da Timeline. */
@@ -771,9 +864,7 @@ export const authService = {
     if (!useSupabaseDataSource()) {
       throw new Error('O cadastro com senha está disponível apenas com autenticação em nuvem.')
     }
-    if (password.length < 6) {
-      throw new Error('A senha deve ter pelo menos 6 caracteres')
-    }
+    assertPasswordPolicy(password)
 
     await assertAccountNotPaused(marinhaEmail)
 
@@ -1251,9 +1342,7 @@ export const authService = {
         'A recuperação de senha está disponível apenas com autenticação em nuvem (Supabase).',
       )
     }
-    if (newPassword.length < 6) {
-      throw new Error('A senha deve ter pelo menos 6 caracteres')
-    }
+    assertPasswordPolicy(newPassword)
     await supabaseAuthAdapter.updatePassword(newPassword)
     await supabaseAuthAdapter.signOut()
   },

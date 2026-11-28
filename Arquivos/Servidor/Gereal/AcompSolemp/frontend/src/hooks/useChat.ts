@@ -149,3 +149,69 @@ export function useAutoMarkChatRead(threadId: string | null, open: boolean) {
     markMutate(threadId)
   }, [threadId, open, markMutate])
 }
+
+/**
+ * Enquanto o usuário está logado (online), marca mensagens como recebidas
+ * sem precisar abrir a conversa — libera os 2 traços cinza no remetente.
+ * Debounce + sem loop em todo AppData change (evita flush em cascata).
+ */
+export function useAutoMarkChatDelivered(enabled: boolean) {
+  const user = useActiveChatUser()
+  const queryClient = useQueryClient()
+
+  useEffect(() => {
+    if (!enabled || !user?.id) return
+    let cancelled = false
+    let running = false
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+    const run = async () => {
+      if (running || cancelled) return
+      running = true
+      try {
+        const changed = await chatService.markDeliveredForUser(user)
+        if (!cancelled && changed) invalidateChat(queryClient)
+      } catch {
+        // Offline / sync transitório.
+      } finally {
+        running = false
+      }
+    }
+
+    const schedule = () => {
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null
+        void run()
+      }, 1500)
+    }
+
+    void run()
+    const unsub = subscribeAppDataChanged(schedule)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') schedule()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+
+    return () => {
+      cancelled = true
+      if (debounceTimer) clearTimeout(debounceTimer)
+      unsub()
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [enabled, user, queryClient])
+}
+
+/** Outros participantes ativos — usado nos ticks do grupo. */
+export function useChatOtherParticipantIds(enabled: boolean) {
+  const user = useActiveChatUser()
+  return useQuery({
+    queryKey: ['chat-participants', user?.id],
+    queryFn: () => chatService.listOtherParticipantIds(user!),
+    enabled: enabled && Boolean(user?.id),
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+  })
+}

@@ -14,6 +14,7 @@ import {
   useTheme,
 } from '@mui/material'
 import ArchiveIcon from '@mui/icons-material/Archive'
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import PaymentsIcon from '@mui/icons-material/Payments'
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance'
@@ -23,7 +24,7 @@ import TimelineIcon from '@mui/icons-material/Timeline'
 import FactCheckIcon from '@mui/icons-material/FactCheck'
 import { NavLink, useLocation } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
-import { ChatDock } from '@/components/chat/ChatDock'
+import { ChatDeliverySync } from '@/components/chat/ChatDeliverySync'
 import { TimelineAbaSino } from '@/components/notifications/TimelineAbaSino'
 import { useFinanceiroAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
@@ -31,6 +32,8 @@ import {
   etapaChaveDaAbaSetor,
   useContagemPendenciasSetores,
 } from '@/hooks/useContagemPendenciasSetores'
+import { useChatUnreadCount } from '@/hooks/useChat'
+import { useDesdeCadastroLabel } from '@/hooks/useDesdeCadastroLabel'
 import {
   setorNavItemsParaUsuario,
   userPodeVerAbaBalanco,
@@ -57,6 +60,13 @@ const menuBalanco = {
   path: '/financeiro/balanco',
   label: 'Balanço',
   icon: <AccountBalanceWalletIcon />,
+}
+
+const menuChat = {
+  path: '/financeiro/bate-papo',
+  label: 'Bate-papo',
+  icon: <ChatBubbleOutlineRoundedIcon />,
+  chat: true as const,
 }
 
 const menuBase = [
@@ -103,16 +113,28 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
   const multiSetor = Boolean(user && userTemMultiSetorNav(user))
   const mostraBalanco = Boolean(user && userPodeVerAbaBalanco(user))
   const { contagemParaItem } = useContagemPendenciasSetores(user)
+  const loggedLabel = user
+    ? user.posto
+      ? `${user.posto} ${user.nome}`
+      : user.nome
+    : ''
+  const { desdeLabel, setorNome } = useDesdeCadastroLabel({
+    enabled: Boolean(user),
+    isGestorRole: false,
+    displayName: loggedLabel,
+  })
+  const { data: chatUnread = 0 } = useChatUnreadCount()
 
   const menuItems = (() => {
     if (!user || !multiSetor) {
-      if (!mostraBalanco) return menuBase
+      if (!mostraBalanco) return [...menuBase, menuChat]
       return [
         menuBase[0],
         menuBase[1],
         menuBase[2],
         menuBalanco,
         menuBase[3],
+        menuChat,
       ]
     }
     const setores = setorNavItemsParaUsuario(user).map((item) => ({
@@ -129,7 +151,8 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
       { path: '/financeiro/dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
       ...setores,
       ...(mostraBalanco ? [menuBalanco] : []),
-      { path: '/ordenador/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
+      { path: '/financeiro/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
+      menuChat,
     ]
   })()
 
@@ -155,8 +178,25 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
       {user && !railCollapsed ? (
         <Box sx={{ px: 2.25, py: 1.75, flexShrink: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 600, letterSpacing: '-0.015em' }}>
-            Usuário logado: {user.posto ? `${user.posto} ${user.nome}` : user.nome}
+            Usuário logado: {loggedLabel}
           </Typography>
+          {setorNome ? (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: 'block', mt: 0.35, letterSpacing: '-0.01em' }}
+            >
+              {setorNome}
+            </Typography>
+          ) : null}
+          {desdeLabel ? (
+            <Typography
+              variant="caption"
+              sx={{ display: 'block', mt: 0.35, color: 'text.secondary', letterSpacing: '-0.01em' }}
+            >
+              {desdeLabel}
+            </Typography>
+          ) : null}
         </Box>
       ) : null}
       {user && !railCollapsed ? <Divider /> : null}
@@ -208,7 +248,17 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
                     justifyContent: 'center',
                   }}
                 >
-                  {railCollapsed && abaTimeline && pendencias > 0 ? (
+                  {'chat' in item && item.chat ? (
+                    <Badge
+                      color="error"
+                      badgeContent={chatUnread}
+                      invisible={chatUnread < 1}
+                      max={99}
+                      overlap="circular"
+                    >
+                      {item.icon}
+                    </Badge>
+                  ) : railCollapsed && abaTimeline && pendencias > 0 ? (
                     <Badge badgeContent={pendencias} color="warning" max={99}>
                       {item.icon}
                     </Badge>
@@ -257,7 +307,7 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
             )
           })}
         </List>
-        {!railCollapsed ? <ChatDock /> : null}
+        <ChatDeliverySync />
       </Box>
     </Box>
   )

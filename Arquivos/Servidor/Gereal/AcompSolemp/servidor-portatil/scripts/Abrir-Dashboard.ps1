@@ -317,16 +317,7 @@ try {
 function Stop-PreviousDashboardInstances {
   $killIds = New-Object 'System.Collections.Generic.HashSet[int]'
 
-  try {
-    $owners = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
-      Select-Object -ExpandProperty OwningProcess -Unique
-    foreach ($pidOwn in @($owners)) {
-      if ($pidOwn -and $pidOwn -ne $PID -and $pidOwn -gt 8) {
-        [void]$killIds.Add([int]$pidOwn)
-      }
-    }
-  } catch { }
-
+  # Evita Get-NetTCPConnection: neste host pode travar dezenas de segundos.
   try {
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
       Where-Object {
@@ -346,15 +337,7 @@ function Stop-PreviousDashboardInstances {
     }
   }
 
-  # Espera a URL prefix sair do HttpListener / HTTP.sys.
-  for ($i = 0; $i -lt 10; $i++) {
-    Start-Sleep -Milliseconds 300
-    $stillListening = $false
-    try {
-      $stillListening = [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
-    } catch { }
-    if (-not $stillListening) { break }
-  }
+  Start-Sleep -Milliseconds 400
 }
 
 Stop-PreviousDashboardInstances
@@ -455,7 +438,8 @@ function Send-Text([System.Net.HttpListenerResponse]$Res, [string]$Text, [string
 
 function Read-RequestBody([System.Net.HttpListenerRequest]$Req) {
   if (-not $Req.HasEntityBody) { return '' }
-  $reader = New-Object System.IO.StreamReader($Req.InputStream, $Req.ContentEncoding)
+  # Sempre UTF-8: ContentEncoding do HttpListener costuma ser Latin-1 e corrompe acentos (Andréia → AndrÃ©ia).
+  $reader = New-Object System.IO.StreamReader($Req.InputStream, [Text.Encoding]::UTF8, $true)
   try { return $reader.ReadToEnd() } finally { $reader.Close() }
 }
 
@@ -645,7 +629,9 @@ try {
       }
 
       if ($path -eq '/api/metrics') {
-        $metrics = Get-DashboardMetrics
+        $qs = [string]$req.Url.Query
+        $light = $qs -match '(^|[?&])light=1(&|$)'
+        $metrics = Get-DashboardMetrics -Mode $(if ($light) { 'Light' } else { 'Full' })
         $json = $metrics | ConvertTo-Json -Depth 8 -Compress
         Send-Text $res $json 'application/json; charset=utf-8'
         continue
@@ -810,7 +796,7 @@ try {
         try {
           . "$PSScriptRoot\Usuarios-Hnmd.ps1"
           $body = Read-RequestBody $req | ConvertFrom-Json
-          $claimed = Claim-UsuarioHnmdPassword -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode) -Password ([string]$body.password)
+          $claimed = Claim-UsuarioHnmdPassword -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode) -Password ([string]$body.password) -NomeGuerra ([string]$body.nomeGuerra)
           try {
             [void](Add-AccessAuditEvent `
               -Event 'password_change' `
@@ -848,37 +834,26 @@ try {
         }
         if ($req.HttpMethod -eq 'POST') {
           try {
-            # Recarrega validação HNMD (ex.: HNMD-12.14) sem exigir reinício do Dashboard.
+            # Recarrega Usuarios-Hnmd a cada POST (posto/graduação incluso sem depender de versão antiga do listener).
             . "$PSScriptRoot\Usuarios-Hnmd.ps1"
             $body = Read-RequestBody $req | ConvertFrom-Json
-            $nome = [string]$body.nome
-            $codigo = [string]$body.codigo
-            $setorNome = [string]$body.setorNome
-            $password = [string]$body.password
-            $accessCode = [string]$body.accessCode
-            $isGestor = $false
-            if ($null -ne $body.isGestor) { $isGestor = [bool]$body.isGestor }
-            $funcoes = @()
-            if ($null -ne $body.funcoes) { $funcoes = @($body.funcoes) }
-            elseif ($null -ne $body.tipos) { $funcoes = @($body.tipos) }
             $confirmMulti = $false
             if ($null -ne $body.confirmMultiSetor) { $confirmMulti = [bool]$body.confirmMultiSetor }
-            $existing = @(Find-UsuariosHnmdByNome -Nome $nome -IgnoreCodigo $codigo)
-            if ($existing.Count -gt 0 -and -not $confirmMulti) {
-              Send-Text $res (@{
-                  error          = 'multi_setor'
-                  message        = 'Esta pessoa ja esta cadastrada em outro setor.'
-                  matches        = @($existing)
-                } | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8' 409
+            $saved = Register-UsuarioHnmdFromBody -Body $body -ConfirmMultiSetor $confirmMulti
+            if ($saved -and $saved.error -eq 'multi_setor') {
+              Send-Text $res ($saved | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8' 409
               continue
             }
-            $saved = Add-UsuarioHnmd -Nome $nome -Codigo $codigo -Password $password -IsGestor $isGestor -SetorNome $setorNome -Funcoes $funcoes -AccessCode $accessCode
             try {
-              $detailReg = if ($isGestor) { 'Inclusao de cadastro (gestor)' } else { 'Inclusao de cadastro no setor' }
-              if ($existing.Count -gt 0) {
-                $detailReg = "$detailReg; multi-setor confirmado"
-              }
-              if (-not $password) { $detailReg = "$detailReg; codigo de acesso gerado" }
+              $isGestorSaved = $false
+              try { if ($null -ne $body.isGestor) { $isGestorSaved = [bool]$body.isGestor } } catch { }
+              $nome = [string]$body.nome
+              $codigo = [string]$body.codigo
+              $setorNome = [string]$body.setorNome
+              $password = [string]$body.password
+              $detailReg = if ($isGestorSaved) { 'Inclusao de cadastro (gestor)' } else { 'Inclusao de cadastro no setor' }
+              if ($confirmMulti) { $detailReg = "$detailReg; multi-setor confirmado" }
+              if (-not $password) { $detailReg = "$detailReg; token gerado" }
               [void](Add-AccessAuditEvent -Event 'user_register' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailReg -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
             } catch { }
             Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'

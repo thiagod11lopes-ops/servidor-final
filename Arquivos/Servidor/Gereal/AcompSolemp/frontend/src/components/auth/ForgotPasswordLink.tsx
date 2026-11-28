@@ -20,7 +20,7 @@ interface ForgotPasswordButtonProps {
 
 /**
  * Recuperação de senha offline: não envia e-mail.
- * Orienta gestor e equipe a procurar o CLTI / responsável pela rede.
+ * Orienta o usuário a abrir chamado no CLTI.
  */
 export function ForgotPasswordButton({
   emailHint = '',
@@ -57,27 +57,19 @@ export function ForgotPasswordButton({
         <DialogContent>
           <Box sx={{ pt: 1 }}>
             <Alert severity="info" sx={{ mb: 1.5 }}>
-              A senha do AcompOPMS não é redefinida por e-mail automático.
+              A senha do AcompOPMS não é redefinida automaticamente por e-mail.
             </Alert>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, lineHeight: 1.5 }}>
-              Se você é <strong>gestor</strong> ou usuário <strong>cadastrado</strong> com
-              código <strong>HNMD-XXXX</strong> e esqueceu a senha, dirija-se ao{' '}
-              <strong>CLTI</strong> e solicite a recuperação da senha do AcompOPMS ao
-              responsável pelo sistema de rede.
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, lineHeight: 1.6 }}>
+              Em caso de esquecimento de senha, abra um chamado junto ao <strong>CLTI</strong>,
+              informando seus dados de identificação e descrevendo, na solicitação, o
+              esquecimento da senha do sistema <strong>AcompOPMS</strong>, para receber um
+              novo token de acesso.
             </Typography>
             {emailHint.trim() ? (
               <Typography variant="body2" sx={{ fontWeight: 700, wordBreak: 'break-all' }}>
-                Código informado: {emailHint.trim().toUpperCase()}
+                Identificação informada: {emailHint.trim().toUpperCase()}
               </Typography>
             ) : null}
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ display: 'block', mt: 1.5, lineHeight: 1.45 }}
-            >
-              No servidor, o responsável usa o Dashboard → Cadastrados → Alterar senha
-              (senha mascarada; a senha real fica só no Auth do servidor).
-            </Typography>
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

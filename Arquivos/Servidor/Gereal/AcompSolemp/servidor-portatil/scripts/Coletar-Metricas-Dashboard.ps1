@@ -135,6 +135,13 @@ function Get-UsageByHour {
 }
 
 function Get-DashboardMetrics {
+  param(
+    [ValidateSet('Light', 'Full')]
+    [string]$Mode = 'Full'
+  )
+  $isLight = ($Mode -eq 'Light')
+  $httpTimeout = if ($isLight) { 1 } else { 4 }
+
   $root = Get-ServidorRoot
   $cfg = $null
   try { $cfg = Import-ServidorConfig } catch { }
@@ -179,20 +186,23 @@ function Get-DashboardMetrics {
     }
   }
 
-  $packPaths = @(
-    @{ key = 'frontend'; path = if ($cfg) { [string]$cfg.FRONTEND_DIR } else { $null } },
-    @{ key = 'supabase'; path = if ($cfg) { [string]$cfg.SUPABASE_DOCKER_DIR } else { $null } },
-    @{ key = 'servidor'; path = $root }
-  )
+  # Light: nao varre pastas (Get-ChildItem -Recurse e o maior gargalo).
   $packSizes = @()
-  foreach ($p in $packPaths) {
-    if (-not $p.path) { continue }
-    $bytes = Get-FolderSizeBytes $p.path
-    $packSizes += @{
-      name  = $p.key
-      path  = $p.path
-      bytes = $bytes
-      label = Get-BytesFriendly $bytes
+  if (-not $isLight) {
+    $packPaths = @(
+      @{ key = 'frontend'; path = if ($cfg) { [string]$cfg.FRONTEND_DIR } else { $null } },
+      @{ key = 'supabase'; path = if ($cfg) { [string]$cfg.SUPABASE_DOCKER_DIR } else { $null } },
+      @{ key = 'servidor'; path = $root }
+    )
+    foreach ($p in $packPaths) {
+      if (-not $p.path) { continue }
+      $bytes = Get-FolderSizeBytes $p.path
+      $packSizes += @{
+        name  = $p.key
+        path  = $p.path
+        bytes = $bytes
+        label = Get-BytesFriendly $bytes
+      }
     }
   }
 
@@ -218,22 +228,17 @@ function Get-DashboardMetrics {
 
   $httpsLogin = "https://${ip}/login"
   $httpsLoginLocal = 'https://127.0.0.1/login'
-  $gwCode = Get-HttpCode $httpsLogin
+  $gwCode = Get-HttpCode $httpsLoginLocal $httpTimeout
   if ($gwCode -eq 0 -or $gwCode -ge 500) {
-    $localGw = Get-HttpCode $httpsLoginLocal
-    if ($localGw -gt 0 -and $localGw -lt 500) {
-      $gwCode = $localGw
-      $httpsLogin = $httpsLoginLocal
-    }
+    $gwCode = Get-HttpCode $httpsLogin $httpTimeout
+  } else {
+    $httpsLogin = $httpsLoginLocal
   }
-  $authGwUrl = "https://${ip}/auth/v1/health"
-  $authGwCode = Get-HttpCode $authGwUrl
-  if ($authGwCode -eq 0 -or ($authGwCode -ge 500 -and $authGwCode -ne 401)) {
-    $localAuth = Get-HttpCode 'https://127.0.0.1/auth/v1/health'
-    if ($localAuth -gt 0) {
-      $authGwCode = $localAuth
-      $authGwUrl = 'https://127.0.0.1/auth/v1/health'
-    }
+  $authGwUrl = 'https://127.0.0.1/auth/v1/health'
+  $authGwCode = Get-HttpCode $authGwUrl $httpTimeout
+  if (-not $isLight -and ($authGwCode -eq 0 -or ($authGwCode -ge 500 -and $authGwCode -ne 401))) {
+    $authGwUrl = "https://${ip}/auth/v1/health"
+    $authGwCode = Get-HttpCode $authGwUrl $httpTimeout
   }
   $services = @(
     @{
@@ -246,13 +251,13 @@ function Get-DashboardMetrics {
       id     = 'vite'
       name   = 'Frontend (Vite)'
       url    = 'http://127.0.0.1:5173/login'
-      code   = (Get-HttpCode 'http://127.0.0.1:5173/login')
+      code   = (Get-HttpCode 'http://127.0.0.1:5173/login' $httpTimeout)
     },
     @{
       id     = 'supabase'
       name   = 'Supabase API'
       url    = 'http://127.0.0.1:8000/auth/v1/health'
-      code   = (Get-HttpCode 'http://127.0.0.1:8000/auth/v1/health')
+      code   = (Get-HttpCode 'http://127.0.0.1:8000/auth/v1/health' $httpTimeout)
     },
     @{
       id     = 'authGw'
@@ -281,15 +286,11 @@ function Get-DashboardMetrics {
     'Faltando: ' + ($miss -join ', ')
   }
 
-  $nodeOk = Test-NodeInstalled
-  $vcOk = Test-VcRedistInstalled
-  $wslOk = Test-WslInstalled
   $gwHttpsOk = [bool](($services | Where-Object { $_.id -eq 'gateway' } | Select-Object -First 1).ok)
-  $fw = Get-FirewallRedeCheck -Ip $ip -HttpsOk:$gwHttpsOk
   $protocol = if ($gwHttpsOk) { 'https' } else { 'http' }
   $publicUrl = if ($gwHttpsOk) { "https://$ip" } else { "http://$ip" }
 
-  # Itens que fazem o servidor funcionar (pre-reqs + saude HTTP).
+  # Light: so Docker + pastas (Test-Path) + services. Full: Node/WSL/VCRedist/firewall.
   $stackChecks = @(
     @{
       id = 'docker'; group = 'pre'; name = 'Docker Desktop'
@@ -298,36 +299,44 @@ function Get-DashboardMetrics {
       detail = if ($dockerOk) { 'Docker Desktop em execucao' } else { 'Abra o Docker Desktop e aguarde ficar pronto' }
     },
     @{
-      id = 'node'; group = 'pre'; name = 'Node.js'
-      ok = $nodeOk
-      label = if ($nodeOk) { 'Instalado' } else { 'Nao instalado' }
-      detail = if ($nodeOk) { 'node no PATH' } else { 'Instale o Node.js (instaladores do pacote)' }
-    },
-    @{
-      id = 'vcredist'; group = 'pre'; name = 'Visual C++ Redistributable'
-      ok = $vcOk
-      label = if ($vcOk) { 'Instalado' } else { 'Nao instalado' }
-      detail = if ($vcOk) { 'Runtime x64 OK' } else { 'Necessario para alguns componentes nativos' }
-    },
-    @{
-      id = 'wsl'; group = 'pre'; name = 'WSL'
-      ok = $wslOk
-      label = if ($wslOk) { 'Instalado' } else { 'Nao instalado' }
-      detail = if ($wslOk) { 'Windows Subsystem for Linux OK' } else { 'Necessario para o Docker Desktop' }
-    },
-    @{
       id = 'pastas'; group = 'pre'; name = 'Pastas do sistema'
       ok = $pastasOk
       label = if ($pastasOk) { 'OK' } else { 'Faltando' }
       detail = $pastasDetail
-    },
-    @{
-      id = 'firewall'; group = 'pre'; name = 'Firewall / HTTPS'
-      ok = [bool]$fw.ok
-      label = [string]$fw.label
-      detail = [string]$fw.detail
     }
   )
+  if (-not $isLight) {
+    $nodeOk = Test-NodeInstalled
+    $vcOk = Test-VcRedistInstalled
+    $wslOk = Test-WslInstalled
+    $fw = Get-FirewallRedeCheck -Ip $ip -HttpsOk:$gwHttpsOk
+    $stackChecks += @(
+      @{
+        id = 'node'; group = 'pre'; name = 'Node.js'
+        ok = $nodeOk
+        label = if ($nodeOk) { 'Instalado' } else { 'Nao instalado' }
+        detail = if ($nodeOk) { 'node no PATH' } else { 'Instale o Node.js (instaladores do pacote)' }
+      },
+      @{
+        id = 'vcredist'; group = 'pre'; name = 'Visual C++ Redistributable'
+        ok = $vcOk
+        label = if ($vcOk) { 'Instalado' } else { 'Nao instalado' }
+        detail = if ($vcOk) { 'Runtime x64 OK' } else { 'Necessario para alguns componentes nativos' }
+      },
+      @{
+        id = 'wsl'; group = 'pre'; name = 'WSL'
+        ok = $wslOk
+        label = if ($wslOk) { 'Instalado' } else { 'Nao instalado' }
+        detail = if ($wslOk) { 'Windows Subsystem for Linux OK' } else { 'Necessario para o Docker Desktop' }
+      },
+      @{
+        id = 'firewall'; group = 'pre'; name = 'Firewall / HTTPS'
+        ok = [bool]$fw.ok
+        label = [string]$fw.label
+        detail = [string]$fw.detail
+      }
+    )
+  }
   foreach ($s in $services) {
     $stackChecks += @{
       id     = $s.id
@@ -347,18 +356,26 @@ function Get-DashboardMetrics {
     $uptimeSec = [int]((Get-Date) - [datetime]$boot).TotalSeconds
   } catch { }
 
-  # Cache do grafico de uso: docker logs e lento e bloqueava o Dashboard inteiro.
-  if (-not $script:DashboardUsageCacheAt -or
-      -not $script:DashboardUsageCache -or
-      ((Get-Date) - [datetime]$script:DashboardUsageCacheAt).TotalSeconds -gt 60) {
-    $script:DashboardUsageCache = Get-UsageByHour
-    $script:DashboardUsageCacheAt = Get-Date
+  # Light: nao le docker logs. Full: cache 60s.
+  $usage = @{
+    labels = @(0..23 | ForEach-Object { '{0:D2}h' -f $_ })
+    values = @(0) * 24
+    source = 'pending'
   }
-  $usage = $script:DashboardUsageCache
+  if (-not $isLight) {
+    if (-not $script:DashboardUsageCacheAt -or
+        -not $script:DashboardUsageCache -or
+        ((Get-Date) - [datetime]$script:DashboardUsageCacheAt).TotalSeconds -gt 60) {
+      $script:DashboardUsageCache = Get-UsageByHour
+      $script:DashboardUsageCacheAt = Get-Date
+    }
+    $usage = $script:DashboardUsageCache
+  }
 
   return @{
     generatedAt = (Get-Date).ToString('o')
     product     = 'AcompOPMS'
+    mode        = $Mode.ToLowerInvariant()
     host        = @{
       computer  = $env:COMPUTERNAME
       ip        = $ip

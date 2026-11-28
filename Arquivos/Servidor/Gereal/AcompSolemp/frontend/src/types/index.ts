@@ -70,6 +70,8 @@ export interface User {
    */
   perfis?: UserRole[]
   clinicaId: string | null
+  /** Nome do setor/clínica (cadastro HNMD / Regimento) — exibição no bate-papo. */
+  setorNome?: string | null
   ativo: boolean
 }
 
@@ -895,6 +897,11 @@ export interface ChatMessage {
   data: string
   /** IDs de usuários que já leram a mensagem */
   lidasPor: string[]
+  /**
+   * IDs de usuários que já receberam a mensagem no cliente
+   * (online / sync) — estilo WhatsApp: 2 traços cinza.
+   */
+  recebidasPor?: string[]
   /** ISO da última edição (estilo WhatsApp: “editada”) */
   editadoEm?: string | null
   /** Apagada para todos — permanece o placeholder na conversa */

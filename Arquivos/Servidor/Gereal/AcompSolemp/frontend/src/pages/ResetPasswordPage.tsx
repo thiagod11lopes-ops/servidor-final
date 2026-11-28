@@ -11,6 +11,7 @@ import { BrandLogo } from '@/components/common/BrandLogo'
 import { authService } from '@/services/authService'
 import { useSupabaseDataSource } from '@/config/dataSource'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
+import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from '@/utils/passwordPolicy'
 
 export default function ResetPasswordPage() {
   const isSupabase = useSupabaseDataSource()
@@ -52,8 +53,9 @@ export default function ResetPasswordPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    if (password.length < 6) {
-      setError('A senha deve ter pelo menos 6 caracteres')
+    const policyError = getPasswordPolicyError(password)
+    if (policyError) {
+      setError(policyError)
       return
     }
     if (password !== confirm) {
@@ -130,7 +132,7 @@ export default function ResetPasswordPage() {
             margin="normal"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            helperText="Mínimo de 6 caracteres"
+            helperText={PASSWORD_POLICY_HINT}
             autoFocus
             autoComplete="new-password"
           />

@@ -66,6 +66,7 @@ const FinanceiroAguardandoEmpenhoPage = lazy(
 )
 const FinanceiroPagamentosPage = lazy(() => import('@/pages/financeiro/FinanceiroPagamentosPage'))
 const FinanceiroPagamentoDetailPage = lazy(() => import('@/pages/financeiro/FinanceiroPagamentoDetailPage'))
+const ChatPage = lazy(() => import('@/pages/ChatPage'))
 
 function LazyPage({ children }: { children: React.ReactNode }) {
   return (
@@ -147,6 +148,7 @@ export function AppRoutes() {
           />
           <Route path="/gestor/prazos" element={<LazyPage><ConfigurarPrazosPage /></LazyPage>} />
           <Route path="/gestor/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
+          <Route path="/gestor/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
         </Route>
 
         {/* Demonstração da Timeline — abre em nova aba */}
@@ -181,6 +183,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/clinica/balanco" element={<LazyPage><ClinicaBalancoGeralPage /></LazyPage>} />
             <Route path="/gestor/demo/clinica/timeline/:id" element={<LazyPage><ClinicaTimelineDetailPage /></LazyPage>} />
             <Route path="/gestor/demo/clinica/pedidos/:id" element={<LazyPage><ClinicaPedidoDetailPage /></LazyPage>} />
+            <Route path="/gestor/demo/clinica/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
           </Route>
 
           <Route
@@ -195,6 +198,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/ordenador/timelines/:id" element={<LazyPage><OrdenadorTimelineDetailPage /></LazyPage>} />
             <Route path="/gestor/demo/ordenador/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
             <Route path="/gestor/demo/ordenador/arquivados" element={<LazyPage><OrdenadorArquivadosPage /></LazyPage>} />
+            <Route path="/gestor/demo/ordenador/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
           </Route>
 
           <Route
@@ -210,6 +214,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/financeiro/aguardando-empenho" element={<LazyPage><FinanceiroAguardandoEmpenhoPage /></LazyPage>} />
             <Route path="/gestor/demo/financeiro/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
             <Route path="/gestor/demo/financeiro/arquivados" element={<LazyPage><FinanceiroArquivadosPage /></LazyPage>} />
+            <Route path="/gestor/demo/financeiro/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
           </Route>
 
           <Route element={<MainLayout />}>
@@ -227,6 +232,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/gestor/arquivados" element={<LazyPage><GestorArquivadosPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/prazos" element={<LazyPage><ConfigurarPrazosPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
+            <Route path="/gestor/demo/gestor/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
           </Route>
           </Route>
         </Route>
@@ -248,6 +254,7 @@ export function AppRoutes() {
           <Route path="/clinica/balanco" element={<LazyPage><ClinicaBalancoGeralPage /></LazyPage>} />
           <Route path="/clinica/timeline/:id" element={<LazyPage><ClinicaTimelineDetailPage /></LazyPage>} />
           <Route path="/clinica/pedidos/:id" element={<LazyPage><ClinicaPedidoDetailPage /></LazyPage>} />
+          <Route path="/clinica/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
         </Route>
 
         {/* Portal do Ordenador de Despesa */}
@@ -264,6 +271,7 @@ export function AppRoutes() {
           <Route path="/ordenador/timelines/:id" element={<LazyPage><OrdenadorTimelineDetailPage /></LazyPage>} />
           <Route path="/ordenador/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
           <Route path="/ordenador/arquivados" element={<LazyPage><OrdenadorArquivadosPage /></LazyPage>} />
+          <Route path="/ordenador/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
         </Route>
 
         {/* Portal do Financeiro */}
@@ -281,6 +289,7 @@ export function AppRoutes() {
           <Route path="/financeiro/aguardando-empenho" element={<LazyPage><FinanceiroAguardandoEmpenhoPage /></LazyPage>} />
           <Route path="/financeiro/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
           <Route path="/financeiro/arquivados" element={<LazyPage><FinanceiroArquivadosPage /></LazyPage>} />
+          <Route path="/financeiro/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
         </Route>
 
         {/* Rotas legadas */}

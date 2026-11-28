@@ -10,6 +10,9 @@ let serverPollTimer = null
 let diskList = []
 let selectedDiskIndex = 0
 let diskInitialized = false
+let lastMetrics = null
+let highchartsLoadPromise = null
+let fullMetricsInFlight = false
 let serverControl = {
   running: false,
   busy: false,
@@ -108,8 +111,22 @@ function fitAddressFont(el) {
   el.style.width = '100%'
 }
 
+/** Corrige UTF-8 mal interpretado (AndrÃ©ia → Andréia). */
+function repairUtf8Mojibake(text) {
+  const raw = String(text ?? '')
+  if (!raw || !/[ÃÂ]/.test(raw)) return raw
+  try {
+    const bytes = Uint8Array.from(raw, (ch) => ch.charCodeAt(0) & 0xff)
+    const fixed = new TextDecoder('utf-8').decode(bytes)
+    if (!fixed || fixed.includes('\uFFFD')) return raw
+    return fixed
+  } catch {
+    return raw
+  }
+}
+
 function escapeHtml(s) {
-  return String(s)
+  return repairUtf8Mojibake(String(s))
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
@@ -165,6 +182,43 @@ function renderDiskTabs() {
   })
 }
 
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector(`script[data-lazy-src="${src}"]`)
+    if (existing) {
+      if (existing.dataset.loaded === '1') {
+        resolve()
+        return
+      }
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(new Error(src)), { once: true })
+      return
+    }
+    const s = document.createElement('script')
+    s.src = src
+    s.async = true
+    s.dataset.lazySrc = src
+    s.onload = () => {
+      s.dataset.loaded = '1'
+      resolve()
+    }
+    s.onerror = () => reject(new Error(src))
+    document.head.appendChild(s)
+  })
+}
+
+function ensureHighcharts() {
+  if (typeof Highcharts !== 'undefined') return Promise.resolve()
+  if (highchartsLoadPromise) return highchartsLoadPromise
+  highchartsLoadPromise = loadScriptOnce('https://code.highcharts.com/highcharts.js')
+    .then(() => loadScriptOnce('https://code.highcharts.com/highcharts-3d.js'))
+    .catch((err) => {
+      highchartsLoadPromise = null
+      throw err
+    })
+  return highchartsLoadPromise
+}
+
 function updateDiskPie(disk) {
   const el = $('chart-disk')
   if (!el) return
@@ -175,6 +229,14 @@ function updateDiskPie(disk) {
   }
   if (typeof Highcharts === 'undefined') {
     el.innerHTML = '<p class="panel-desc" style="padding:2rem;text-align:center">Carregando gráfico 3D…</p>'
+    void ensureHighcharts()
+      .then(() => {
+        if (diskList[selectedDiskIndex]) updateDiskPie(diskList[selectedDiskIndex])
+      })
+      .catch(() => {
+        el.innerHTML =
+          '<p class="panel-desc" style="padding:2rem;text-align:center">Não foi possível carregar o gráfico.</p>'
+      })
     return
   }
 
@@ -903,7 +965,45 @@ async function toggleServerPower() {
   }
 }
 
-function applyMetrics(m) {
+function mergeLightMetrics(incoming) {
+  const m = { ...(incoming || {}) }
+  const prev = lastMetrics
+  const isLight = String(m.mode || '').toLowerCase() === 'light'
+  if (!isLight || !prev) return m
+
+  if (!(m.packSizes || []).length && (prev.packSizes || []).length) {
+    m.packSizes = prev.packSizes
+  }
+  if (
+    (m.usageByHour?.source === 'pending' || !m.usageByHour) &&
+    prev.usageByHour &&
+    prev.usageByHour.source !== 'pending'
+  ) {
+    m.usageByHour = prev.usageByHour
+  }
+
+  const byId = new Map((m.stackChecks || []).map((c) => [c.id, c]))
+  for (const c of prev.stackChecks || []) {
+    if (!byId.has(c.id) && c.group === 'pre') byId.set(c.id, c)
+  }
+  const mergedChecks = Array.from(byId.values())
+  if (mergedChecks.length) {
+    const ok = mergedChecks.filter((c) => c.ok).length
+    m.stackChecks = mergedChecks
+    m.stackSummary = {
+      ok,
+      total: mergedChecks.length,
+      allOk: mergedChecks.length > 0 && ok === mergedChecks.length,
+    }
+  }
+  return m
+}
+
+function applyMetrics(raw) {
+  const m = mergeLightMetrics(raw)
+  const isLight = String(m.mode || '').toLowerCase() === 'light'
+  lastMetrics = m
+
   const servicesOk = (m.services || []).filter((s) => s.ok).length
   const servicesTotal = (m.services || []).length
   const dockerOk = !!m.docker?.running
@@ -983,7 +1083,11 @@ function applyMetrics(m) {
   const packs = $('packs')
   packs.innerHTML = ''
   ;(m.packSizes || []).forEach((p) => renderPack(packs, p))
-  if (!(m.packSizes || []).length) packs.innerHTML = '<p class="panel-desc">Sem pastas configuradas.</p>'
+  if (!(m.packSizes || []).length) {
+    packs.innerHTML = `<p class="panel-desc">${
+      isLight ? 'Calculando tamanhos das pastas…' : 'Sem pastas configuradas.'
+    }</p>`
+  }
 
   const services = $('services')
   services.innerHTML = ''
@@ -1000,31 +1104,50 @@ function applyMetrics(m) {
     containers.innerHTML = `<p class="panel-desc">${dockerOk ? 'Nenhum container listado.' : 'Inicie o Docker e o Servidor OMPS.'}</p>`
   }
 
-  updateUsageChart(m.usageByHour || {})
   const note = $('usage-note')
-  const sum = (m.usageByHour?.values || []).reduce((a, b) => a + Number(b || 0), 0)
-  note.textContent =
-    sum > 0
-      ? `Fonte: ${m.usageByHour?.source || 'logs'} · ${sum} eventos agregados nas últimas janelas.`
-      : 'Ainda sem histórico de acessos. Use o sistema normalmente e atualize depois.'
+  if (m.usageByHour?.source === 'pending') {
+    note.textContent = 'Carregando histórico de acessos…'
+  } else {
+    updateUsageChart(m.usageByHour || {})
+    const sum = (m.usageByHour?.values || []).reduce((a, b) => a + Number(b || 0), 0)
+    note.textContent =
+      sum > 0
+        ? `Fonte: ${m.usageByHour?.source || 'logs'} · ${sum} eventos agregados nas últimas janelas.`
+        : 'Ainda sem histórico de acessos. Use o sistema normalmente e atualize depois.'
+  }
 
   syncDetailModalBody()
 }
 
-async function loadMetrics() {
+async function loadMetrics(opts = {}) {
+  const light = !!opts.light
+  const quiet = !!opts.quiet
   const btn = $('btn-refresh')
-  btn.disabled = true
+  if (!quiet && btn) btn.disabled = true
   try {
-    const res = await fetch('/api/metrics', { cache: 'no-store' })
+    const url = light ? '/api/metrics?light=1' : '/api/metrics'
+    const res = await fetch(url, { cache: 'no-store' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
     applyMetrics(data)
   } catch (err) {
-    $('pill-status').textContent = 'Falha ao ler métricas'
-    $('pill-status').className = 'pill pill-click is-bad'
+    if (!quiet) {
+      $('pill-status').textContent = 'Falha ao ler métricas'
+      $('pill-status').className = 'pill pill-click is-bad'
+    }
     console.error(err)
   } finally {
-    btn.disabled = false
+    if (!quiet && btn) btn.disabled = false
+  }
+}
+
+async function loadFullMetricsBackground() {
+  if (fullMetricsInFlight) return
+  fullMetricsInFlight = true
+  try {
+    await loadMetrics({ quiet: true })
+  } finally {
+    fullMetricsInFlight = false
   }
 }
 
@@ -1163,7 +1286,7 @@ async function loadGestorConfig() {
     const data = await res.json()
     const summary = $('gestor-summary')
     const gestorCodigo = data.gestorCodigo || ''
-    const gestorNome = data.gestorNome || ''
+    const gestorNome = repairUtf8Mojibake(data.gestorNome || '')
     const total = Array.isArray(data.cadastrados) ? data.cadastrados.length : 0
     if (summary) {
       if (gestorCodigo) {
@@ -1286,14 +1409,17 @@ function renderCadastradosList(ul, items, emptyText) {
     li.dataset.nome = item.nome ? String(item.nome) : ''
     li.dataset.setor = item.setorNome ? String(item.setorNome) : ''
 
-    const nome = item.nome ? String(item.nome) : ''
-    const setorNome = item.setorNome ? String(item.setorNome) : ''
+    const nome = item.nome ? repairUtf8Mojibake(String(item.nome)) : ''
+    const postoGraduacao = item.postoGraduacao ? String(item.postoGraduacao).trim() : ''
+    const setorNome = item.setorNome ? repairUtf8Mojibake(String(item.setorNome)) : ''
     const accessCode = item.accessCode ? String(item.accessCode).trim().toUpperCase() : ''
     const hasPassword =
       item.hasPassword === true ||
       (Boolean(item.userId) && !accessCode && item.hasPassword !== false && item.hasAccessCode !== true)
     const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
     li.dataset.isGestor = isGestor ? '1' : '0'
+    if (postoGraduacao) li.dataset.posto = postoGraduacao
+    else delete li.dataset.posto
     if (accessCode) li.dataset.accessCode = accessCode
     else delete li.dataset.accessCode
     const funcoesItem = Array.isArray(item.funcoes)
@@ -1311,6 +1437,7 @@ function renderCadastradosList(ul, items, emptyText) {
     const funcoesLabels = formatFuncoesLabels(item.funcoes || item.tipos || [])
     const perfilLabel = isGestor ? 'GESTOR' : funcoesLabels || 'SETOR'
     const metaParts = [perfilLabel]
+    if (postoGraduacao) metaParts.push(postoGraduacao)
     if (nome) metaParts.push(nome)
     if (setorNome) metaParts.push(setorNome)
     const meta = metaParts.join(' · ')
@@ -1318,7 +1445,7 @@ function renderCadastradosList(ul, items, emptyText) {
       isGestor ? 'Excluir cadastro do gestor' : 'Excluir cadastro deste setor'
     }">Excluir</button>`
     const copyAccessBtn = showAccessCode
-      ? `<button type="button" class="btn-copy-cadastrado-code" data-copy-access-code title="Copiar código de acesso" aria-label="Copiar código de acesso">Copiar</button>`
+      ? `<button type="button" class="btn-copy-cadastrado-code" data-copy-access-code title="Copiar token" aria-label="Copiar token">Copiar</button>`
       : ''
 
     li.innerHTML = `
@@ -1329,7 +1456,7 @@ function renderCadastradosList(ul, items, emptyText) {
         </div>
         <div class="cadastrado-actions">
           <div class="cadastrado-code-wrap">
-            ${showAccessCode ? '<span class="cadastrado-code-label">Código</span>' : ''}
+            ${showAccessCode ? '<span class="cadastrado-code-label">Token</span>' : ''}
             <span class="password-mask${hasPassword ? '' : ' is-empty'}${showAccessCode ? ' is-code' : ''}" data-password-mask aria-hidden="true">${escapeHtml(maskText)}</span>
             ${copyAccessBtn}
           </div>
@@ -1347,8 +1474,8 @@ function renderCadastradosList(ul, items, emptyText) {
       </div>
       <form class="cadastrado-reset" hidden autocomplete="off">
         <div class="cadastrado-reset-fields">
-          <input type="password" name="password" placeholder="Nova senha" minlength="6" required />
-          <input type="password" name="confirm" placeholder="Confirmar senha" minlength="6" required />
+          <input type="password" name="password" placeholder="Nova senha (8+ com maiúscula, minúscula, número e símbolo)" minlength="8" required />
+          <input type="password" name="confirm" placeholder="Confirmar senha" minlength="8" required />
         </div>
         <div class="cadastrado-reset-actions">
           <button type="submit" class="btn-refresh">Salvar senha</button>
@@ -1363,27 +1490,58 @@ function renderCadastradosList(ul, items, emptyText) {
 
 let activeDetailTarget = null
 
-function setWorkspaceAccordion(id, expanded) {
-  const panel = document.querySelector(`[data-accordion-id="${id}"]`)
-  if (!panel) return
-  const open = Boolean(expanded)
-  panel.classList.toggle('is-collapsed', !open)
-  const toggle = panel.querySelector('.workspace-accordion-toggle')
-  if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
+function setCadastroMainPanel(panelId) {
+  const want = panelId === 'historico' ? 'historico' : 'cadastrados'
+  document.querySelectorAll('[data-main-panel]').forEach((panel) => {
+    const active = panel.getAttribute('data-main-panel') === want
+    panel.hidden = !active
+  })
 }
 
-function wireWorkspaceAccordions() {
-  document.querySelectorAll('[data-accordion]').forEach((panel) => {
-    const toggle = panel.querySelector('.workspace-accordion-toggle')
-    if (!toggle || toggle.dataset.boundAccordion === '1') return
-    toggle.dataset.boundAccordion = '1'
-    toggle.addEventListener('click', () => {
-      const willOpen = panel.classList.contains('is-collapsed')
-      panel.classList.toggle('is-collapsed', !willOpen)
-      toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false')
-      if (willOpen && panel.getAttribute('data-accordion-id') === 'historico') {
-        void loadAuditAccess()
-      }
+function setCadastroSideTab(tabId) {
+  const want = tabId === 'historico-filtros' ? 'historico-filtros' : 'novo-cadastro'
+  document.querySelectorAll('[data-side-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-side-tab') === want
+    btn.classList.toggle('is-active', active)
+    btn.setAttribute('aria-selected', active ? 'true' : 'false')
+    btn.tabIndex = active ? 0 : -1
+  })
+  document.querySelectorAll('[data-side-panel]').forEach((panel) => {
+    const active = panel.getAttribute('data-side-panel') === want
+    panel.hidden = !active
+  })
+  setCadastroMainPanel(want === 'historico-filtros' ? 'historico' : 'cadastrados')
+}
+
+function activateCadastroSideTab(tabId) {
+  const want = tabId === 'historico-filtros' ? 'historico-filtros' : 'novo-cadastro'
+  setCadastroSideTab(want)
+  if (want === 'historico-filtros') void loadAuditAccess()
+}
+
+function wireCadastroSideTabs() {
+  const tabs = Array.from(document.querySelectorAll('[data-side-tab]'))
+  if (!tabs.length) return
+  tabs.forEach((btn) => {
+    if (btn.dataset.boundSideTab === '1') return
+    btn.dataset.boundSideTab = '1'
+    btn.addEventListener('click', () => {
+      activateCadastroSideTab(btn.getAttribute('data-side-tab') || 'novo-cadastro')
+    })
+    btn.addEventListener('keydown', (ev) => {
+      const key = ev.key
+      if (key !== 'ArrowLeft' && key !== 'ArrowRight' && key !== 'Home' && key !== 'End') return
+      ev.preventDefault()
+      const idx = tabs.indexOf(btn)
+      let next = idx
+      if (key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length
+      if (key === 'ArrowRight') next = (idx + 1) % tabs.length
+      if (key === 'Home') next = 0
+      if (key === 'End') next = tabs.length - 1
+      const target = tabs[next]
+      if (!target) return
+      activateCadastroSideTab(target.getAttribute('data-side-tab') || 'novo-cadastro')
+      target.focus()
     })
   })
 }
@@ -1393,6 +1551,7 @@ function closeCadastroModal() {
   if (modal) modal.hidden = true
   hideSetorSuggest($('list-setor-nome'))
   hideSetorSuggest($('list-setor-codigo'))
+  hideSetorSuggest($('list-user-posto'))
   hideSetorSuggest($('list-audit-setor-nome'))
   hideSetorSuggest($('list-audit-setor-codigo'))
   hideSetorSuggest($('list-audit-nomes'))
@@ -1458,7 +1617,6 @@ async function refreshCadastradosList() {
   const err = $('modal-emails-error')
   const ok = $('modal-emails-ok')
   const list = $('list-cadastrados')
-  const sub = $('modal-cadastro-sub')
   const summary = $('gestor-summary')
   if (!list) return
   if (err) {
@@ -1474,13 +1632,8 @@ async function refreshCadastradosList() {
     const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
     const data = await res.json()
     const gestorCodigo = data.gestorCodigo || ''
-    const gestorNome = data.gestorNome || ''
+    const gestorNome = repairUtf8Mojibake(data.gestorNome || '')
     const items = Array.isArray(data.cadastrados) ? data.cadastrados : []
-    if (sub) {
-      sub.textContent = gestorCodigo
-        ? `Gestor ${gestorNome || ''} · ${gestorCodigo}`.trim()
-        : 'Inclusão, cadastrados e histórico de acessos HNMD'
-    }
     if (summary) {
       if (gestorCodigo) {
         summary.textContent = `Gestor: ${gestorNome || '—'} · ${gestorCodigo} · ${items.length} usuário(s)`
@@ -1495,6 +1648,7 @@ async function refreshCadastradosList() {
     }
     fillAuditNomeFromCadastrados(items)
     renderCadastradosList(list, items, 'Nenhum usuário HNMD cadastrado ainda.')
+    syncUserTipoAvailability()
   } catch (e) {
     if (err) {
       err.hidden = false
@@ -1502,6 +1656,7 @@ async function refreshCadastradosList() {
     }
     fillAuditNomeFromCadastrados([])
     renderCadastradosList(list, [], '—')
+    syncUserTipoAvailability()
   }
 }
 
@@ -1522,6 +1677,16 @@ const USER_TIPO_ORDER = [
   'CONFECCAO_SOLEMP',
   'FINANCEIRO',
 ]
+
+/** Tipos que podem existir em vários setores ao mesmo tempo (várias clínicas). */
+const USER_TIPOS_MULTI_SETOR = new Set(['CLINICA'])
+
+function isUserTipoExclusive(tipo) {
+  const key = String(tipo || '')
+    .trim()
+    .toUpperCase()
+  return Boolean(key && USER_TIPO_LABELS[key] && !USER_TIPOS_MULTI_SETOR.has(key))
+}
 
 function formatFuncoesLabels(raw) {
   const list = Array.isArray(raw) ? raw : []
@@ -1618,6 +1783,43 @@ function enableUserTipoInputs() {
   getTipoCheckboxNodes().forEach((el) => {
     el.disabled = false
   })
+  syncUserTipoAvailability()
+}
+
+/** Acinzenta tipos exclusivos já usados por outro setor (visual igual ao bloco Gestor). */
+function syncUserTipoAvailability() {
+  const ignore = getIgnoreCodigoForTipoConflict()
+  const gestorMode = isGestorCadastroChecked()
+  getTipoCheckboxNodes().forEach((el) => {
+    const tipo = normalizeUserTipoValue(el.value || el.getAttribute('data-user-tipo'))
+    const label = el.closest('label.check-tipo')
+    if (!label) return
+    if (gestorMode || !tipo) {
+      label.classList.remove('is-unavailable')
+      label.removeAttribute('title')
+      el.removeAttribute('aria-disabled')
+      return
+    }
+    const holders = findHoldersForTipo(tipo, ignore)
+    const unavailable = holders.length > 0
+    label.classList.toggle('is-unavailable', unavailable)
+    if (unavailable) {
+      const holder = holders[0]
+      const who = [holder?.nome, holder?.codigo, holder?.setorNome].filter(Boolean).join(' · ')
+      label.title = who
+        ? `Já em uso (${who}). Exclua o cadastro atual antes de atribuir.`
+        : 'Já em uso por outro setor.'
+      el.setAttribute('aria-disabled', 'true')
+      if (el.checked) {
+        el.checked = false
+        selectedUserTiposState.delete(tipo)
+      }
+    } else {
+      label.removeAttribute('title')
+      el.setAttribute('aria-disabled', 'false')
+    }
+  })
+  syncAccessCodeButtons()
 }
 
 function isGestorCadastroChecked() {
@@ -1629,12 +1831,13 @@ function getIgnoreCodigoForTipoConflict() {
   return normalizeHnmdCodigoClient(($('input-user-codigo') && $('input-user-codigo').value) || '')
 }
 
-/** Setores (≠ gestor) que já usam o tipo. */
+/** Setores (≠ gestor) que já usam o tipo. Clínica pode repetir em vários setores. */
 function findHoldersForTipo(tipo, ignoreCodigo) {
   const key = String(tipo || '')
     .trim()
     .toUpperCase()
   if (!key || !USER_TIPO_LABELS[key]) return []
+  if (!isUserTipoExclusive(key)) return []
   const ignore = normalizeHnmdCodigoClient(ignoreCodigo || '')
   return (cachedCadastrados || []).filter((item) => {
     if (!item || item.isGestor) return false
@@ -1657,10 +1860,7 @@ function closeTipoEmUsoModal() {
 function goToCadastradoCodigo(codigo) {
   closeTipoEmUsoModal()
   const want = normalizeHnmdCodigoClient(codigo || '')
-  setWorkspaceAccordion('novo-usuario', false)
-  setWorkspaceAccordion('historico-filtros', false)
-  setWorkspaceAccordion('historico', false)
-  setWorkspaceAccordion('cadastrados', true)
+  setCadastroSideTab('novo-cadastro')
   const list = $('list-cadastrados')
   if (!list || !want) return
   const rows = Array.from(list.querySelectorAll('li.cadastrado-row'))
@@ -1755,10 +1955,10 @@ function wireTipoEmUsoModal() {
 }
 
 /** Gestor marcado → oculta/desabilita tipos. Gestor já existe → opção Gestor indisponível. */
-function applyGestorCadastroGate(gestorCodigo, gestorNome) {
+function applyGestorCadastroGate(gestorCodigo, _gestorNome) {
   const wrap = $('wrap-is-gestor')
   const check = $('input-user-is-gestor')
-  const hint = $('gestor-locked-hint')
+  const suffix = $('gestor-label-suffix')
   const locked = Boolean(gestorCodigo)
 
   if (wrap) {
@@ -1775,14 +1975,10 @@ function applyGestorCadastroGate(gestorCodigo, gestorNome) {
       if (!check.dataset.userTouched) check.checked = true
     }
   }
-  if (hint) {
-    hint.hidden = !locked
-    if (locked) {
-      const who = [gestorNome, gestorCodigo].filter(Boolean).join(' · ')
-      hint.textContent = who
-        ? `Já existe gestor (${who}). Exclua o gestor em Cadastrados para liberar esta opção.`
-        : 'Já existe um gestor. Exclua o gestor atual em Cadastrados para liberar esta opção.'
-    }
+  if (suffix) {
+    suffix.hidden = !locked
+    if (locked) suffix.removeAttribute('hidden')
+    else suffix.setAttribute('hidden', '')
   }
   syncUserTiposVisibility()
 }
@@ -1805,6 +2001,8 @@ function syncUserTiposVisibility() {
   })
   if (isGestorChecked) clearSelectedUserTipos()
   else syncSelectedUserTiposStateFromDom()
+  syncUserTipoAvailability()
+  syncAccessCodeButtons()
 }
 
 async function openCadastroModal({
@@ -1817,6 +2015,7 @@ async function openCadastroModal({
   if (resetForm) {
     const form = $('form-cadastrar-usuario')
     if (form) form.reset()
+    setPostoGraduacaoValue('')
     clearSelectedUserTipos()
     const check = $('input-user-is-gestor')
     if (check) delete check.dataset.userTouched
@@ -1828,14 +2027,16 @@ async function openCadastroModal({
   }
   hideSetorSuggest($('list-setor-nome'))
   hideSetorSuggest($('list-setor-codigo'))
+  hideSetorSuggest($('list-user-posto'))
   modal.hidden = false
-  setWorkspaceAccordion('novo-usuario', false)
-  setWorkspaceAccordion('historico-filtros', false)
-  setWorkspaceAccordion('cadastrados', false)
-  setWorkspaceAccordion('historico', Boolean(expandHistorico))
+  setCadastroSideTab(expandHistorico ? 'historico-filtros' : 'novo-cadastro')
   // Gate Gestor/tipos após carregar cadastrados (evita reset apagar o estado).
   await refreshCadastradosList()
+  syncAccessCodeButtons()
   if (expandHistorico) void loadAuditAccess({ revealResults: true })
+  if (focusNome && !expandHistorico) {
+    window.setTimeout(() => $('input-user-nome')?.focus(), 80)
+  }
 }
 
 /** @deprecated use openCadastroModal */
@@ -1863,8 +2064,24 @@ async function saveCadastradoPassword(li, form) {
     showFormError('Código HNMD inválido.')
     return
   }
-  if (password.length < 6) {
-    showFormError('A nova senha deve ter pelo menos 6 caracteres.')
+  if (password.length < 8) {
+    showFormError('A nova senha deve ter no mínimo 8 caracteres.')
+    return
+  }
+  if (!/[A-Z]/.test(password)) {
+    showFormError('A nova senha deve conter ao menos 1 letra maiúscula.')
+    return
+  }
+  if (!/[a-z]/.test(password)) {
+    showFormError('A nova senha deve conter ao menos 1 letra minúscula.')
+    return
+  }
+  if (!/\d/.test(password)) {
+    showFormError('A nova senha deve conter ao menos 1 número.')
+    return
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    showFormError('A nova senha deve conter ao menos 1 símbolo (ex.: !@#$%).')
     return
   }
   if (password !== confirm) {
@@ -2092,6 +2309,10 @@ function applySetorSelectionTo(nomeInput, codigoInput, nomeList, codigoList, set
   if (codigoInput) codigoInput.value = setor.codigo || ''
   hideSetorSuggest(nomeList)
   hideSetorSuggest(codigoList)
+  if (nomeInput && nomeInput.id === 'input-user-setor') {
+    syncUserTipoAvailability()
+    syncAccessCodeButtons()
+  }
 }
 
 function applySetorSelection(setor) {
@@ -2248,6 +2469,68 @@ function fillGeneratedAccessCode() {
   el.value = generateAccessCodeClient()
 }
 
+function getAccessCodeFieldValue() {
+  return (($('input-user-access-code') && $('input-user-access-code').value) || '').trim().toUpperCase()
+}
+
+/** Formulário completo (exceto token) para liberar "Gerar token". */
+function isCadastroFormReadyForToken() {
+  const nome = (($('input-user-nome') && $('input-user-nome').value) || '').trim()
+  if (!nome) return false
+  if (!getSelectedPostoGraduacao()) return false
+
+  const setorNome = (($('input-user-setor') && $('input-user-setor').value) || '').trim()
+  const codigo = (($('input-user-codigo') && $('input-user-codigo').value) || '').trim()
+  const setor = resolveSetorForCadastro(codigo, setorNome)
+  if (!setor || !setor.nome || !setor.codigo) return false
+
+  if (!isGestorCadastroChecked()) {
+    syncSelectedUserTiposStateFromDom()
+    if (getSelectedUserTipos().length === 0) return false
+  }
+  return true
+}
+
+function syncAccessCodeButtons() {
+  const gerarBtn = $('btn-gerar-access-code')
+  const copyBtn = $('btn-copy-access-code')
+  const formReady = isCadastroFormReadyForToken()
+  const hasToken = getAccessCodeFieldValue().length >= 6
+
+  if (gerarBtn) {
+    gerarBtn.disabled = !formReady
+    gerarBtn.title = formReady
+      ? 'Gerar token de primeiro acesso'
+      : 'Preencha o formulário antes de gerar o token'
+    gerarBtn.setAttribute('aria-disabled', formReady ? 'false' : 'true')
+  }
+  if (copyBtn) {
+    copyBtn.disabled = !hasToken
+    copyBtn.title = hasToken ? 'Copiar token gerado' : 'Gere o token antes de copiar'
+    copyBtn.setAttribute('aria-label', hasToken ? 'Copiar token gerado' : 'Gere o token antes de copiar')
+    copyBtn.setAttribute('aria-disabled', hasToken ? 'false' : 'true')
+    if (!hasToken) resetCopyAccessCodeButton(copyBtn)
+  }
+}
+
+function resetCopyAccessCodeButton(copyBtn) {
+  if (!copyBtn) return
+  copyBtn.classList.remove('is-copied')
+  copyBtn.title = copyBtn.disabled ? 'Gere o token antes de copiar' : 'Copiar token gerado'
+  copyBtn.setAttribute('aria-label', copyBtn.title)
+  const copiedIcon = copyBtn.querySelector('.icon-copied')
+  if (copiedIcon) copiedIcon.hidden = true
+}
+
+function markCopyAccessCodeButtonCopied(copyBtn) {
+  if (!copyBtn) return
+  copyBtn.classList.add('is-copied')
+  copyBtn.title = 'Token copiado'
+  copyBtn.setAttribute('aria-label', 'Token copiado')
+  const copiedIcon = copyBtn.querySelector('.icon-copied')
+  if (copiedIcon) copiedIcon.hidden = false
+}
+
 async function copyTextToClipboard(text) {
   const value = String(text || '')
   if (!value) return false
@@ -2276,60 +2559,153 @@ async function copyTextToClipboard(text) {
 }
 
 function wireAccessCodeGenerator() {
+  const form = $('form-cadastrar-usuario')
+  if (form && form.dataset.accessCodeGateWired !== '1') {
+    form.dataset.accessCodeGateWired = '1'
+    const refreshCadastroGates = () => {
+      syncUserTipoAvailability()
+      syncAccessCodeButtons()
+    }
+    form.addEventListener('input', refreshCadastroGates)
+    form.addEventListener('change', refreshCadastroGates)
+  }
+
   const btn = $('btn-gerar-access-code')
   if (btn && btn.dataset.wired !== '1') {
     btn.dataset.wired = '1'
     btn.addEventListener('click', () => {
+      if (!isCadastroFormReadyForToken()) {
+        syncAccessCodeButtons()
+        setGestorStatus('Preencha o formulário antes de gerar o token.', 'bad')
+        return
+      }
       fillGeneratedAccessCode()
       const el = $('input-user-access-code')
       if (el) {
         el.focus()
         el.select()
       }
-      const copyBtn = $('btn-copy-access-code')
-      if (copyBtn) {
-        copyBtn.classList.remove('is-copied')
-        copyBtn.textContent = 'Copiar'
-      }
+      resetCopyAccessCodeButton($('btn-copy-access-code'))
+      syncAccessCodeButtons()
     })
   }
 
   const copyBtn = $('btn-copy-access-code')
-  if (!copyBtn || copyBtn.dataset.wired === '1') return
-  copyBtn.dataset.wired = '1'
-  copyBtn.addEventListener('click', async () => {
-    const el = $('input-user-access-code')
-    const code = (el && el.value ? el.value : '').trim().toUpperCase()
-    if (!code) {
-      fillGeneratedAccessCode()
-      const generated = (($('input-user-access-code') && $('input-user-access-code').value) || '')
-        .trim()
-        .toUpperCase()
-      if (!generated) {
-        setGestorStatus('Gere um código antes de copiar.', 'bad')
+  if (copyBtn && copyBtn.dataset.wired !== '1') {
+    copyBtn.dataset.wired = '1'
+    copyBtn.addEventListener('click', async () => {
+      const code = getAccessCodeFieldValue()
+      if (!code) {
+        syncAccessCodeButtons()
+        setGestorStatus('Gere um token antes de copiar.', 'bad')
         return
       }
-      const okGen = await copyTextToClipboard(generated)
-      if (!okGen) {
-        setGestorStatus('Não foi possível copiar o código.', 'bad')
-        return
-      }
-    } else {
       const ok = await copyTextToClipboard(code)
       if (!ok) {
-        setGestorStatus('Não foi possível copiar o código.', 'bad')
+        setGestorStatus('Não foi possível copiar o token.', 'bad')
         return
       }
-    }
-    copyBtn.classList.add('is-copied')
-    copyBtn.textContent = 'Copiado'
-    setGestorStatus('Código de acesso copiado.', 'ok')
-    window.setTimeout(() => {
-      if (copyBtn.textContent === 'Copiado') {
-        copyBtn.classList.remove('is-copied')
-        copyBtn.textContent = 'Copiar'
+      markCopyAccessCodeButtonCopied(copyBtn)
+      setGestorStatus('Token copiado.', 'ok')
+      window.setTimeout(() => {
+        if (copyBtn.classList.contains('is-copied')) resetCopyAccessCodeButton(copyBtn)
+      }, 1800)
+    })
+  }
+
+  syncAccessCodeButtons()
+}
+
+const POSTO_GRADUACAO_OPTIONS = [
+  'MN',
+  'SD',
+  'CB',
+  '3SG',
+  '2SG',
+  '1SG',
+  'SO',
+  'GM',
+  '2T',
+  '1T',
+  'CT',
+  'CC',
+  'CF',
+  'CMG',
+  'CA',
+  'VA',
+  'AE',
+  'Alte',
+]
+
+function setPostoGraduacaoValue(value) {
+  const hidden = $('input-user-posto')
+  const display = $('input-user-posto-display')
+  const sigla = String(value || '').trim()
+  const valid = POSTO_GRADUACAO_OPTIONS.find((o) => o.toLowerCase() === sigla.toLowerCase()) || ''
+  if (hidden) hidden.value = valid
+  if (display) display.value = valid
+  syncAccessCodeButtons()
+}
+
+function getSelectedPostoGraduacao() {
+  const hidden = $('input-user-posto')
+  const display = $('input-user-posto-display')
+  const fromHidden = String((hidden && hidden.value) || '').trim()
+  if (fromHidden) return fromHidden
+  const fromDisplay = String((display && display.value) || '').trim()
+  if (!fromDisplay) return ''
+  const valid = POSTO_GRADUACAO_OPTIONS.find((o) => o.toLowerCase() === fromDisplay.toLowerCase())
+  return valid || ''
+}
+
+function wirePostoGraduacaoCombo() {
+  const display = $('input-user-posto-display')
+  const listEl = $('list-user-posto')
+  if (!display || !listEl || display.dataset.wired === '1') return
+  display.dataset.wired = '1'
+  let active = 0
+
+  const refresh = () => {
+    active = 0
+    renderSimpleSuggest(listEl, POSTO_GRADUACAO_OPTIONS, active)
+  }
+
+  display.addEventListener('focus', refresh)
+  display.addEventListener('click', refresh)
+  display.addEventListener('keydown', (ev) => {
+    if (listEl.hidden) {
+      if (ev.key === 'ArrowDown' || ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault()
+        refresh()
       }
-    }, 1800)
+      return
+    }
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault()
+      active = (active + 1) % POSTO_GRADUACAO_OPTIONS.length
+      renderSimpleSuggest(listEl, POSTO_GRADUACAO_OPTIONS, active)
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      active = (active - 1 + POSTO_GRADUACAO_OPTIONS.length) % POSTO_GRADUACAO_OPTIONS.length
+      renderSimpleSuggest(listEl, POSTO_GRADUACAO_OPTIONS, active)
+    } else if (ev.key === 'Enter') {
+      ev.preventDefault()
+      setPostoGraduacaoValue(POSTO_GRADUACAO_OPTIONS[active] || '')
+      hideSetorSuggest(listEl)
+    } else if (ev.key === 'Escape') {
+      hideSetorSuggest(listEl)
+    }
+  })
+  listEl.addEventListener('mousedown', (ev) => {
+    const li = ev.target instanceof Element ? ev.target.closest('li[data-idx]') : null
+    if (!li) return
+    ev.preventDefault()
+    const idx = Number(li.getAttribute('data-idx'))
+    setPostoGraduacaoValue(POSTO_GRADUACAO_OPTIONS[idx] || '')
+    hideSetorSuggest(listEl)
+  })
+  display.addEventListener('blur', () => {
+    window.setTimeout(() => hideSetorSuggest(listEl), 140)
   })
 }
 
@@ -2338,6 +2714,7 @@ async function saveUsuarioHnmd(event) {
   const err = $('cadastrar-usuario-error')
   const btn = $('btn-salvar-usuario')
   const nome = ($('input-user-nome').value || '').trim()
+  const postoGraduacao = getSelectedPostoGraduacao()
   const isGestor = isGestorCadastroChecked()
   // Antes de ler: garante fieldset visível e inputs habilitados; espelha marcações no Set.
   if (!isGestor) {
@@ -2357,6 +2734,12 @@ async function saveUsuarioHnmd(event) {
 
   if (!nome) {
     showError('Informe o nome da pessoa.')
+    return
+  }
+  if (!postoGraduacao) {
+    showError('Selecione o Posto/Graduação.')
+    const postoEl = $('input-user-posto-display')
+    if (postoEl) postoEl.focus()
     return
   }
   syncCadastroSetorFields()
@@ -2407,15 +2790,18 @@ async function saveUsuarioHnmd(event) {
       .toUpperCase()
   }
   if (accessCode.length < 6) {
-    showError('Clique em Gerar código de acesso antes de salvar.')
+    showError('Clique em Gerar token antes de salvar.')
     return
   }
 
   const payload = {
     nome,
+    posto: postoGraduacao,
+    postoGraduacao,
     codigo: setor.codigo,
     setorNome: setor.nome,
-    accessCode,
+    // Fallback: servidores Dashboard antigos ignoram postoGraduacao — a sigla vai no token e o PS extrai.
+    accessCode: `${accessCode}__POSTO__${postoGraduacao}`,
     isGestor,
     funcoes,
   }
@@ -2434,10 +2820,13 @@ async function saveUsuarioHnmd(event) {
     if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`)
     const form = $('form-cadastrar-usuario')
     if (form) form.reset()
+    setPostoGraduacaoValue('')
+    clearSelectedUserTipos()
+    syncAccessCodeButtons()
     const codeShown = String(data.accessCode || accessCode || '').trim().toUpperCase()
     setGestorStatus(
       codeShown
-        ? `Usuário ${setor.codigo} salvo. Código de acesso: ${codeShown}`
+        ? `Usuário ${setor.codigo} salvo. Token: ${codeShown}`
         : `Usuário ${setor.codigo} (${setor.nome}) salvo no servidor.`,
       'ok',
     )
@@ -2445,7 +2834,7 @@ async function saveUsuarioHnmd(event) {
     if (okBanner) {
       okBanner.hidden = false
       okBanner.textContent = codeShown
-        ? `Usuário ${setor.codigo} salvo. Entregue o código ${codeShown} para definir a senha no AcompOPMS.`
+        ? `Usuário ${setor.codigo} salvo. Entregue o token ${codeShown} para definir a senha no AcompOPMS.`
         : `Usuário ${setor.codigo} salvo.`
     }
     void loadGestorConfig()
@@ -2475,6 +2864,9 @@ async function confirmMultiSetorCadastro() {
     closeMultiSetorModal()
     const form = $('form-cadastrar-usuario')
     if (form) form.reset()
+    setPostoGraduacaoValue('')
+    clearSelectedUserTipos()
+    syncAccessCodeButtons()
     setGestorStatus(`Usuário ${codigo} (${setorNome}) salvo com multi-setor confirmado.`, 'ok')
     const okBanner = $('modal-emails-ok')
     if (okBanner) {
@@ -2563,18 +2955,18 @@ function wireCadastradosModal() {
       const li = copyAccessBtn.closest('li')
       const code = ((li && li.dataset.accessCode) || '').trim().toUpperCase()
       if (!code) {
-        setGestorStatus('Não há código de acesso para copiar.', 'bad')
+        setGestorStatus('Não há token para copiar.', 'bad')
         return
       }
       void (async () => {
         const ok = await copyTextToClipboard(code)
         if (!ok) {
-          setGestorStatus('Não foi possível copiar o código.', 'bad')
+          setGestorStatus('Não foi possível copiar o token.', 'bad')
           return
         }
         copyAccessBtn.classList.add('is-copied')
         copyAccessBtn.textContent = 'Copiado'
-        setGestorStatus(`Código ${code} copiado.`, 'ok')
+        setGestorStatus(`Token ${code} copiado.`, 'ok')
         window.setTimeout(() => {
           if (copyAccessBtn.textContent === 'Copiado') {
             copyAccessBtn.classList.remove('is-copied')
@@ -3008,7 +3400,7 @@ function getAuditExampleItems() {
 }
 
 function revealAuditResults() {
-  setWorkspaceAccordion('historico', true)
+  setCadastroSideTab('historico-filtros')
 }
 
 function loadAuditExample() {
@@ -3162,9 +3554,16 @@ function wireServerErrorModal() {
   }
 }
 
-function setBootLoaderText(text) {
-  const el = $('boot-loader-text')
-  if (el) el.textContent = text
+function setBootLoaderProgress(percent, text) {
+  const clamped = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)))
+  const fill = $('boot-loader-fill') || document.querySelector('.boot-bar-fill')
+  const pctEl = $('boot-loader-pct')
+  const bar = $('boot-loader-bar')
+  const textEl = $('boot-loader-text')
+  if (fill) fill.style.width = `${clamped}%`
+  if (pctEl) pctEl.textContent = `${clamped}%`
+  if (bar) bar.setAttribute('aria-valuenow', String(clamped))
+  if (text && textEl) textEl.textContent = text
 }
 
 function hideBootLoader() {
@@ -3179,19 +3578,39 @@ function hideBootLoader() {
 }
 
 async function bootLoad() {
-  setBootLoaderText('Coletando métricas do servidor…')
-  const tasks = [
-    loadMetrics().then(() => setBootLoaderText('Lendo configuração do gestor…')),
-    loadGestorConfig(),
-    loadUserUsage().then(() => setBootLoaderText('Montando gráficos…')),
-    loadServerControl(),
+  const steps = [
+    { label: 'Coletando métricas do servidor…', run: () => loadMetrics({ light: true }) },
+    { label: 'Lendo configuração do gestor…', run: () => loadGestorConfig() },
+    { label: 'Verificando controle do servidor…', run: () => loadServerControl() },
   ]
-  await Promise.allSettled(tasks)
-  setBootLoaderText('Quase pronto…')
+  const total = steps.length
+  let done = 0
+  setBootLoaderProgress(0, 'Iniciando…')
+
+  await Promise.all(
+    steps.map(async (step) => {
+      try {
+        await step.run()
+      } catch {
+        // Mantém progresso mesmo se uma etapa falhar (equivalente ao allSettled).
+      }
+      done += 1
+      const pct = Math.round((done / total) * 100)
+      setBootLoaderProgress(pct, step.label)
+    }),
+  )
+
+  setBootLoaderProgress(100, 'Pronto')
   requestAnimationFrame(() => {
     fitAddressFont($('stat-alias'))
-    hideBootLoader()
+    window.setTimeout(() => hideBootLoader(), 220)
   })
+
+  // Pesado: tamanhos de pasta, logs, Node/WSL/firewall + gráfico de usuários.
+  window.setTimeout(() => {
+    void loadFullMetricsBackground()
+    void loadUserUsage()
+  }, 80)
 }
 
 function boot() {
@@ -3215,10 +3634,11 @@ function boot() {
   wireTipoEmUsoModal()
   wireAccessCodeGenerator()
   wireSetorCombos()
+  wirePostoGraduacaoCombo()
   document.querySelectorAll('[data-close-cadastro]').forEach((el) => {
     el.addEventListener('click', closeCadastroModal)
   })
-  wireWorkspaceAccordions()
+  wireCadastroSideTabs()
   wireAuditModal()
   wireCadastradosModal()
   document.querySelectorAll('[data-close-multi-setor]').forEach((el) => {
@@ -3234,10 +3654,14 @@ function boot() {
   wireServerErrorModal()
   void bootLoad()
   refreshTimer = setInterval(() => {
-    void loadMetrics()
-    void loadUserUsage()
+    void loadMetrics({ light: true, quiet: true })
     void loadServerControl()
   }, 20000)
+  // Uso por usuário e métricas full: mais espaçado (não bloqueia o poll leve).
+  window.setInterval(() => {
+    void loadUserUsage()
+    void loadFullMetricsBackground()
+  }, 90000)
 }
 
 document.addEventListener('DOMContentLoaded', boot)

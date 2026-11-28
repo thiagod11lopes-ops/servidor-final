@@ -18,10 +18,12 @@ import PersonRoundedIcon from '@mui/icons-material/PersonRounded'
 import { ChatComposer, type ChatComposerMode } from '@/components/chat/ChatComposer'
 import { ChatMessageBubble } from '@/components/chat/ChatMessageBubble'
 import { ChatModal } from '@/components/chat/ChatModal'
+import { ChatStartSearch } from '@/components/chat/ChatStartSearch'
 import {
   useActiveChatUser,
   useAutoMarkChatRead,
   useChatMessages,
+  useChatOtherParticipantIds,
   useChatThreads,
   useEditChatMessage,
   useSendChatMessage,
@@ -61,24 +63,26 @@ export function ChatDock({ fillHeight = false }: ChatDockProps) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const accent = theme.palette.primary.main
 
-  const { data: threads = [] } = useChatThreads(Boolean(user?.id))
-  const { data: messages = [] } = useChatMessages(threadId, Boolean(user?.id && threadId))
+  const chatOnline = Boolean(user?.id)
+  const { data: threads = [] } = useChatThreads(chatOnline)
+  const { data: messages = [] } = useChatMessages(threadId, Boolean(chatOnline && threadId))
+  const { data: otherParticipantIds = [] } = useChatOtherParticipantIds(chatOnline)
   const send = useSendChatMessage()
   const edit = useEditChatMessage()
-  useAutoMarkChatRead(threadId ?? '', Boolean(user?.id && threadId))
+  useAutoMarkChatRead(threadId ?? '', Boolean(chatOnline && threadId))
 
   const activeThread = useMemo(
     () => threads.find((t) => t.threadId === threadId) ?? null,
     [threads, threadId],
   )
   const grupo = threads.find((t) => t.kind === 'grupo')
+  const particulares = useMemo(() => threads.filter((t) => t.kind === 'dm'), [threads])
   /** No dock: só a última conversa particular; as demais ficam no modal maximizado. */
   const ultimaParticular = useMemo(() => {
-    const dms = threads.filter((t) => t.kind === 'dm')
-    const comMensagem = dms.filter((t) => t.lastMessage)
+    const comMensagem = particulares.filter((t) => t.lastMessage)
     if (comMensagem.length > 0) return comMensagem[0]
-    return dms[0] ?? null
-  }, [threads])
+    return particulares[0] ?? null
+  }, [particulares])
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -248,6 +252,7 @@ export function ChatDock({ fillHeight = false }: ChatDockProps) {
                 allMessages={messages}
                 user={user}
                 isGrupo={isGrupo}
+                otherParticipantIds={otherParticipantIds}
                 compact
                 onEdit={handleEdit}
                 onReply={handleReply}
@@ -316,6 +321,11 @@ export function ChatDock({ fillHeight = false }: ChatDockProps) {
       <ChatModal open={modalOpen} onClose={() => setModalOpen(false)} />
 
       <Box sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <ChatStartSearch
+          particulares={particulares}
+          onSelect={handleOpenThread}
+          compact
+        />
         {grupo ? (
           <List dense disablePadding>
             <ListItemButton

@@ -1,5 +1,9 @@
 /** Usuários HNMD cadastrados no Dashboard do servidor (porta 9787). */
 
+import type { User, UserRole } from '@/types'
+import { hnmdToAuthEmail } from '@/utils/hnmdCodigo'
+import { buildUserPerfis } from '@/utils/userPerfis'
+
 export type UsuarioHnmdFuncao =
   | 'CLINICA'
   | 'MEDICAMENTO'
@@ -10,13 +14,20 @@ export type UsuarioHnmdFuncao =
 
 export type UsuarioHnmdPublico = {
   id: string
+  /** Nome completo do cadastro no Dashboard. */
   nome: string
+  /** Nome de guerra informado no primeiro acesso (login). */
+  nomeGuerra: string
   codigo: string
   setorNome: string
   isGestor: boolean
   funcoes: UsuarioHnmdFuncao[]
   hasPassword: boolean
   hasAccessCode: boolean
+  /** UUID Auth (só após primeiro acesso / senha). */
+  userId: string
+  postoGraduacao: string
+  authEmail: string
 }
 
 const FUNCAO_LABELS: Record<UsuarioHnmdFuncao, string> = {
@@ -41,6 +52,8 @@ type UsuariosHnmdApiResponse = {
   cadastrados?: Array<{
     id?: string
     nome?: string
+    nomeGuerra?: string
+    displayNome?: string
     codigo?: string
     setorNome?: string
     isGestor?: boolean
@@ -50,6 +63,8 @@ type UsuariosHnmdApiResponse = {
     hasAccessCode?: boolean
     accessCode?: string
     userId?: string
+    postoGraduacao?: string
+    authEmail?: string
   }>
   error?: string
 }
@@ -74,18 +89,84 @@ export function formatFuncoesHnmd(funcoes: UsuarioHnmdFuncao[]): string {
 
 function mapRow(raw: NonNullable<UsuariosHnmdApiResponse['cadastrados']>[number]): UsuarioHnmdPublico {
   const hasAccessCode = Boolean(raw.hasAccessCode) || Boolean(String(raw.accessCode || '').trim())
+  const userId = String(raw.userId || '').trim()
   const hasPassword =
-    raw.hasPassword === true || (Boolean(raw.userId) && !hasAccessCode && raw.hasPassword !== false)
+    raw.hasPassword === true || (Boolean(userId) && !hasAccessCode && raw.hasPassword !== false)
+  const codigo = String(raw.codigo || '').trim().toUpperCase()
+  const authEmail =
+    String(raw.authEmail || '')
+      .trim()
+      .toLowerCase() || (codigo ? hnmdToAuthEmail(codigo) : '')
+  const pessoaNome = String(raw.nome || '').trim()
+  const nomeGuerraRaw = String(raw.nomeGuerra || '').trim()
+  const displayNome = String(raw.displayNome || '').trim()
+  // Não usar displayNome se for só o nome cadastrado (API antiga / sem guerra).
+  const nomeGuerra =
+    nomeGuerraRaw ||
+    (displayNome && displayNome.toLowerCase() !== pessoaNome.toLowerCase() ? displayNome : '')
   return {
     id: String(raw.id || raw.codigo || ''),
-    nome: String(raw.nome || '').trim(),
-    codigo: String(raw.codigo || '').trim().toUpperCase(),
+    nome: pessoaNome,
+    nomeGuerra,
+    codigo,
     setorNome: String(raw.setorNome || '').trim(),
     isGestor: Boolean(raw.isGestor),
     funcoes: normalizeFuncoes(raw.funcoes ?? raw.tipos),
     hasPassword,
     hasAccessCode: hasAccessCode && !hasPassword,
+    userId,
+    postoGraduacao: String(raw.postoGraduacao || '').trim(),
+    authEmail,
   }
+}
+
+/** Nome de guerra do login; cai no nome do cadastro se ainda não houver. */
+function displayNomeGuerra(row: UsuarioHnmdPublico): string {
+  return (row.nomeGuerra || row.nome || row.codigo || '').trim()
+}
+
+/** Converte cadastro HNMD (com Auth) para User do AppData — usado no bate-papo. */
+export function mapHnmdPublicoToUser(row: UsuarioHnmdPublico): User | null {
+  if (!row.userId) return null
+  const nomeGuerra = displayNomeGuerra(row)
+  if (row.isGestor) {
+    return {
+      id: row.userId,
+      nome: nomeGuerra,
+      posto: row.postoGraduacao,
+      graduacao: '',
+      login: row.codigo,
+      email: row.authEmail || hnmdToAuthEmail(row.codigo),
+      perfil: 'GESTOR',
+      perfis: ['GESTOR'],
+      clinicaId: null,
+      setorNome: row.setorNome || null,
+      ativo: true,
+    }
+  }
+  const selected = (
+    row.funcoes.length > 0 ? row.funcoes : (['CLINICA'] as UsuarioHnmdFuncao[])
+  ).map((p) => String(p).toUpperCase()) as UserRole[]
+  const { perfil, perfis } = buildUserPerfis(selected)
+  return {
+    id: row.userId,
+    nome: nomeGuerra,
+    posto: row.postoGraduacao,
+    graduacao: '',
+    login: row.codigo,
+    email: row.authEmail || hnmdToAuthEmail(row.codigo),
+    perfil,
+    perfis,
+    clinicaId: null,
+    setorNome: row.setorNome || null,
+    ativo: true,
+  }
+}
+
+/** Cadastros HNMD que já definiram senha (podem participar do bate-papo). */
+export async function fetchUsuariosHnmdParaChat(): Promise<UsuarioHnmdPublico[]> {
+  const rows = await fetchUsuariosHnmdRaw()
+  return rows.filter((u) => u.hasPassword && Boolean(u.userId))
 }
 
 async function fetchUsuariosHnmdRaw(): Promise<UsuarioHnmdPublico[]> {
@@ -122,6 +203,7 @@ export type VerifyAccessResult = {
   ok: boolean
   codigo: string
   nome: string
+  postoGraduacao: string
   setorNome: string
   isGestor: boolean
   funcoes: UsuarioHnmdFuncao[]
@@ -142,12 +224,13 @@ export async function verifyHnmdAccessCode(
   })
   const data = (await res.json().catch(() => ({}))) as VerifyAccessResult & { error?: string }
   if (!res.ok) {
-    throw new Error(data.error || 'Código de acesso inválido.')
+    throw new Error(data.error || 'Token inválido.')
   }
   return {
     ok: true,
     codigo: String(data.codigo || codigo || ''),
     nome: String(data.nome || ''),
+    postoGraduacao: String(data.postoGraduacao || ''),
     setorNome: String(data.setorNome || ''),
     isGestor: Boolean(data.isGestor),
     funcoes: normalizeFuncoes(data.funcoes),
@@ -160,6 +243,8 @@ export type ClaimPasswordResult = {
   codigo: string
   authEmail: string
   nome: string
+  nomeGuerra: string
+  postoGraduacao: string
   setorNome: string
   isGestor: boolean
   funcoes: UsuarioHnmdFuncao[]
@@ -170,11 +255,12 @@ export async function claimHnmdPassword(
   codigo: string,
   accessCode: string,
   password: string,
+  nomeGuerra: string,
 ): Promise<ClaimPasswordResult> {
   const res = await fetch('/api/usuarios-hnmd/claim-password', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ codigo, accessCode, password }),
+    body: JSON.stringify({ codigo, accessCode, password, nomeGuerra }),
   })
   const data = (await res.json().catch(() => ({}))) as ClaimPasswordResult & { error?: string }
   if (!res.ok) {
@@ -184,7 +270,9 @@ export async function claimHnmdPassword(
     ok: true,
     codigo: String(data.codigo || codigo),
     authEmail: String(data.authEmail || ''),
-    nome: String(data.nome || ''),
+    nome: String(data.nome || data.nomeGuerra || ''),
+    nomeGuerra: String(data.nomeGuerra || data.nome || ''),
+    postoGraduacao: String(data.postoGraduacao || ''),
     setorNome: String(data.setorNome || ''),
     isGestor: Boolean(data.isGestor),
     funcoes: normalizeFuncoes(data.funcoes),

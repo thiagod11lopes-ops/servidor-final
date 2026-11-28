@@ -1,0 +1,58 @@
+name: Build Instalador OPMS (Windows)
+
+# Mantido sob demanda. O pacote "Instalador OPMS" ainda não está na raiz deste repo;
+# quando existir, ajuste os paths abaixo.
+on:
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Verificar pasta do instalador
+        shell: pwsh
+        run: |
+          $candidates = @(
+            'Instalador OPMS',
+            'Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher'
+          )
+          $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $found) {
+            Write-Error "Pasta do instalador não encontrada. Candidates: $($candidates -join ', ')"
+            exit 1
+          }
+          Write-Host "Usando: $found"
+          "INSTALLER_DIR=$found" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Gerar instalador (se script existir)
+        shell: pwsh
+        run: |
+          $dir = $env:INSTALLER_DIR
+          if (Test-Path "$dir/scripts/build-tudo.ps1") {
+            Set-Location $dir
+            & '.\scripts\build-tudo.ps1'
+          } elseif (Test-Path "$dir/package.json") {
+            Set-Location $dir
+            npm ci
+            npm run build --if-present
+          } else {
+            Write-Error "Nenhum script de build encontrado em $dir"
+            exit 1
+          }
+
+      - name: Upload artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: Instalar-AcompOPMS-Windows
+          path: |
+            Instalador OPMS/Para-distribuir/*.exe
+            Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher/**/dist/**/*.exe
+          if-no-files-found: warn
+          retention-days: 30

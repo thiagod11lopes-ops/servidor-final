@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Badge, IconButton, Tooltip } from '@mui/material'
 import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
 import { ChatModal } from '@/components/chat/ChatModal'
-import { useChatUnreadCount } from '@/hooks/useChat'
+import { useAutoMarkChatDelivered, useChatUnreadCount } from '@/hooks/useChat'
 
 interface ChatPanelProps {
   size?: 'small' | 'medium'
@@ -13,6 +13,8 @@ interface ChatPanelProps {
 export function ChatPanel({ size = 'medium', stopClickPropagation = false }: ChatPanelProps) {
   const [open, setOpen] = useState(false)
   const { data: unread = 0 } = useChatUnreadCount()
+  // Usuário online no app → mensagens entram como “recebidas” (2 traços).
+  useAutoMarkChatDelivered(true)
 
   return (
     <>

@@ -29,5 +29,19 @@ export async function mergeSimpleArrayFromNormalized<T extends IdRow>(
   if (!isNormalizedReadEnabled(domain)) return data
   const rows = await readDomainRows<T>(domain, table)
   if (!rows || rows.length === 0) return data
+  // Chat: nunca descartar mensagens só locais (ainda não dual-writadas).
+  if (domain === 'chat') {
+    const existing = (data.chatMensagens as T[] | undefined) ?? []
+    if (existing.length) {
+      const byId = new Map<string, T>()
+      for (const row of rows) {
+        if (row?.id) byId.set(row.id, row)
+      }
+      for (const row of existing) {
+        if (row?.id && !byId.has(row.id)) byId.set(row.id, row)
+      }
+      return { ...data, chatMensagens: [...byId.values()] as AppData['chatMensagens'] }
+    }
+  }
   return { ...data, [field]: rows }
 }

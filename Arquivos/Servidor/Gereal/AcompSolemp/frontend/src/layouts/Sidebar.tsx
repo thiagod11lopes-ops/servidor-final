@@ -1,4 +1,5 @@
 import {
+  Badge,
   Drawer,
   List,
   ListItemButton,
@@ -13,6 +14,7 @@ import {
   useTheme,
 } from '@mui/material'
 import ArchiveIcon from '@mui/icons-material/Archive'
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import PeopleIcon from '@mui/icons-material/People'
 import AssessmentIcon from '@mui/icons-material/Assessment'
@@ -21,16 +23,13 @@ import ScheduleIcon from '@mui/icons-material/Schedule'
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
 import { NavLink } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
-import { ChatDock } from '@/components/chat/ChatDock'
+import { ChatDeliverySync } from '@/components/chat/ChatDeliverySync'
 import { useGestorAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
-import {
-  formatGestorDesdeLabel,
-  getProfileForCurrentUser,
-  getTenantById,
-} from '@/data/persistence/supabaseTenant'
-import { useSupabaseDataSource } from '@/config/dataSource'
-import { useEffect, useState, type ReactNode } from 'react'
+import { env } from '@/config/env'
+import { useChatUnreadCount } from '@/hooks/useChat'
+import { useDesdeCadastroLabel } from '@/hooks/useDesdeCadastroLabel'
+import { useMemo, type ReactNode } from 'react'
 import { SidebarRailToggle } from '@/layouts/SidebarRailToggle'
 import {
   SIDEBAR_EXPANDED_WIDTH_GESTOR,
@@ -39,7 +38,7 @@ import {
 
 const DRAWER_WIDTH = SIDEBAR_EXPANDED_WIDTH_GESTOR
 
-const menuItems: { path: string; label: string; icon: ReactNode }[] = [
+const menuItems: { path: string; label: string; icon: ReactNode; chat?: boolean }[] = [
   { path: '/gestor/dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
   { path: '/gestor/timeline', label: 'Timeline', icon: <TimelineIcon /> },
   { path: '/gestor/cadastros', label: 'Cadastro', icon: <PeopleIcon /> },
@@ -47,6 +46,12 @@ const menuItems: { path: string; label: string; icon: ReactNode }[] = [
   { path: '/gestor/balanco', label: 'Balanço', icon: <AccountBalanceWalletIcon /> },
   { path: '/gestor/relatorios', label: 'Relatório', icon: <AssessmentIcon /> },
   { path: '/gestor/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
+  {
+    path: '/gestor/bate-papo',
+    label: 'Bate-papo',
+    icon: <ChatBubbleOutlineRoundedIcon />,
+    chat: true,
+  },
 ]
 
 interface SidebarProps {
@@ -59,38 +64,43 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
   const { mapPath, demoBannerHeight } = usePortalPaths()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
-  const isSupabase = useSupabaseDataSource()
   const { collapsed, toggle, width } = useSidebarRail(DRAWER_WIDTH)
-  const [gestorDesde, setGestorDesde] = useState<string | null>(null)
   const visibleMenuItems = menuItems
   const railCollapsed = collapsed && !isMobile
+  const { data: chatUnread = 0 } = useChatUnreadCount()
 
-  useEffect(() => {
-    let cancelled = false
-    async function loadGestorDesde() {
-      if (!user || !isSupabase) {
-        if (!cancelled) setGestorDesde(null)
-        return
-      }
-      try {
-        const profile = await getProfileForCurrentUser()
-        if (!profile?.tenant_id) {
-          if (!cancelled) setGestorDesde(null)
-          return
-        }
-        const tenant = await getTenantById(profile.tenant_id)
-        const raw = tenant?.gestor_since || tenant?.created_at || null
-        const label = formatGestorDesdeLabel(raw)
-        if (!cancelled) setGestorDesde(label)
-      } catch {
-        if (!cancelled) setGestorDesde(null)
-      }
-    }
-    void loadGestorDesde()
-    return () => {
-      cancelled = true
-    }
-  }, [user, isSupabase])
+  const displayNameBase = useMemo(() => {
+    if (!user) return ''
+    const rawNome = String(user.nome || '').trim()
+    const emailLocal = String(user.email || '')
+      .split('@')[0]
+      .trim()
+    const looksLikeCodigo =
+      !rawNome ||
+      rawNome.toLowerCase() === emailLocal.toLowerCase() ||
+      /^\d+$/.test(rawNome) ||
+      /^HNMD-/i.test(rawNome)
+    return (
+      (!looksLikeCodigo ? rawNome : '') ||
+      env.gestorNome ||
+      rawNome ||
+      emailLocal ||
+      ''
+    )
+  }, [user])
+
+  const loggedUserLabel = useMemo(() => {
+    if (!user) return ''
+    const preferred = displayNameBase || 'Gestor'
+    return user.posto ? `${user.posto} ${preferred}` : preferred
+  }, [user, displayNameBase])
+
+  const isGestorRole = user?.perfil === 'GESTOR'
+  const { desdeLabel } = useDesdeCadastroLabel({
+    enabled: Boolean(user),
+    isGestorRole: Boolean(isGestorRole),
+    displayName: displayNameBase || loggedUserLabel,
+  })
 
   const drawerPaperSx = {
     width: isMobile ? DRAWER_WIDTH : width,
@@ -130,14 +140,14 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
       {user && !railCollapsed ? (
         <Box sx={{ px: 2.25, py: 1.75, flexShrink: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 600, letterSpacing: '-0.015em' }}>
-            Usuário logado: {user.posto ? `${user.posto} ${user.nome}` : user.nome}
+            Usuário logado: {loggedUserLabel}
           </Typography>
-          {gestorDesde && (
+          {desdeLabel && (
             <Typography
               variant="caption"
               sx={{ display: 'block', mt: 0.5, color: 'text.secondary', letterSpacing: '-0.01em' }}
             >
-              Gestor desde:{gestorDesde}
+              {desdeLabel}
             </Typography>
           )}
         </Box>
@@ -164,7 +174,19 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                     justifyContent: 'center',
                   }}
                 >
-                  {item.icon}
+                  {item.chat ? (
+                    <Badge
+                      color="error"
+                      badgeContent={chatUnread}
+                      invisible={chatUnread < 1}
+                      max={99}
+                      overlap="circular"
+                    >
+                      {item.icon}
+                    </Badge>
+                  ) : (
+                    item.icon
+                  )}
                 </ListItemIcon>
                 {!railCollapsed ? (
                   <ListItemText
@@ -187,7 +209,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
             )
           })}
         </List>
-        {!railCollapsed ? <ChatDock /> : null}
+        <ChatDeliverySync />
       </Box>
     </Box>
   )

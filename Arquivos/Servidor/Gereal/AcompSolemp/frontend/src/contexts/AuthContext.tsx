@@ -42,6 +42,7 @@ interface AuthContextValue {
     codigo: string,
     accessCode: string,
     password: string,
+    nomeGuerra: string,
   ) => Promise<{ authUser: AuthUser; portal: Portal; route: string }>
   logout: (portal: Portal) => Promise<void>
   startDemo: (userId: string, tabTitle?: string) => Promise<{ route: string }>
@@ -189,8 +190,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const claimHnmdAccessAndLogin = useCallback(
-    async (codigo: string, accessCode: string, password: string) => {
-      const result = await authService.claimHnmdAccessAndLogin(codigo, accessCode, password)
+    async (codigo: string, accessCode: string, password: string, nomeGuerra: string) => {
+      const result = await authService.claimHnmdAccessAndLogin(
+        codigo,
+        accessCode,
+        password,
+        nomeGuerra,
+      )
       return applyHnmdLoginResult(result)
     },
     [applyHnmdLoginResult],

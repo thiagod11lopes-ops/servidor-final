@@ -10,12 +10,10 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20260326j" />
+    <link rel="stylesheet" href="/styles.css?v=20261127g" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
-    <script src="https://code.highcharts.com/highcharts.js" defer></script>
-    <script src="https://code.highcharts.com/highcharts-3d.js" defer></script>
-    <script src="/setores-hnmd.js?v=20260326j"></script>
-    <script src="/app.js?v=20260326j" defer></script>
+    <script src="/setores-hnmd.js?v=20261127g" defer></script>
+    <script src="/app.js?v=20261127g" defer></script>
   </head>
   <body class="shell is-loading">
     <div class="bg-glow" aria-hidden="true"></div>
@@ -30,8 +28,19 @@
         </div>
         <p class="boot-kicker">AcompOMPS</p>
         <h2 class="boot-title">Carregando Dashboard</h2>
-        <p class="boot-sub" id="boot-loader-text">Coletando métricas do servidor…</p>
-        <div class="boot-bar" aria-hidden="true"><span class="boot-bar-fill"></span></div>
+        <p class="boot-sub" id="boot-loader-text">Iniciando…</p>
+        <div
+          class="boot-bar"
+          id="boot-loader-bar"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          aria-labelledby="boot-loader-text"
+        >
+          <span class="boot-bar-fill" id="boot-loader-fill"></span>
+        </div>
+        <p class="boot-pct" id="boot-loader-pct" aria-hidden="true">0%</p>
       </div>
     </div>
 
@@ -319,9 +328,8 @@
       >
         <header class="workspace-head">
           <div class="workspace-head-text">
-            <p class="workspace-kicker">Servidor HNMD</p>
+            <p class="workspace-kicker">Servidor AcompOMPS</p>
             <h2 id="modal-cadastro-title">Cadastro</h2>
-            <p class="panel-desc" id="modal-cadastro-sub">Inclusão, cadastrados e histórico de acessos HNMD</p>
           </div>
           <div class="workspace-head-actions">
             <button type="button" class="btn-ghost" data-close-cadastro>Fechar</button>
@@ -331,19 +339,65 @@
 
         <div class="workspace-shell workspace-shell-cadastro">
           <aside class="workspace-side">
-            <div class="workspace-panel workspace-accordion is-collapsed" data-accordion data-accordion-id="novo-usuario">
-              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
-                <span class="workspace-accordion-titles">
-                  <h3>Novo usuário</h3>
-                  <p>Setor do Regimento Interno · senha oculta no servidor</p>
-                </span>
-                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
-              </button>
-              <div class="workspace-accordion-body">
+            <div class="workspace-panel workspace-side-tabs-panel">
+              <div class="workspace-side-tabs" role="tablist" aria-label="Cadastro e filtros">
+                <button
+                  type="button"
+                  class="workspace-side-tab is-active"
+                  role="tab"
+                  id="tab-novo-cadastro"
+                  data-side-tab="novo-cadastro"
+                  aria-selected="true"
+                  aria-controls="panel-novo-cadastro"
+                >
+                  Novo cadastro
+                </button>
+                <button
+                  type="button"
+                  class="workspace-side-tab"
+                  role="tab"
+                  id="tab-historico-filtros"
+                  data-side-tab="historico-filtros"
+                  aria-selected="false"
+                  aria-controls="panel-historico-filtros"
+                  tabindex="-1"
+                >
+                  Filtros do histórico
+                </button>
+              </div>
+
+              <div
+                class="workspace-side-tabpanel"
+                role="tabpanel"
+                id="panel-novo-cadastro"
+                data-side-panel="novo-cadastro"
+                aria-labelledby="tab-novo-cadastro"
+              >
+                <p class="workspace-side-tab-hint">Setor do Regimento Interno · token para primeiro acesso</p>
                 <form id="form-cadastrar-usuario" class="cadastrar-usuario-form" autocomplete="off">
                   <div class="field-block">
                     <label class="field-label" for="input-user-nome">Nome da pessoa</label>
                     <input id="input-user-nome" class="gestor-input" type="text" required placeholder="Nome completo" />
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-posto-display">Posto/Graduação</label>
+                    <div class="setor-combo" data-posto-combo>
+                      <input
+                        id="input-user-posto-display"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Selecione"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-user-posto"
+                        readonly
+                        required
+                      />
+                      <input id="input-user-posto" type="hidden" name="postoGraduacao" value="" />
+                      <ul id="list-user-posto" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
                   </div>
 
                   <div class="field-block">
@@ -380,50 +434,19 @@
                       />
                       <ul id="list-setor-codigo" class="setor-suggest" role="listbox" hidden></ul>
                     </div>
-                    <p class="field-hint">Escolha na lista sugerida (ex.: HNMD-12.14). Nome e identificação se completam.</p>
-                  </div>
-
-                  <div class="field-block">
-                    <label class="field-label" for="input-user-access-code">Código de acesso</label>
-                    <div class="access-code-row">
-                      <input
-                        id="input-user-access-code"
-                        class="gestor-input"
-                        type="text"
-                        readonly
-                        placeholder="Gere o código para entregar à pessoa"
-                        spellcheck="false"
-                        autocomplete="off"
-                      />
-                      <button
-                        type="button"
-                        class="btn-ghost btn-copy-access-code"
-                        id="btn-copy-access-code"
-                        title="Copiar código gerado"
-                        aria-label="Copiar código gerado"
-                      >
-                        Copiar
-                      </button>
-                      <button type="button" class="btn-ghost" id="btn-gerar-access-code">Gerar código de acesso</button>
-                    </div>
-                    <p class="field-hint">
-                      Sem senha no cadastro. A pessoa escolhe o setor no AcompOPMS, informa este código e define a senha.
-                    </p>
                   </div>
 
                   <div class="gestor-option-block" id="wrap-is-gestor">
                     <label class="check-gestor" id="label-is-gestor">
                       <input type="checkbox" id="input-user-is-gestor" />
-                      <span>Cadastrar como <strong>Gestor</strong> (fica sempre no topo)</span>
+                      <span>
+                        Cadastrar como <strong>Gestor</strong><span id="gestor-label-suffix" hidden> (Gestor cadastrado)</span>
+                      </span>
                     </label>
-                    <p class="field-hint gestor-locked-hint" id="gestor-locked-hint" hidden>
-                      Já existe um gestor. Exclua o gestor atual em Cadastrados para liberar esta opção.
-                    </p>
                   </div>
 
                   <fieldset class="field-block tipo-cadastro-block" id="wrap-user-tipos">
                     <legend class="field-label">Tipo de cadastro</legend>
-                    <p class="field-hint">Setor pode ter várias funções (marque uma ou mais). Oculto ao cadastrar Gestor.</p>
                     <div class="tipo-cadastro-grid" id="input-user-tipos" role="group" aria-label="Tipo de cadastro">
                       <label class="check-tipo"><input type="checkbox" id="user-tipo-CLINICA" name="user-tipo" value="CLINICA" data-user-tipo="CLINICA" /> Clínica</label>
                       <label class="check-tipo"><input type="checkbox" id="user-tipo-MEDICAMENTO" name="user-tipo" value="MEDICAMENTO" data-user-tipo="MEDICAMENTO" /> Medicamento</label>
@@ -434,23 +457,77 @@
                     </div>
                   </fieldset>
 
-                  <p class="modal-error" id="cadastrar-usuario-error" hidden></p>
-                  <div class="workspace-side-actions">
-                    <button type="submit" class="btn-refresh" id="btn-salvar-usuario">Salvar no servidor</button>
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-access-code">Token</label>
+                    <div class="access-code-row">
+                      <input
+                        id="input-user-access-code"
+                        class="gestor-input"
+                        type="text"
+                        readonly
+                        placeholder="Gere o token para entregar à pessoa"
+                        spellcheck="false"
+                        autocomplete="off"
+                      />
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        id="btn-gerar-access-code"
+                        disabled
+                        title="Preencha o formulário antes de gerar o token"
+                        aria-disabled="true"
+                      >
+                        Gerar token
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-icon-copy btn-copy-access-code"
+                        id="btn-copy-access-code"
+                        disabled
+                        title="Gere o token antes de copiar"
+                        aria-label="Copiar token gerado"
+                        aria-disabled="true"
+                      >
+                        <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.75" />
+                          <path
+                            d="M6.5 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.75"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                        <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                          <path
+                            d="M5 12.5 9.5 17 19 7.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </button>
+                      <button type="submit" class="btn-refresh access-code-save" id="btn-salvar-usuario">
+                        Salvar no servidor
+                      </button>
+                    </div>
                   </div>
+
+                  <p class="modal-error" id="cadastrar-usuario-error" hidden></p>
                 </form>
               </div>
-            </div>
 
-            <div class="workspace-panel workspace-accordion is-collapsed" data-accordion data-accordion-id="historico-filtros">
-              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
-                <span class="workspace-accordion-titles">
-                  <h3>Filtros do histórico</h3>
-                  <p>Localize registros por nome, setor ou período</p>
-                </span>
-                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
-              </button>
-              <div class="workspace-accordion-body">
+              <div
+                class="workspace-side-tabpanel"
+                role="tabpanel"
+                id="panel-historico-filtros"
+                data-side-panel="historico-filtros"
+                aria-labelledby="tab-historico-filtros"
+                hidden
+              >
+                <p class="workspace-side-tab-hint">Localize registros por nome, setor ou período</p>
                 <div class="audit-inline-actions">
                   <button type="button" class="btn-ghost" id="btn-audit-example" aria-pressed="false">Carregar exemplo</button>
                   <button type="button" class="btn-ghost" id="btn-audit-export">Exportar CSV</button>
@@ -546,30 +623,33 @@
           </aside>
 
           <section class="workspace-main">
-            <div class="workspace-panel workspace-panel-fill workspace-accordion is-collapsed" data-accordion data-accordion-id="cadastrados">
-              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
-                <span class="workspace-accordion-titles">
-                  <h3>Cadastrados</h3>
-                  <p>Gestor no topo · senhas mascaradas · alteração/exclusão pelo CLTI</p>
-                </span>
-                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
-              </button>
-              <div class="workspace-accordion-body">
+            <div
+              class="workspace-panel workspace-panel-fill workspace-main-panel"
+              data-main-panel="cadastrados"
+              id="panel-main-cadastrados"
+            >
+              <div class="workspace-panel-head">
+                <h3>Cadastrados</h3>
+                <p>Gestor no topo · senhas mascaradas · alteração/exclusão pelo CLTI</p>
+              </div>
+              <div class="workspace-main-panel-body">
                 <p class="modal-error" id="modal-emails-error" hidden></p>
                 <p class="modal-ok" id="modal-emails-ok" hidden></p>
                 <ul id="list-cadastrados" class="email-list cadastrados-list"></ul>
               </div>
             </div>
 
-            <div class="workspace-panel workspace-panel-fill workspace-accordion is-collapsed" data-accordion data-accordion-id="historico">
-              <button type="button" class="workspace-accordion-toggle" aria-expanded="false">
-                <span class="workspace-accordion-titles">
-                  <h3 id="modal-audit-title">Histórico de acessos</h3>
-                  <p>Resultados dos filtros · login, cadastro e senha</p>
-                </span>
-                <span class="workspace-accordion-chevron" aria-hidden="true"></span>
-              </button>
-              <div class="workspace-accordion-body">
+            <div
+              class="workspace-panel workspace-panel-fill workspace-main-panel"
+              data-main-panel="historico"
+              id="panel-main-historico"
+              hidden
+            >
+              <div class="workspace-panel-head">
+                <h3 id="modal-audit-title">Histórico de acessos</h3>
+                <p>Resultados dos filtros · login, cadastro e senha</p>
+              </div>
+              <div class="workspace-main-panel-body">
                 <p class="audit-legend">
                   <span class="audit-legend-register">Verde</span> inclusão ·
                   <span class="audit-legend-user">Vermelho</span> exclusão ·

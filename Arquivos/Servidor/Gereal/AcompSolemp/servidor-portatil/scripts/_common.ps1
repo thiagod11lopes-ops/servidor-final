@@ -256,3 +256,44 @@ Set-Content -Path `$hostsPath -Value `$lines -Encoding ASCII
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
   }
 }
+
+function Assert-StrongPassword([string]$Password) {
+  $pwd = [string]$Password
+  if ($pwd.Length -lt 8) {
+    throw 'A senha deve ter no minimo 8 caracteres.'
+  }
+  if ($pwd -notmatch '[A-Z]') {
+    throw 'A senha deve conter ao menos 1 letra maiuscula.'
+  }
+  if ($pwd -notmatch '[a-z]') {
+    throw 'A senha deve conter ao menos 1 letra minuscula.'
+  }
+  if ($pwd -notmatch '\d') {
+    throw 'A senha deve conter ao menos 1 numero.'
+  }
+  if ($pwd -notmatch '[^A-Za-z0-9]') {
+    throw 'A senha deve conter ao menos 1 simbolo (ex.: !@#$%).'
+  }
+}
+
+# Corrige texto UTF-8 interpretado como Windows-1252 (mojibake de acentos).
+function Repair-Utf8Mojibake([string]$Text) {
+  if ([string]::IsNullOrEmpty($Text)) { return $Text }
+  # U+00C3 / U+00C2 aparecem em textos UTF-8 lidos como Latin-1 (ex.: "Andr" + U+00C3 U+00A9).
+  if ($Text.IndexOf([char]0x00C3) -lt 0 -and $Text.IndexOf([char]0x00C2) -lt 0) { return $Text }
+  try {
+    $latin1 = [Text.Encoding]::GetEncoding(1252)
+    $bytes = $latin1.GetBytes($Text)
+    $fixed = [Text.Encoding]::UTF8.GetString($bytes)
+    if ([string]::IsNullOrEmpty($fixed) -or $fixed.Contains([char]0xFFFD)) { return $Text }
+    if ($fixed -eq $Text) { return $Text }
+    return $fixed
+  } catch {
+    return $Text
+  }
+}
+
+function Write-Utf8File([string]$Path, [string]$Content) {
+  $utf8 = New-Object System.Text.UTF8Encoding $false
+  [System.IO.File]::WriteAllText($Path, $Content, $utf8)
+}

@@ -15,6 +15,10 @@ export const STORAGE_KEYS = {
   AUTH_DEMO_MODE: 'acomp_opms_auth_demo_mode',
   AUTH_OPEN_ACCESS: 'acomp_opms_auth_open_access',
   AUTH_IMPERSONATION: 'acomp_opms_auth_impersonation',
+  /** 1 = manter sessão após fechar o navegador; 0 = só nesta sessão */
+  AUTH_TRUSTED_DEVICE: 'acomp_opms_auth_trusted_device',
+  /** Último login/HNMD lembrado neste computador (nunca a senha) */
+  AUTH_REMEMBER_LOGIN: 'acomp_opms_auth_remember_login',
   DEMO_APP_DATA: 'acomp_opms_demo_data',
   THEME: 'acomp_opms_theme',
   TENANT_ID: 'acomp_opms_tenant_id',

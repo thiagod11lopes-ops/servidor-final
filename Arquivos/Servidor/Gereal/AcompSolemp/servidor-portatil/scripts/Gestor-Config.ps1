@@ -37,7 +37,7 @@ function Get-GestorConfig {
         if ($email) { $source = 'config' }
       }
       if ($raw.gestorCodigo) { $codigo = ([string]$raw.gestorCodigo).Trim().ToUpperInvariant() }
-      if ($raw.gestorNome) { $nome = ([string]$raw.gestorNome).Trim() }
+      if ($raw.gestorNome) { $nome = (Repair-Utf8Mojibake ([string]$raw.gestorNome)).Trim() }
     } catch { }
   }
   if (-not $email) {
@@ -186,11 +186,11 @@ BEGIN
   END IF;
   SELECT id INTO v_new_user FROM auth.users WHERE lower(email) = v_new LIMIT 1;
   v_owner_app := 'user-owner-' || v_tenant::text;
-  UPDATE public.tenants
+  UPDATE public.tenants AS t
   SET owner_email = v_new,
-      owner_user_id = COALESCE(v_new_user, owner_user_id),
+      owner_user_id = COALESCE(v_new_user, t.owner_user_id),
       gestor_since = v_since
-  WHERE id = v_tenant;
+  WHERE t.id = v_tenant;
   IF v_new_user IS NOT NULL THEN
     INSERT INTO public.profiles (id, tenant_id, app_user_id, email, perfil)
     VALUES (v_new_user, v_tenant, v_owner_app, v_new, 'GESTOR')
@@ -511,10 +511,7 @@ function Set-GestorTeamUserPassword([string]$Email, [string]$Password) {
   if (-not (Test-MarinhaEmail $e)) {
     throw 'O e-mail deve ser @marinha.mil.br.'
   }
-  $pwd = [string]$Password
-  if ($pwd.Length -lt 6) {
-    throw 'A nova senha deve ter pelo menos 6 caracteres.'
-  }
+  Assert-StrongPassword $Password
 
   $lists = Get-GestorTeamEmailLists
   if ($lists.error) { throw [string]$lists.error }

@@ -220,10 +220,11 @@ begin
 
   v_app := 'user-owner-' || v_tenant.id::text;
 
-  update public.tenants
+  -- Qualificar colunas: RETURNS TABLE declara owner_user_id e conflita com tenants.owner_user_id.
+  update public.tenants as t
   set owner_user_id = v_uid
-  where id = v_tenant.id
-    and (owner_user_id is null or owner_user_id <> v_uid);
+  where t.id = v_tenant.id
+    and (t.owner_user_id is null or t.owner_user_id <> v_uid);
 
   insert into public.profiles (id, tenant_id, app_user_id, email, perfil)
   values (v_uid, v_tenant.id, v_app, v_email, 'GESTOR')

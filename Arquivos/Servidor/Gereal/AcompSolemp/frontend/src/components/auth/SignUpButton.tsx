@@ -11,6 +11,7 @@ import {
   Typography,
 } from '@mui/material'
 import { MARINHA_EMAIL_HINT } from '@/utils/email'
+import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from '@/utils/passwordPolicy'
 
 export interface SignUpFormValues {
   email: string
@@ -63,8 +64,9 @@ export function SignUpButton({
 
   const handleRegister = async () => {
     setError('')
-    if (senha.length < 6) {
-      setError('A senha deve ter pelo menos 6 caracteres')
+    const policyError = getPasswordPolicyError(senha)
+    if (policyError) {
+      setError(policyError)
       return
     }
     if (senha !== confirm) {
@@ -118,7 +120,7 @@ export function SignUpButton({
               value={senha}
               onChange={(e) => setSenha(e.target.value)}
               margin="dense"
-              helperText="Mínimo de 6 caracteres"
+              helperText={PASSWORD_POLICY_HINT}
             />
             <TextField
               fullWidth

@@ -3,6 +3,7 @@ import {
   PRAZO_CORRECAO_PADRAO_DIAS,
   type AppData,
   type ArquivoAnexo,
+  type ChatMessage,
   type Pedido,
   type PedidoPlanilhaEnvioState,
   type User,
@@ -490,6 +491,11 @@ function normalizeAppData(raw: AppData): { data: AppData; changed: boolean } {
   data.chatMensagens = (data.chatMensagens ?? []).map((m) => ({
     ...m,
     lidasPor: Array.isArray(m.lidasPor) ? m.lidasPor : [],
+    recebidasPor: Array.isArray(m.recebidasPor)
+      ? m.recebidasPor
+      : Array.isArray(m.lidasPor)
+        ? [...m.lidasPor]
+        : [],
     apagadaPara: Array.isArray(m.apagadaPara) ? m.apagadaPara : [],
     apagadaParaTodos: Boolean(m.apagadaParaTodos),
     editadoEm: m.editadoEm ?? null,
@@ -1150,6 +1156,60 @@ function mergeById<T extends { id: string }>(remoteList: T[], localList: T[]): T
   return [...byId.values()]
 }
 
+function mergeIdLists(...lists: Array<string[] | undefined>): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const list of lists) {
+    for (const id of list ?? []) {
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      out.push(id)
+    }
+  }
+  return out
+}
+
+/**
+ * Chat vive na tabela `chat_mensagens` (strip no blob). Realtime de `app_state`
+ * chega com `chatMensagens: []` — sem este merge as conversas somem da UI.
+ */
+function mergeChatMessages(
+  remoteList: ChatMessage[] | undefined,
+  localList: ChatMessage[] | undefined,
+): ChatMessage[] {
+  const byId = new Map<string, ChatMessage>()
+  for (const item of remoteList ?? []) {
+    if (!item?.id) continue
+    byId.set(item.id, item)
+  }
+  for (const item of localList ?? []) {
+    if (!item?.id) continue
+    const prev = byId.get(item.id)
+    if (!prev) {
+      byId.set(item.id, item)
+      continue
+    }
+    const prevEdit = prev.editadoEm || ''
+    const nextEdit = item.editadoEm || ''
+    const preferLocalText =
+      Boolean(item.apagadaParaTodos) ||
+      nextEdit > prevEdit ||
+      (!prev.apagadaParaTodos && item.texto && item.texto !== prev.texto && nextEdit >= prevEdit)
+    byId.set(item.id, {
+      ...prev,
+      ...item,
+      texto: preferLocalText ? item.texto : prev.texto,
+      apagadaParaTodos: Boolean(prev.apagadaParaTodos || item.apagadaParaTodos),
+      editadoEm: nextEdit >= prevEdit ? item.editadoEm ?? prev.editadoEm : prev.editadoEm,
+      lidasPor: mergeIdLists(prev.lidasPor, item.lidasPor),
+      recebidasPor: mergeIdLists(prev.recebidasPor, item.recebidasPor),
+      apagadaPara: mergeIdLists(prev.apagadaPara, item.apagadaPara),
+      respostaAId: item.respostaAId ?? prev.respostaAId ?? null,
+    })
+  }
+  return [...byId.values()]
+}
+
 /** Mantém pedidos locais recém-criados e evita regressão de histórico por sync atrasado. */
 function mergePedidosPreservingLocal(
   remoteList: Pedido[],
@@ -1447,6 +1507,9 @@ function mergeRemotePreservingAnexos(local: AppData | null, remote: AppData): Ap
     arquivosById.set(arquivo.id, { ...arquivo })
   }
   remote.arquivos = [...arquivosById.values()]
+
+  // Domínio stripado no blob: preservar mensagens locais + mesclar recibos/leituras.
+  remote.chatMensagens = mergeChatMessages(remote.chatMensagens, local.chatMensagens)
 
   purgeOrphanPedidoSideData(remote)
 

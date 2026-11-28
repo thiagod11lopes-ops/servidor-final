@@ -134,26 +134,37 @@ body.shell.is-loading .board {
 }
 
 .boot-sub {
-  margin: 0 0 1.1rem;
+  margin: 0 0 0.85rem;
   color: var(--muted);
   font-size: 0.85rem;
+  min-height: 1.25em;
 }
 
 .boot-bar {
-  height: 4px;
+  height: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   overflow: hidden;
+  border: 1px solid rgba(122, 168, 146, 0.18);
 }
 
 .boot-bar-fill {
   display: block;
   height: 100%;
-  width: 35%;
+  width: 0%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--accent-deep), var(--accent-bright), var(--warn));
-  background-size: 200% 100%;
-  animation: bootBar 1.25s ease-in-out infinite;
+  background: linear-gradient(90deg, var(--accent-deep), var(--accent-bright));
+  box-shadow: 0 0 12px rgba(85, 139, 113, 0.45);
+  transition: width 0.35s ease;
+}
+
+.boot-pct {
+  margin: 0.55rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent-bright);
 }
 
 @keyframes bootSpin {
@@ -171,15 +182,6 @@ body.shell.is-loading .board {
   50% {
     transform: scale(0.88);
     opacity: 0.75;
-  }
-}
-
-@keyframes bootBar {
-  0% {
-    transform: translateX(-120%);
-  }
-  100% {
-    transform: translateX(320%);
   }
 }
 
@@ -1257,7 +1259,8 @@ button.pill {
 }
 
 .access-code-row .gestor-input {
-  flex: 1 1 160px;
+  flex: 1 1 140px;
+  min-width: 0;
   font-family: var(--mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1268,13 +1271,64 @@ button.pill {
   white-space: nowrap;
 }
 
-.access-code-row .btn-copy-access-code {
-  min-width: 4.5rem;
+.access-code-row .btn-ghost:disabled,
+.access-code-row .btn-ghost[aria-disabled='true'],
+.access-code-row .btn-icon-copy:disabled,
+.access-code-row .btn-icon-copy[aria-disabled='true'] {
+  opacity: 0.42;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.access-code-row .btn-icon-copy {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.35rem;
+  min-height: 2.35rem;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(140, 190, 160, 0.35);
+  background: rgba(20, 40, 32, 0.55);
+  color: var(--muted);
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.access-code-row .btn-icon-copy svg {
+  width: 1.05rem;
+  height: 1.05rem;
+  display: block;
+}
+
+.access-code-row .btn-icon-copy:hover:not(:disabled) {
+  color: #d7f0e2;
+  border-color: rgba(140, 190, 160, 0.7);
+  background: rgba(40, 70, 55, 0.7);
+}
+
+.access-code-row .btn-copy-access-code .icon-copied {
+  display: none;
 }
 
 .access-code-row .btn-copy-access-code.is-copied {
   border-color: rgba(122, 168, 146, 0.55);
   color: var(--accent-bright, #9fd4b8);
+}
+
+.access-code-row .btn-copy-access-code.is-copied .icon-copy {
+  display: none;
+}
+
+.access-code-row .btn-copy-access-code.is-copied .icon-copied {
+  display: block;
+}
+
+.access-code-row .access-code-save {
+  flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .gestor-option-block {
@@ -1333,6 +1387,14 @@ button.pill {
 
 .check-tipo input {
   margin: 0;
+}
+
+/* Mesmo acinzentado do bloco ao cadastrar Gestor (.tipo-cadastro-block.is-disabled). */
+.check-tipo.is-unavailable {
+  opacity: 0.45;
+  pointer-events: none;
+  cursor: not-allowed;
+  color: var(--muted, #9aa3b2);
 }
 
 @media (max-width: 520px) {
@@ -1721,6 +1783,76 @@ button.pill {
   overflow: auto;
 }
 
+.workspace-side-tabs-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  overflow: hidden;
+}
+
+.workspace-side-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  padding: 0.2rem;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(122, 168, 146, 0.18);
+  flex: 0 0 auto;
+}
+
+.workspace-side-tab {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.55rem 0.45rem;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  line-height: 1.2;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.workspace-side-tab:hover {
+  color: var(--text);
+  background: rgba(85, 139, 113, 0.12);
+}
+
+.workspace-side-tab.is-active,
+.workspace-side-tab[aria-selected='true'] {
+  color: var(--text);
+  background: rgba(85, 139, 113, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(122, 168, 146, 0.35);
+}
+
+.workspace-side-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  padding-right: 0.1rem;
+}
+
+.workspace-side-tabpanel[hidden] {
+  display: none !important;
+}
+
+.workspace-side-tab-hint {
+  margin: 0 0 0.15rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
 .workspace-panel {
   border: 1px solid rgba(122, 168, 146, 0.16);
   border-radius: 14px;
@@ -1827,10 +1959,39 @@ button.pill {
   flex: 0 0 auto;
 }
 
-.workspace-shell-cadastro .workspace-main > .workspace-accordion[data-accordion-id='cadastrados']:not(.is-collapsed),
-.workspace-shell-cadastro .workspace-main > .workspace-accordion[data-accordion-id='historico']:not(.is-collapsed) {
+.workspace-shell-cadastro .workspace-main > .workspace-main-panel {
   flex: 1 1 auto;
-  min-height: 180px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace-shell-cadastro .workspace-main > .workspace-main-panel[hidden] {
+  display: none !important;
+}
+
+.workspace-main-panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+}
+
+.workspace-main-panel .workspace-panel-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.workspace-main-panel .workspace-panel-head p {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.35;
 }
 
 .audit-inline-actions {
@@ -1925,11 +2086,17 @@ button.pill {
 
 .workspace-modal input[type='date'].gestor-input,
 .workspace-modal input[type='password'].gestor-input,
-.workspace-modal input[type='text'].gestor-input {
+.workspace-modal input[type='text'].gestor-input,
+.workspace-modal select.gestor-input {
   height: 1.7rem;
   max-height: 1.7rem;
   border: 1px solid var(--panel-border);
   background: rgba(0, 0, 0, 0.28);
+  color: var(--text);
+}
+
+.workspace-modal select.gestor-input option {
+  background: #1a1f1c;
   color: var(--text);
 }
 
@@ -1988,6 +2155,8 @@ button.pill {
   grid-column: auto;
 }
 
+.workspace-main-panel-body .cadastrados-list,
+.workspace-main-panel-body .audit-list,
 .workspace-accordion-body .cadastrados-list,
 .workspace-accordion-body .audit-list {
   flex: 1 1 auto;
@@ -2010,6 +2179,8 @@ button.pill {
     overflow: auto;
   }
 
+  .workspace-main-panel-body .cadastrados-list,
+  .workspace-main-panel-body .audit-list,
   .workspace-accordion-body .cadastrados-list,
   .workspace-accordion-body .audit-list {
     max-height: min(48vh, 420px);

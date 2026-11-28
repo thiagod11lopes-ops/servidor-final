@@ -19,6 +19,8 @@ import {
 import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded'
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded'
 import DeleteForeverRoundedIcon from '@mui/icons-material/DeleteForeverRounded'
+import DoneAllRoundedIcon from '@mui/icons-material/DoneAllRounded'
+import DoneRoundedIcon from '@mui/icons-material/DoneRounded'
 import EditRoundedIcon from '@mui/icons-material/EditRounded'
 import MoreVertRoundedIcon from '@mui/icons-material/MoreVertRounded'
 import ReplyRoundedIcon from '@mui/icons-material/ReplyRounded'
@@ -26,6 +28,10 @@ import type { ChatMessage, User } from '@/types'
 import {
   canEditOrDeleteForEveryone,
   CHAT_DELETED_PLACEHOLDER,
+  CHAT_GRUPO_THREAD_ID,
+  getOutgoingDeliveryStatus,
+  parseChatDmPeerId,
+  type ChatDeliveryStatus,
 } from '@/services/chatService'
 import {
   useDeleteChatMessageForEveryone,
@@ -39,9 +45,45 @@ export interface ChatMessageBubbleProps {
   allMessages: ChatMessage[]
   user: User
   isGrupo: boolean
+  /** Outros participantes ativos (necessário para ticks no grupo). */
+  otherParticipantIds?: string[]
   compact?: boolean
   onEdit: (message: ChatMessage) => void
   onReply: (message: ChatMessage) => void
+}
+
+const READ_TICK_GREEN = '#25D366'
+
+function DeliveryTicks({
+  status,
+  size,
+  onMineBubble,
+}: {
+  status: ChatDeliveryStatus
+  size: number
+  onMineBubble: boolean
+}) {
+  const pendingColor = onMineBubble ? 'rgba(255,255,255,0.78)' : 'rgba(0,0,0,0.45)'
+  const color = status === 'read' ? READ_TICK_GREEN : pendingColor
+  const title =
+    status === 'read'
+      ? 'Lida'
+      : status === 'delivered'
+        ? 'Recebida'
+        : 'Enviada'
+  const Icon = status === 'sent' ? DoneRoundedIcon : DoneAllRoundedIcon
+  return (
+    <Icon
+      titleAccess={title}
+      sx={{
+        fontSize: size,
+        color,
+        ml: 0.35,
+        verticalAlign: 'middle',
+        flexShrink: 0,
+      }}
+    />
+  )
 }
 
 export function ChatMessageBubble({
@@ -49,6 +91,7 @@ export function ChatMessageBubble({
   allMessages,
   user,
   isGrupo,
+  otherParticipantIds = [],
   compact = false,
   onEdit,
   onReply,
@@ -70,6 +113,18 @@ export function ChatMessageBubble({
     if (!m.respostaAId || deleted) return null
     return allMessages.find((x) => x.id === m.respostaAId) ?? null
   }, [allMessages, m.respostaAId, deleted])
+
+  const deliveryStatus = useMemo((): ChatDeliveryStatus | null => {
+    if (!mine || deleted) return null
+    const recipients =
+      m.threadId === CHAT_GRUPO_THREAD_ID || isGrupo
+        ? otherParticipantIds
+        : (() => {
+            const peer = parseChatDmPeerId(m.threadId, user.id)
+            return peer ? [peer] : []
+          })()
+    return getOutgoingDeliveryStatus(m, recipients)
+  }, [mine, deleted, m, isGrupo, otherParticipantIds, user.id])
 
   const closeMenu = () => {
     setAnchorEl(null)
@@ -248,18 +303,35 @@ export function ChatMessageBubble({
             >
               {deleted ? CHAT_DELETED_PLACEHOLDER : m.texto}
             </Typography>
-            <Typography
+            <Box
               sx={{
-                display: 'block',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: 0.15,
                 mt: 0.2,
-                textAlign: 'right',
-                opacity: 0.7,
-                fontSize: fsMeta,
+                opacity: 0.85,
               }}
             >
-              {!deleted && m.editadoEm ? 'editada · ' : ''}
-              {formatRelative(m.data)}
-            </Typography>
+              <Typography
+                component="span"
+                sx={{
+                  fontSize: fsMeta,
+                  opacity: 0.85,
+                  lineHeight: 1,
+                }}
+              >
+                {!deleted && m.editadoEm ? 'editada · ' : ''}
+                {formatRelative(m.data)}
+              </Typography>
+              {deliveryStatus ? (
+                <DeliveryTicks
+                  status={deliveryStatus}
+                  size={compact ? 13 : 15}
+                  onMineBubble
+                />
+              ) : null}
+            </Box>
           </Box>
         </Box>
       </Box>

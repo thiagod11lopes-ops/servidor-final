@@ -1,4 +1,5 @@
 import {
+  Badge,
   Drawer,
   List,
   ListItemButton,
@@ -15,16 +16,20 @@ import {
 import DashboardIcon from '@mui/icons-material/Dashboard'
 import ListAltIcon from '@mui/icons-material/ListAlt'
 import AddIcon from '@mui/icons-material/Add'
+import ChatBubbleOutlineRoundedIcon from '@mui/icons-material/ChatBubbleOutlineRounded'
 import TableChartIcon from '@mui/icons-material/TableChart'
 import TimelineIcon from '@mui/icons-material/Timeline'
 import AccountBalanceIcon from '@mui/icons-material/AccountBalance'
 import { useMemo } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
-import { ChatDock } from '@/components/chat/ChatDock'
+import { ChatDeliverySync } from '@/components/chat/ChatDeliverySync'
 import { useClinicaAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { useClinicas } from '@/hooks/useCadastros'
+import { useChatUnreadCount } from '@/hooks/useChat'
+import { useDesdeCadastroLabel } from '@/hooks/useDesdeCadastroLabel'
+import { shortClinicaDisplayName } from '@/utils/clinicaDisplayName'
 import { stripDemoRouteBase } from '@/utils/portalPaths'
 import { SidebarRailToggle } from '@/layouts/SidebarRailToggle'
 import {
@@ -52,6 +57,13 @@ const MENU_ITEMS = [
     icon: <AccountBalanceIcon />,
     end: true,
   },
+  {
+    path: '/clinica/bate-papo',
+    label: 'Bate-papo',
+    icon: <ChatBubbleOutlineRoundedIcon />,
+    end: true,
+    chat: true,
+  },
 ] as const
 
 function isMenuPathActive(pathname: string, itemPath: string): boolean {
@@ -74,6 +86,9 @@ function isMenuPathActive(pathname: string, itemPath: string): boolean {
   if (itemPath === '/clinica/timelines') {
     return path.startsWith('/clinica/timeline')
   }
+  if (itemPath === '/clinica/bate-papo') {
+    return path === '/clinica/bate-papo' || path.startsWith('/clinica/bate-papo/')
+  }
   return path === itemPath || path.startsWith(`${itemPath}/`)
 }
 
@@ -91,10 +106,22 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const { collapsed, toggle, width } = useSidebarRail(DRAWER_WIDTH)
   const railCollapsed = collapsed && !isMobile
+  const { data: chatUnread = 0 } = useChatUnreadCount()
+  const loggedLabel = user
+    ? user.posto
+      ? `${user.posto} ${user.nome}`
+      : user.nome
+    : ''
+  const { desdeLabel, setorNome } = useDesdeCadastroLabel({
+    enabled: Boolean(user),
+    isGestorRole: false,
+    displayName: loggedLabel,
+  })
 
   const clinica = clinicas.find((c) => c.id === user?.clinicaId)
   const isMedicamento =
     user?.perfil === 'MEDICAMENTO' || clinica?.tipo === 'medicamento'
+  const setorExibido = shortClinicaDisplayName(clinica?.nome || setorNome || '')
 
   const menuItems = useMemo(
     () =>
@@ -142,12 +169,20 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
       {user && !railCollapsed ? (
         <Box sx={{ px: 2.25, py: 1.75, flexShrink: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 600, letterSpacing: '-0.015em' }}>
-            Usuário logado: {user.posto ? `${user.posto} ${user.nome}` : user.nome}
+            Usuário logado: {loggedLabel}
           </Typography>
-          {clinica?.nome ? (
+          {setorExibido ? (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.35 }}>
-              {clinica.nome}
+              {setorExibido}
               {isMedicamento ? ' · Medicamento' : ''}
+            </Typography>
+          ) : null}
+          {desdeLabel ? (
+            <Typography
+              variant="caption"
+              sx={{ display: 'block', mt: 0.35, color: 'text.secondary', letterSpacing: '-0.01em' }}
+            >
+              {desdeLabel}
             </Typography>
           ) : null}
         </Box>
@@ -182,7 +217,19 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
                     justifyContent: 'center',
                   }}
                 >
-                  {item.icon}
+                  {'chat' in item && item.chat ? (
+                    <Badge
+                      color="error"
+                      badgeContent={chatUnread}
+                      invisible={chatUnread < 1}
+                      max={99}
+                      overlap="circular"
+                    >
+                      {item.icon}
+                    </Badge>
+                  ) : (
+                    item.icon
+                  )}
                 </ListItemIcon>
                 {!railCollapsed ? (
                   <ListItemText
@@ -205,7 +252,7 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
             )
           })}
         </List>
-        {!railCollapsed ? <ChatDock /> : null}
+        <ChatDeliverySync />
       </Box>
     </Box>
   )

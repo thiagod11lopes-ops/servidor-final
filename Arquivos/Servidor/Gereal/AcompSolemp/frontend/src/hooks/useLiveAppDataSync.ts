@@ -96,15 +96,28 @@ export function useLiveAppDataSync(): void {
       if (cancelled) return
       unsubscribe = subscribeAppStateRealtime((remote, updatedAtMs) => {
         lastRemoteUpdatedAt.current = new Date(updatedAtMs).toISOString()
-        // Remerge planilhas_livres (tabela SQL) — o blob app_state pode vir sem IMH.
+        // Blob stripa chat/pedidos/etc.: reidratar tabelas normalizadas antes de aplicar.
         void (async () => {
           try {
-            const { mergePlanilhasLivresFromNormalized } = await import(
-              '@/data/persistence/normalized/planilhasLivresSync'
+            const { APP_DATA_SEED_VERSION } = await import('@/data/persistence/types')
+            const { hydrateAppDataFromCloudSnapshot } = await import(
+              '@/data/persistence/normalized/hydrateNormalized'
             )
-            applyRemoteAppData(await mergePlanilhasLivresFromNormalized(remote))
+            const hydrated = await hydrateAppDataFromCloudSnapshot({
+              version: APP_DATA_SEED_VERSION,
+              payload: JSON.stringify(remote),
+              updatedAt: new Date(updatedAtMs).toISOString(),
+            })
+            applyRemoteAppData(hydrated)
           } catch {
-            applyRemoteAppData(remote)
+            try {
+              const { mergePlanilhasLivresFromNormalized } = await import(
+                '@/data/persistence/normalized/planilhasLivresSync'
+              )
+              applyRemoteAppData(await mergePlanilhasLivresFromNormalized(remote))
+            } catch {
+              applyRemoteAppData(remote)
+            }
           }
           invalidateLiveQueries(queryClient)
         })()
