@@ -1,8 +1,8 @@
 name: Deploy GitHub Pages
 
-# Pages só funciona se o repositório for público (plano free) ou com plano pago.
-# Enquanto servidor-final estiver privado, rode manualmente após habilitar Pages.
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
