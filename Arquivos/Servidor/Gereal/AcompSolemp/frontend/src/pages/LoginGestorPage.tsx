@@ -9,7 +9,6 @@ import {
   FormControlLabel,
   IconButton,
   InputAdornment,
-  Switch,
   TextField,
   Typography,
 } from '@mui/material'
@@ -22,7 +21,6 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { ForgotPasswordButton } from '@/components/auth/ForgotPasswordLink'
 import { useAuth, useGestorAuth } from '@/contexts/AuthContext'
-import { useThemeMode } from '@/contexts/ThemeContext'
 import { authService } from '@/services/authService'
 import {
   fetchUsuariosHnmdLoginOptions,
@@ -66,7 +64,6 @@ function isPlausibleHnmdLoginInput(raw: string): boolean {
 export default function LoginGestorPage() {
   const { logout } = useGestorAuth()
   const { loginHnmdWithPassword, claimHnmdAccessAndLogin } = useAuth()
-  const { dashboardLook, setDashboardLook } = useThemeMode()
   const isSupabase = useSupabaseDataSource()
   const navigate = useNavigate()
   const location = useLocation()
@@ -404,73 +401,6 @@ export default function LoginGestorPage() {
     />
   )
 
-  const dashboardLookSwitch = (
-    <Box
-      sx={{
-        mt: 1.5,
-        mb: 0.75,
-        width: '100%',
-        borderRadius: 2,
-        border: '1px solid',
-        borderColor: dashboardLook ? 'primary.main' : 'divider',
-        bgcolor: dashboardLook ? 'rgba(85, 139, 113, 0.12)' : 'rgba(85, 139, 113, 0.05)',
-        boxShadow: dashboardLook ? '0 0 0 1px rgba(85, 139, 113, 0.18)' : 'none',
-      }}
-    >
-      <FormControlLabel
-        sx={{
-          m: 0,
-          py: 1.25,
-          px: 1.5,
-          width: '100%',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 1,
-          ml: 0,
-          mr: 0,
-        }}
-        labelPlacement="start"
-        control={
-          <Switch
-            checked={dashboardLook}
-            onChange={(e) => setDashboardLook(e.target.checked)}
-            disabled={submitting}
-            color="primary"
-            inputProps={{ 'aria-label': 'Modo escuro — aparência do Dashboard' }}
-          />
-        }
-        label={
-          <Box sx={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
-            <Typography
-              variant="body2"
-              sx={{
-                fontWeight: 700,
-                lineHeight: 1.35,
-                letterSpacing: '-0.01em',
-                color: 'text.primary',
-              }}
-            >
-              Modo escuro — aparência do Dashboard
-            </Typography>
-            <Typography
-              variant="caption"
-              sx={{
-                display: 'block',
-                lineHeight: 1.45,
-                mt: 0.25,
-                color: 'text.secondary',
-                fontWeight: 500,
-              }}
-            >
-              Substitui o tema escuro pelo fundo e o visual do painel do servidor, com texto
-              branco e cards transparentes.
-            </Typography>
-          </Box>
-        }
-      />
-    </Box>
-  )
-
   return (
     <Box>
       <Box sx={{ display: 'flex', justifyContent: 'center', mb: 2 }}>
@@ -675,7 +605,6 @@ export default function LoginGestorPage() {
               <ForgotPasswordButton emailHint={login} variant="link" fullWidth={false} />
             </Box>
             {trustCheckbox}
-            {dashboardLookSwitch}
             <Button
               fullWidth
               variant="contained"
@@ -962,7 +891,6 @@ export default function LoginGestorPage() {
                   }}
                 />
                 {trustCheckbox}
-                {dashboardLookSwitch}
                 <Button
                   fullWidth
                   variant="contained"
