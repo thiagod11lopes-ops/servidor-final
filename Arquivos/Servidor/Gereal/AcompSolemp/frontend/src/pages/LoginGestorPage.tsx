@@ -436,7 +436,7 @@ export default function LoginGestorPage() {
             onChange={(e) => setDashboardLook(e.target.checked)}
             disabled={submitting}
             color="primary"
-            inputProps={{ 'aria-label': 'Aparência do Dashboard' }}
+            inputProps={{ 'aria-label': 'Modo escuro — aparência do Dashboard' }}
           />
         }
         label={
@@ -450,7 +450,7 @@ export default function LoginGestorPage() {
                 color: 'text.primary',
               }}
             >
-              Aparência do Dashboard
+              Modo escuro — aparência do Dashboard
             </Typography>
             <Typography
               variant="caption"
@@ -462,8 +462,8 @@ export default function LoginGestorPage() {
                 fontWeight: 500,
               }}
             >
-              Ativa o fundo e o visual do painel do servidor neste sistema, com texto sempre
-              legível.
+              Substitui o tema escuro pelo fundo e o visual do painel do servidor, com texto
+              branco e cards transparentes.
             </Typography>
           </Box>
         }

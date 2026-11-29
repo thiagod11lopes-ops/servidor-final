@@ -4,4 +4,6 @@ export {
   dashboardLookTokens,
   getDashboardGradientBg,
 } from './tokens'
-export { darkTheme, lightTheme, dashboardTheme } from './theme'
+export { lightTheme, dashboardTheme } from './theme'
+/** @deprecated O modo escuro passou a ser dashboardTheme (aparência do login). */
+export { dashboardTheme as darkTheme } from './theme'

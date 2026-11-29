@@ -44,7 +44,7 @@ interface TopBarProps {
 export function TopBar({ onMenuClick }: TopBarProps) {
   const { user, logout } = useGestorAuth()
   const { demoMode } = useAuth()
-  const { mode, toggleTheme, dashboardLook, setDashboardLook } = useThemeMode()
+  const { mode, toggleTheme, dashboardLook } = useThemeMode()
   const { demoBannerHeight, mapPath, isDemo } = usePortalPaths()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -155,18 +155,12 @@ export function TopBar({ onMenuClick }: TopBarProps) {
           <Tooltip
             title={
               dashboardLook
-                ? 'Desativar aparência do Dashboard'
-                : 'Alternar tema'
+                ? 'Voltar ao modo claro'
+                : 'Ativar aparência do Dashboard'
             }
           >
-            <IconButton
-              onClick={() => {
-                if (dashboardLook) setDashboardLook(false)
-                else toggleTheme()
-              }}
-              color="inherit"
-            >
-              {dashboardLook || mode === 'dark' ? <Brightness7Icon /> : <Brightness4Icon />}
+            <IconButton onClick={toggleTheme} color="inherit">
+              {mode === 'dark' ? <Brightness7Icon /> : <Brightness4Icon />}
             </IconButton>
           </Tooltip>
           <NotificationPanel excludeTipos={TIPOS_NOTIFICACAO_REVERSAO} />

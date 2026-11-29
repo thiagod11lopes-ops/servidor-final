@@ -18,16 +18,17 @@
   --premium-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
 }
 
+/* Modo escuro = aparência do Dashboard (mesmo visual da chave no login) */
 [data-theme='dark'] {
-  --premium-bg: #0c0c0d;
-  --premium-card: #1c1c1e;
-  --premium-border: rgba(255, 255, 255, 0.08);
-  --premium-border-strong: rgba(255, 255, 255, 0.14);
-  --premium-text: #f5f5f7;
-  --premium-muted: #a1a1a6;
-  --premium-primary: #558b71;
-  --premium-line: #3a3a3c;
-  --premium-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --premium-bg: #07110e;
+  --premium-card: transparent;
+  --premium-border: rgba(255, 255, 255, 0.34);
+  --premium-border-strong: rgba(255, 255, 255, 0.48);
+  --premium-text: #ffffff;
+  --premium-muted: #f2f8f4;
+  --premium-primary: #6fa88a;
+  --premium-line: rgba(255, 255, 255, 0.28);
+  --premium-shadow: none;
 }
 
 /* Aparência do Dashboard: contraste alto para tipografia sempre legível */
