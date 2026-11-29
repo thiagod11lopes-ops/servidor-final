@@ -22,9 +22,12 @@ import type { ReactNode } from 'react'
 import type { IndenizadoMensalOrigem } from '@/utils/totalIndenizado'
 import { formatCurrency } from '@/utils/format'
 import {
+  DASHBOARD_LOOK_CARD_CLASS,
   dashboardCardIconOffsetSx,
-  dashboardCardShellSx,
-  dashboardCardTitleSx,
+  useDashboardCardShellSx,
+  useDashboardCardTitleSx,
+  useDashboardCardValueSx,
+  useDashboardLookActive,
 } from '@/components/dashboard/dashboardCardStyles'
 import { premiumTokens } from '@/theme/tokens'
 
@@ -41,11 +44,16 @@ function ValorOrigemCard({
   accent: string
   icon: ReactNode
 }) {
+  const shellSx = useDashboardCardShellSx()
+  const titleSx = useDashboardCardTitleSx()
+  const valueSx = useDashboardCardValueSx()
+  const dashboardLook = useDashboardLookActive()
+
   return (
-    <Card sx={dashboardCardShellSx}>
+    <Card className={DASHBOARD_LOOK_CARD_CLASS} sx={shellSx}>
       <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <Typography sx={dashboardCardTitleSx}>{title}</Typography>
+          <Typography sx={titleSx}>{title}</Typography>
           <Box
             sx={{
               width: 40,
@@ -54,10 +62,10 @@ function ValorOrigemCard({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              bgcolor: alpha(accent, 0.14),
-              color: accent,
-              border: `1px solid ${alpha(accent, 0.28)}`,
-              boxShadow: '0 2px 8px rgba(63, 107, 86, 0.12)',
+              bgcolor: dashboardLook ? 'rgba(255,255,255,0.12)' : alpha(accent, 0.14),
+              color: dashboardLook ? '#FFFFFF' : accent,
+              border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.35)' : alpha(accent, 0.28)}`,
+              boxShadow: dashboardLook ? 'none' : '0 2px 8px rgba(63, 107, 86, 0.12)',
               ...dashboardCardIconOffsetSx,
             }}
           >
@@ -65,19 +73,15 @@ function ValorOrigemCard({
           </Box>
         </Box>
 
-        <Typography
-          variant="h5"
-          sx={{
-            fontWeight: 800,
-            letterSpacing: '-0.03em',
-            color: premiumTokens.primaryDark,
-            wordBreak: 'break-word',
-          }}
-        >
+        <Typography variant="h5" sx={{ ...valueSx, wordBreak: 'break-word' }}>
           {formatCurrency(value)}
         </Typography>
 
-        <Typography variant="caption" color="text.secondary" sx={{ mt: 'auto' }}>
+        <Typography
+          variant="caption"
+          color={dashboardLook ? undefined : 'text.secondary'}
+          sx={{ mt: 'auto', color: dashboardLook ? '#FFFFFF' : undefined }}
+        >
           {description}
         </Typography>
       </CardContent>
@@ -115,11 +119,15 @@ export function IndenizadoMensalComparativoCard({
   serie: IndenizadoMensalOrigem[]
 }) {
   const theme = useTheme()
+  const shellSx = useDashboardCardShellSx()
+  const titleSx = useDashboardCardTitleSx()
+  const dashboardLook = useDashboardLookActive()
   const opmeColor = premiumTokens.primaryDark
   const pmeColor = premiumTokens.orange
+  const tickFill = dashboardLook ? '#FFFFFF' : theme.palette.text.secondary
 
   return (
-    <Card sx={dashboardCardShellSx}>
+    <Card className={DASHBOARD_LOOK_CARD_CLASS} sx={shellSx}>
       <CardContent
         sx={{
           height: '100%',
@@ -129,10 +137,14 @@ export function IndenizadoMensalComparativoCard({
           minHeight: 280,
         }}
       >
-        <Typography sx={dashboardCardTitleSx}>
+        <Typography sx={titleSx}>
           Indenizado mensal — OPME × PME
         </Typography>
-        <Typography variant="caption" color="text.secondary">
+        <Typography
+          variant="caption"
+          color={dashboardLook ? undefined : 'text.secondary'}
+          sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+        >
           Valor total indenizado no mês: clínicas (OPME) e medicamento (PME)
         </Typography>
 
@@ -146,7 +158,11 @@ export function IndenizadoMensalComparativoCard({
                 justifyContent: 'center',
               }}
             >
-              <Typography variant="body2" color="text.secondary">
+              <Typography
+                variant="body2"
+                color={dashboardLook ? undefined : 'text.secondary'}
+                sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+              >
                 Sem valores indenizados para comparar.
               </Typography>
             </Box>
@@ -156,7 +172,7 @@ export function IndenizadoMensalComparativoCard({
                 <CartesianGrid strokeDasharray="3 3" stroke={alpha(theme.palette.divider, 0.6)} />
                 <XAxis
                   dataKey="mes"
-                  tick={{ fontSize: 11, fill: theme.palette.text.secondary }}
+                  tick={{ fontSize: 11, fill: tickFill }}
                   interval="preserveStartEnd"
                 />
                 <YAxis

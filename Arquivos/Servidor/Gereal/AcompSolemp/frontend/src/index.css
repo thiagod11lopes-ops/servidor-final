@@ -71,6 +71,28 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Cards do Dashboard / Balanço: transparentes com tipografia branca */
+[data-dashboard-look='on'] .dash-look-card,
+[data-dashboard-look='on'] .dash-look-card.MuiCard-root,
+[data-dashboard-look='on'] .dash-look-card .MuiPaper-root {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  color: #ffffff !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  box-shadow: none !important;
+}
+
+[data-dashboard-look='on'] .dash-look-card .MuiTypography-root,
+[data-dashboard-look='on'] .dash-look-card .MuiCardContent-root,
+[data-dashboard-look='on'] .dash-look-card .MuiFormHelperText-root {
+  color: #ffffff !important;
+}
+
+[data-dashboard-look='on'] .dash-look-card svg text {
+  fill: #ffffff !important;
+}
+
 body {
   margin: 0;
   min-height: 100vh;

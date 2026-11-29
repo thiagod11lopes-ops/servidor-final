@@ -1,8 +1,10 @@
 import { Box, Card, CardActionArea, CardContent, Typography, keyframes } from '@mui/material'
 import { useEffect, useId, useMemo, useState } from 'react'
 import {
-  dashboardCardShellSx,
-  dashboardCardTitleSx,
+  DASHBOARD_LOOK_CARD_CLASS,
+  useDashboardCardShellSx,
+  useDashboardCardTitleSx,
+  useDashboardLookActive,
 } from '@/components/dashboard/dashboardCardStyles'
 import { premiumTokens } from '@/theme/tokens'
 
@@ -83,6 +85,9 @@ export function ConcluidosCard({
   tempoMedioDias,
   onClick,
 }: ConcluidosCardProps) {
+  const shellSx = useDashboardCardShellSx()
+  const titleSx = useDashboardCardTitleSx()
+  const dashboardLook = useDashboardLookActive()
   const uid = useId().replace(/:/g, '')
   const shadowId = `concluidos-shadow-${uid}`
   const gOuter = `concluidos-g-outer-${uid}`
@@ -125,7 +130,7 @@ export function ConcluidosCard({
         overflow: 'hidden',
       }}
     >
-      <Typography sx={[dashboardCardTitleSx, { flexShrink: 0, mb: 0.5 }]}>
+      <Typography sx={[titleSx, { flexShrink: 0, mb: 0.5 }]}>
         Processos Concluídos
       </Typography>
       <Box
@@ -219,7 +224,7 @@ export function ConcluidosCard({
           x={CX}
           y={CY + 8}
           textAnchor="middle"
-          fill={premiumTokens.primaryDark}
+          fill={dashboardLook ? '#FFFFFF' : premiumTokens.primaryDark}
           style={{
             fontSize: 36,
             fontWeight: 800,
@@ -234,7 +239,7 @@ export function ConcluidosCard({
   )
 
   return (
-    <Card sx={dashboardCardShellSx}>
+    <Card className={DASHBOARD_LOOK_CARD_CLASS} sx={shellSx}>
       {onClick ? (
         <CardActionArea
           onClick={onClick}

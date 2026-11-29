@@ -1,9 +1,12 @@
 import { Card, CardActionArea, CardContent, Typography, Box, alpha, useTheme } from '@mui/material'
 import type { ReactNode } from 'react'
 import {
+  DASHBOARD_LOOK_CARD_CLASS,
   dashboardCardIconOffsetSx,
-  dashboardCardShellSx,
-  dashboardCardTitleSx,
+  useDashboardCardShellSx,
+  useDashboardCardTitleSx,
+  useDashboardCardValueSx,
+  useDashboardLookActive,
 } from '@/components/dashboard/dashboardCardStyles'
 import { premiumTokens } from '@/theme/tokens'
 
@@ -22,6 +25,10 @@ interface KpiCardProps {
 export function KpiCard({ title, value, subtitle, icon, color, trend, onClick, dense }: KpiCardProps) {
   const theme = useTheme()
   const accent = color ?? theme.palette.primary.main
+  const shellSx = useDashboardCardShellSx()
+  const titleSx = useDashboardCardTitleSx()
+  const valueSx = useDashboardCardValueSx()
+  const dashboardLook = useDashboardLookActive()
 
   const content = (
     <CardContent
@@ -34,17 +41,13 @@ export function KpiCard({ title, value, subtitle, icon, color, trend, onClick, d
     >
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: dense ? 1.25 : 1.5 }}>
         <Box sx={{ minWidth: 0, flex: 1, ...(dense ? { containerType: 'inline-size' } : null) }}>
-          <Typography sx={dense ? { ...dashboardCardTitleSx, fontSize: '1rem' } : dashboardCardTitleSx}>
-            {title}
-          </Typography>
+          <Typography sx={dense ? { ...titleSx, fontSize: '1rem' } : titleSx}>{title}</Typography>
           <Typography
             variant={dense ? 'h5' : 'h4'}
             sx={{
-              fontWeight: 800,
-              letterSpacing: '-0.03em',
+              ...valueSx,
               mt: dense ? 0.75 : 0.75,
               mb: dense ? 0 : 0.5,
-              color: premiumTokens.primaryDark,
               ...(dense
                 ? { fontSize: 'clamp(1rem, 14cqi, 1.7rem)', lineHeight: 1.1, whiteSpace: 'nowrap' }
                 : null),
@@ -53,12 +56,20 @@ export function KpiCard({ title, value, subtitle, icon, color, trend, onClick, d
             {value}
           </Typography>
           {subtitle && (
-            <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            <Typography
+              variant="caption"
+              color={dashboardLook ? undefined : 'text.secondary'}
+              sx={{ display: 'block', color: dashboardLook ? '#FFFFFF' : undefined }}
+            >
               {subtitle}
             </Typography>
           )}
           {trend && (
-            <Typography variant="caption" color="success.main" sx={{ display: 'block', mt: 1 }}>
+            <Typography
+              variant="caption"
+              color={dashboardLook ? undefined : 'success.main'}
+              sx={{ display: 'block', mt: 1, color: dashboardLook ? '#FFFFFF' : undefined }}
+            >
               {trend}
             </Typography>
           )}
@@ -72,11 +83,11 @@ export function KpiCard({ title, value, subtitle, icon, color, trend, onClick, d
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              bgcolor: alpha(accent, 0.14),
-              color: accent,
-              border: `1px solid ${alpha(accent, 0.28)}`,
+              bgcolor: dashboardLook ? 'rgba(255,255,255,0.12)' : alpha(accent, 0.14),
+              color: dashboardLook ? '#FFFFFF' : accent,
+              border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.35)' : alpha(accent, 0.28)}`,
               flexShrink: 0,
-              boxShadow: '0 2px 8px rgba(63, 107, 86, 0.12)',
+              boxShadow: dashboardLook ? 'none' : '0 2px 8px rgba(63, 107, 86, 0.12)',
               ...(dense ? { '& svg': { fontSize: 26 } } : dashboardCardIconOffsetSx),
             }}
           >
@@ -89,15 +100,21 @@ export function KpiCard({ title, value, subtitle, icon, color, trend, onClick, d
 
   return (
     <Card
+      className={DASHBOARD_LOOK_CARD_CLASS}
       sx={
         dense
           ? {
-              ...dashboardCardShellSx,
+              ...shellSx,
               '&:hover': onClick
-                ? { transform: 'translateY(-2px)', boxShadow: '0 12px 28px rgba(63, 107, 86, 0.2)' }
-                : { transform: 'none', boxShadow: dashboardCardShellSx.boxShadow },
+                ? {
+                    transform: 'translateY(-2px)',
+                    boxShadow: dashboardLook
+                      ? '0 10px 28px rgba(0, 0, 0, 0.28)'
+                      : '0 12px 28px rgba(63, 107, 86, 0.2)',
+                  }
+                : { transform: 'none', boxShadow: shellSx.boxShadow },
             }
-          : dashboardCardShellSx
+          : shellSx
       }
     >
       {onClick ? (

@@ -8,9 +8,12 @@ import {
 } from '@mui/material'
 import PendingActionsIcon from '@mui/icons-material/PendingActions'
 import {
+  DASHBOARD_LOOK_CARD_CLASS,
   dashboardCardIconOffsetSx,
-  dashboardCardShellSx,
-  dashboardCardTitleSx,
+  useDashboardCardShellSx,
+  useDashboardCardTitleSx,
+  useDashboardCardValueSx,
+  useDashboardLookActive,
 } from '@/components/dashboard/dashboardCardStyles'
 import { premiumTokens } from '@/theme/tokens'
 import { formatCurrency } from '@/utils/format'
@@ -30,25 +33,25 @@ interface EmAndamentoCardProps {
 }
 
 export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardProps) {
-  const accent = premiumTokens.primaryDark
+  const shellSx = useDashboardCardShellSx()
+  const titleSx = useDashboardCardTitleSx()
+  const valueSx = useDashboardCardValueSx()
+  const dashboardLook = useDashboardLookActive()
+  const accent = dashboardLook ? '#FFFFFF' : premiumTokens.primaryDark
 
   const content = (
     <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Box>
-          <Typography sx={dashboardCardTitleSx}>Em Andamento</Typography>
-          <Typography
-            variant="h4"
-            sx={{
-              fontWeight: 800,
-              letterSpacing: '-0.03em',
-              mt: 0.75,
-              color: premiumTokens.primaryDark,
-            }}
-          >
+          <Typography sx={titleSx}>Em Andamento</Typography>
+          <Typography variant="h4" sx={{ ...valueSx, mt: 0.75 }}>
             {total}
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            color={dashboardLook ? undefined : 'text.secondary'}
+            sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+          >
             {total === 1 ? 'PED ativo na timeline' : 'PEDs ativos na timeline'}
           </Typography>
         </Box>
@@ -60,9 +63,9 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            bgcolor: alpha(accent, 0.12),
+            bgcolor: dashboardLook ? 'rgba(255,255,255,0.12)' : alpha(accent, 0.12),
             color: accent,
-            border: `1px solid ${alpha(accent, 0.2)}`,
+            border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.35)' : alpha(accent, 0.2)}`,
             flexShrink: 0,
             ...dashboardCardIconOffsetSx,
           }}
@@ -72,11 +75,18 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
       </Box>
 
       <Box sx={{ flex: 1, minHeight: 0 }}>
-        <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+        <Typography
+          variant="subtitle2"
+          sx={{ fontWeight: 700, mb: 1, color: dashboardLook ? '#FFFFFF' : undefined }}
+        >
           Nos cards da timeline
         </Typography>
         {porEtapa.length === 0 ? (
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            color={dashboardLook ? undefined : 'text.secondary'}
+            sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+          >
             Nenhum PED ativo no momento.
           </Typography>
         ) : (
@@ -107,12 +117,15 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
                   px: 1.25,
                   py: 0.75,
                   borderRadius: 1.5,
-                  bgcolor: alpha(accent, 0.06),
-                  border: `1px solid ${alpha(accent, 0.14)}`,
+                  bgcolor: dashboardLook ? 'rgba(255,255,255,0.08)' : alpha(premiumTokens.primaryDark, 0.06),
+                  border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.28)' : alpha(premiumTokens.primaryDark, 0.14)}`,
                 }}
               >
                 <Box sx={{ minWidth: 0 }}>
-                  <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                  <Typography
+                    variant="body2"
+                    sx={{ fontWeight: 600, color: dashboardLook ? '#FFFFFF' : undefined }}
+                  >
                     {item.etapa}
                   </Typography>
                   {item.valor != null && item.valor > 0 ? (
@@ -146,7 +159,11 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
       </Box>
 
       {onClick && (
-        <Typography variant="caption" color="text.secondary">
+        <Typography
+          variant="caption"
+          color={dashboardLook ? undefined : 'text.secondary'}
+          sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+        >
           Clique para ver a lista completa
         </Typography>
       )}
@@ -154,7 +171,7 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
   )
 
   return (
-    <Card sx={dashboardCardShellSx}>
+    <Card className={DASHBOARD_LOOK_CARD_CLASS} sx={shellSx}>
       {onClick ? (
         <CardActionArea
           onClick={onClick}

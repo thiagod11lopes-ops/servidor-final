@@ -50,6 +50,10 @@ import {
   presetRange,
   type PeriodoPreset,
 } from '@/utils/periodoPresets'
+import {
+  DASHBOARD_LOOK_CARD_CLASS,
+  useDashboardLookActive,
+} from '@/components/dashboard/dashboardCardStyles'
 import { premiumTokens } from '@/theme/tokens'
 
 type Preset = PeriodoPreset
@@ -76,23 +80,42 @@ function ChartCard({
   children: ReactNode
 }) {
   const theme = useTheme()
+  const dashboardLook = useDashboardLookActive()
   return (
     <Card
+      className={DASHBOARD_LOOK_CARD_CLASS}
       elevation={0}
       sx={{
         height,
         borderRadius: 3,
-        border: `1px solid ${alpha(theme.palette.divider, 0.7)}`,
-        background: `linear-gradient(165deg, ${alpha(premiumTokens.primary, 0.04)} 0%, ${theme.palette.background.paper} 42%)`,
+        border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.34)' : alpha(theme.palette.divider, 0.7)}`,
+        background: dashboardLook
+          ? 'transparent'
+          : `linear-gradient(165deg, ${alpha(premiumTokens.primary, 0.04)} 0%, ${theme.palette.background.paper} 42%)`,
+        backgroundImage: dashboardLook ? 'none' : undefined,
+        boxShadow: 'none',
+        color: dashboardLook ? '#FFFFFF' : undefined,
+        backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
         overflow: 'hidden',
       }}
     >
       <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', pb: '16px !important' }}>
-        <Typography variant="subtitle1" sx={{ fontWeight: 700, letterSpacing: '-0.01em' }}>
+        <Typography
+          variant="subtitle1"
+          sx={{
+            fontWeight: 700,
+            letterSpacing: '-0.01em',
+            color: dashboardLook ? '#FFFFFF' : undefined,
+          }}
+        >
           {title}
         </Typography>
         {subtitle && (
-          <Typography variant="caption" color="text.secondary" sx={{ mb: 1 }}>
+          <Typography
+            variant="caption"
+            color={dashboardLook ? undefined : 'text.secondary'}
+            sx={{ mb: 1, color: dashboardLook ? '#FFFFFF' : undefined }}
+          >
             {subtitle}
           </Typography>
         )}
@@ -113,20 +136,27 @@ function KpiTile({
   hint?: string
   accent: string
 }) {
+  const dashboardLook = useDashboardLookActive()
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35 }}
       style={{ height: '100%' }}
+      className={DASHBOARD_LOOK_CARD_CLASS}
     >
       <Box
         sx={{
           height: '100%',
           p: 2,
           borderRadius: 3,
-          border: `1px solid ${alpha(accent, 0.25)}`,
-          background: `linear-gradient(145deg, ${alpha(accent, 0.12)} 0%, ${alpha('#fff', 0.9)} 55%)`,
+          border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.34)' : alpha(accent, 0.25)}`,
+          background: dashboardLook
+            ? 'transparent'
+            : `linear-gradient(145deg, ${alpha(accent, 0.12)} 0%, ${alpha('#fff', 0.9)} 55%)`,
+          backgroundImage: dashboardLook ? 'none' : undefined,
+          color: dashboardLook ? '#FFFFFF' : undefined,
+          backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
           position: 'relative',
           overflow: 'hidden',
         }}
@@ -139,20 +169,37 @@ function KpiTile({
             width: 80,
             height: 80,
             borderRadius: '50%',
-            background: alpha(accent, 0.15),
+            background: dashboardLook ? 'rgba(255,255,255,0.08)' : alpha(accent, 0.15),
           }}
         />
         <Typography
           variant="caption"
-          sx={{ fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'text.secondary' }}
+          sx={{
+            fontWeight: 700,
+            letterSpacing: '0.08em',
+            textTransform: 'uppercase',
+            color: dashboardLook ? '#FFFFFF' : 'text.secondary',
+          }}
         >
           {label}
         </Typography>
-        <Typography variant="h5" sx={{ fontWeight: 800, mt: 0.5, letterSpacing: '-0.02em', color: accent }}>
+        <Typography
+          variant="h5"
+          sx={{
+            fontWeight: 800,
+            mt: 0.5,
+            letterSpacing: '-0.02em',
+            color: dashboardLook ? '#FFFFFF' : accent,
+          }}
+        >
           {value}
         </Typography>
         {hint && (
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            color={dashboardLook ? undefined : 'text.secondary'}
+            sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+          >
             {hint}
           </Typography>
         )}
@@ -179,6 +226,11 @@ export default function GestorBalancoPage({
   metricsEnabled = true,
 }: GestorBalancoPageProps = {}) {
   const theme = useTheme()
+  const dashboardLook = useDashboardLookActive()
+  const chartTick = {
+    fontSize: 11,
+    fill: dashboardLook ? '#FFFFFF' : theme.palette.text.secondary,
+  }
   const { data: metrics, isLoading, isError } = useDashboardMetrics(clinicaId, metricsEnabled)
   const [preset, setPreset] = useState<Preset>('12m')
   const [dataInicio, setDataInicio] = useState(() => presetRange('12m').inicio)
@@ -267,12 +319,18 @@ export default function GestorBalancoPage({
       )}
 
       <Card
+        className={DASHBOARD_LOOK_CARD_CLASS}
         elevation={0}
         sx={{
           mb: 3,
           borderRadius: 3,
-          border: `1px solid ${theme.palette.divider}`,
-          background: `linear-gradient(120deg, ${alpha(premiumTokens.primary, 0.06)}, transparent 50%)`,
+          border: `1px solid ${dashboardLook ? 'rgba(255,255,255,0.34)' : theme.palette.divider}`,
+          background: dashboardLook
+            ? 'transparent'
+            : `linear-gradient(120deg, ${alpha(premiumTokens.primary, 0.06)}, transparent 50%)`,
+          backgroundImage: dashboardLook ? 'none' : undefined,
+          color: dashboardLook ? '#FFFFFF' : undefined,
+          backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
         }}
       >
         <CardContent>
@@ -285,12 +343,21 @@ export default function GestorBalancoPage({
             }}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-              <AccountBalanceWalletIcon sx={{ color: premiumTokens.primary }} />
+              <AccountBalanceWalletIcon
+                sx={{ color: dashboardLook ? '#FFFFFF' : premiumTokens.primary }}
+              />
               <Box>
-                <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                <Typography
+                  variant="subtitle2"
+                  sx={{ fontWeight: 700, color: dashboardLook ? '#FFFFFF' : undefined }}
+                >
                   Período do balanço
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography
+                  variant="caption"
+                  color={dashboardLook ? undefined : 'text.secondary'}
+                  sx={{ color: dashboardLook ? '#FFFFFF' : undefined }}
+                >
                   {balanco.periodoLabel}
                 </Typography>
               </Box>
@@ -416,9 +483,9 @@ export default function GestorBalancoPage({
                 label={`${s.name}: ${s.value}`}
                 sx={{
                   fontWeight: 600,
-                  borderColor: s.color,
-                  color: s.color,
-                  bgcolor: alpha(s.color, 0.08),
+                  borderColor: dashboardLook ? 'rgba(255,255,255,0.45)' : s.color,
+                  color: dashboardLook ? '#FFFFFF' : s.color,
+                  bgcolor: dashboardLook ? 'transparent' : alpha(s.color, 0.08),
                 }}
                 variant="outlined"
               />
@@ -441,12 +508,12 @@ export default function GestorBalancoPage({
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={alpha(theme.palette.divider, 0.8)} />
-                    <XAxis dataKey="mesLabel" tick={{ fontSize: 11 }} />
-                    <YAxis yAxisId="left" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="mesLabel" tick={chartTick} />
+                    <YAxis yAxisId="left" tick={chartTick} />
                     <YAxis
                       yAxisId="right"
                       orientation="right"
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) =>
                         Number(v) >= 1_000_000
                           ? `${(Number(v) / 1_000_000).toFixed(1)}M`
@@ -575,9 +642,9 @@ export default function GestorBalancoPage({
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke={alpha(theme.palette.divider, 0.8)} />
-                    <XAxis dataKey="mesLabel" tick={{ fontSize: 11 }} />
+                    <XAxis dataKey="mesLabel" tick={chartTick} />
                     <YAxis
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) =>
                         Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)
                       }
@@ -604,7 +671,7 @@ export default function GestorBalancoPage({
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} />
                       <XAxis
                         type="number"
-                        tick={{ fontSize: 11 }}
+                        tick={chartTick}
                         tickFormatter={(v) =>
                           Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)
                         }
@@ -613,7 +680,7 @@ export default function GestorBalancoPage({
                         type="category"
                         dataKey="nome"
                         width={110}
-                        tick={{ fontSize: 11 }}
+                        tick={chartTick}
                         tickFormatter={(v) => String(v).slice(0, 16)}
                       />
                       <Tooltip
@@ -639,14 +706,14 @@ export default function GestorBalancoPage({
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis
                       dataKey="etapa"
-                      tick={{ fontSize: 10 }}
+                      tick={{ ...chartTick, fontSize: 10 }}
                       interval={0}
                       angle={-28}
                       textAnchor="end"
                       height={60}
                       tickFormatter={(v) => String(v).slice(0, 14)}
                     />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <YAxis allowDecimals={false} tick={chartTick} />
                     <Tooltip
                       formatter={(v, name) =>
                         String(name) === 'valor' ? formatCurrency(Number(v)) : Number(v)
@@ -667,11 +734,11 @@ export default function GestorBalancoPage({
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis
                       dataKey="nome"
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) => String(v).slice(0, 18)}
                     />
                     <YAxis
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) =>
                         Number(v) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)
                       }
@@ -717,12 +784,12 @@ export default function GestorBalancoPage({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={metrics.tempoMedioPorEtapa} layout="vertical" margin={{ left: 8, right: 12 }}>
                     <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis type="number" tick={{ fontSize: 11 }} />
+                    <XAxis type="number" tick={chartTick} />
                     <YAxis
                       type="category"
                       dataKey="etapa"
                       width={140}
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) => String(v).slice(0, 18)}
                     />
                     <Tooltip />
@@ -743,14 +810,14 @@ export default function GestorBalancoPage({
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis
                       dataKey="etapa"
-                      tick={{ fontSize: 10 }}
+                      tick={{ ...chartTick, fontSize: 10 }}
                       interval={0}
                       angle={-28}
                       textAnchor="end"
                       height={60}
                       tickFormatter={(v) => String(v).slice(0, 14)}
                     />
-                    <YAxis tick={{ fontSize: 11 }} />
+                    <YAxis tick={chartTick} />
                     <Tooltip />
                     <Legend />
                     <Bar dataKey="mediaDias" name="Média dias" fill={premiumTokens.orange} radius={[8, 8, 0, 0]} maxBarSize={36} />
@@ -769,12 +836,12 @@ export default function GestorBalancoPage({
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={metrics.rankingResponsaveis} layout="vertical" margin={{ left: 8, right: 12 }}>
                     <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <XAxis type="number" allowDecimals={false} tick={chartTick} />
                     <YAxis
                       type="category"
                       dataKey="nome"
                       width={120}
-                      tick={{ fontSize: 11 }}
+                      tick={chartTick}
                       tickFormatter={(v) => String(v).slice(0, 16)}
                     />
                     <Tooltip />
