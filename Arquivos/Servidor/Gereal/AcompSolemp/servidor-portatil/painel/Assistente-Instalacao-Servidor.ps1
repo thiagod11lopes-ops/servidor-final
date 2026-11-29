@@ -39,6 +39,65 @@ function Quote-ProcessArg([string]$Value) {
   return $Value
 }
 
+function Clear-MarkOfTheWeb([string]$Path) {
+  if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return }
+  try { Unblock-File -LiteralPath $Path -ErrorAction SilentlyContinue } catch { }
+  try {
+    $zone = $Path + ':Zone.Identifier'
+    if (Test-Path -LiteralPath $zone) { Remove-Item -LiteralPath $zone -Force -ErrorAction SilentlyContinue }
+  } catch { }
+}
+
+function Clear-PackBlockedFiles {
+  # Arquivos vindos de ZIP/pendrive/internet ficam com "marca da web" e o Windows bloqueia instalacao.
+  $roots = @()
+  if ($script:Instaladores) { $roots += $script:Instaladores }
+  if ($script:PackRoot) { $roots += $script:PackRoot }
+  if ($script:ScriptsDir) { $roots += $script:ScriptsDir }
+  if ($PSScriptRoot) { $roots += $PSScriptRoot }
+  foreach ($root in ($roots | Select-Object -Unique)) {
+    if (-not (Test-Path -LiteralPath $root)) { continue }
+    try {
+      Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -match '\.(exe|msi|cmd|bat|ps1|vbs|msix|appx)$' } |
+        ForEach-Object { Clear-MarkOfTheWeb $_.FullName }
+    } catch { }
+  }
+}
+
+function Get-AppInstallControlHint {
+  # Politica "Configure App Install Control" / Escolher onde obter aplicativos.
+  try {
+    $p = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\SmartScreen' -ErrorAction SilentlyContinue
+    if ($p -and [int]$p.ConfigureAppInstallControlEnabled -eq 1) {
+      $mode = [string]$p.ConfigureAppInstallControl
+      if ($mode -and $mode -ne 'Anywhere') {
+        return "Windows esta restringindo instalacao de aplicativos ($mode). Em Configuracoes > Aplicativos > Configuracoes avancadas de aplicativos > Escolher onde obter aplicativos, selecione Qualquer lugar."
+      }
+    }
+  } catch { }
+  try {
+    $p2 = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -ErrorAction SilentlyContinue
+    # Alguns builds usam AicEnabled = StoreOnly / Recommendations / PreferStore / Anywhere
+    if ($p2 -and $p2.AicEnabled -and [string]$p2.AicEnabled -ne 'Anywhere') {
+      return 'Windows pode estar bloqueando instaladores fora da Microsoft Store. Em Configuracoes > Aplicativos > Configuracoes avancadas de aplicativos > Escolher onde obter aplicativos, selecione Qualquer lugar.'
+    }
+  } catch { }
+  return $null
+}
+
+function Start-PackSetup([string]$SetupPath) {
+  Clear-MarkOfTheWeb $SetupPath
+  $ext = [IO.Path]::GetExtension($SetupPath).ToLowerInvariant()
+  if ($ext -eq '.msi') {
+    $p = Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', (Quote-ProcessArg $SetupPath)) -Wait -PassThru
+    return $p
+  }
+  return (Start-Process -FilePath $SetupPath -Wait -PassThru)
+}
+
+try { Clear-PackBlockedFiles } catch { }
+
 # --- Definicao das etapas (somente acoes reais do pacote) ---
 # hint: o que e automatico vs o que o usuario precisa fazer
 $script:WizardSteps = @(
@@ -191,11 +250,27 @@ function Invoke-StepInstaller {
     Set-StepUi $Id 'error' ("Instalador nao encontrado em:`n{0}" -f $script:Instaladores)
     return $false
   }
-  Set-StepUi $Id 'running' ("Abrindo instalador: {0}`nConclua a janela e aguarde…" -f (Split-Path $setup -Leaf))
+  Clear-MarkOfTheWeb $setup
+  $hint = Get-AppInstallControlHint
+  $msg = ("Abrindo instalador: {0}`nConclua a janela e aguarde…" -f (Split-Path $setup -Leaf))
+  if ($hint) { $msg = $msg + "`n`n" + $hint }
+  Set-StepUi $Id 'running' $msg
   try {
-    Start-Process -FilePath $setup -Wait
+    $proc = Start-PackSetup $setup
+    if ($proc -and $proc.ExitCode -in @(1602, 1603, 1619, 1620, 1633, 3010)) {
+      # 1602=cancelado; 1603=erro fatal; 1619/1620=pacote; 1633=plataforma; 3010=reboot
+      if ($proc.ExitCode -eq 1602) {
+        Set-StepUi $Id 'error' ("Instalacao cancelada ou bloqueada pelo Windows.`n{0}" -f $(if ($hint) { $hint } else { 'Em Configuracoes > Aplicativos > Configuracoes avancadas de aplicativos > Escolher onde obter aplicativos, selecione Qualquer lugar. Depois use Tentar de novo.' }))
+        return $false
+      }
+    }
   } catch {
-    Set-StepUi $Id 'error' $_.Exception.Message
+    $err = $_.Exception.Message
+    if ($hint) { $err = $err + "`n`n" + $hint }
+    else {
+      $err = $err + "`n`nSe o Windows bloqueou: Configuracoes > Aplicativos > Configuracoes avancadas de aplicativos > Escolher onde obter aplicativos > Qualquer lugar."
+    }
+    Set-StepUi $Id 'error' $err
     return $false
   }
   if (& $AlreadyOk) {
@@ -206,7 +281,12 @@ function Invoke-StepInstaller {
     Set-StepUi $Id 'ok' 'Instalador concluido (inicie o Docker se ainda nao estiver Ready)'
     return $true
   }
-  Set-StepUi $Id 'error' ("Ainda nao detectado apos o instalador. Reinicie o PC se o {0} pediu, depois use Tentar de novo." -f $Nome)
+  $fail = ("Ainda nao detectado apos o instalador. Reinicie o PC se o {0} pediu, depois use Tentar de novo." -f $Nome)
+  if ($hint) { $fail = $fail + "`n`n" + $hint }
+  else {
+    $fail = $fail + "`n`nSe o Windows bloqueou a instalacao: Configuracoes > Aplicativos > Configuracoes avancadas de aplicativos > Escolher onde obter aplicativos > Qualquer lugar."
+  }
+  Set-StepUi $Id 'error' $fail
   return $false
 }
 

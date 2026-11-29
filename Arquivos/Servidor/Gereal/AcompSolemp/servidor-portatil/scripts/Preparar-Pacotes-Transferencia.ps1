@@ -190,7 +190,7 @@ New-PackShortcut -LnkPath (Join-Path $dstServidor 'Instalar Servidor.lnk') -Targ
   'Copie esta pasta INTEIRA para o PC que sera o servidor.'
   ''
   '1) Duplo clique em "Instalar Servidor"'
-  '2) Senha: Marinha'
+  '2) Siga o assistente de instalacao'
   '3) Siga o assistente (Docker, Node, rede, HTTPS, Dashboard)'
   '4) Ao final, use o atalho Desktop "Servidor" (Dashboard)'
   ''

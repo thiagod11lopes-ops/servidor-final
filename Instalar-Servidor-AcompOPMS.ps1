@@ -1,5 +1,4 @@
 ﻿# Instalador unico — pasta "Servidor-final" (programas + pacote).
-# Senha do assistente: Marinha
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -131,8 +130,21 @@ $instalarPs1 = Join-Path $pack 'Gereal\AcompSolemp\servidor-portatil\scripts\Ins
 
 Write-Host ''
 Write-Host 'Abrindo o assistente de instalacao...'
-Write-Host 'Senha: Marinha'
 Write-Host ''
+
+# Remove "marca da web" (ZIP/internet) que faz o Windows bloquear .exe/.msi/.ps1
+try {
+  $unblockRoots = @($root, $pack)
+  if ($instDir) { $unblockRoots += $instDir }
+  foreach ($r in ($unblockRoots | Select-Object -Unique)) {
+    if (-not (Test-Path -LiteralPath $r)) { continue }
+    Get-ChildItem -LiteralPath $r -Recurse -File -ErrorAction SilentlyContinue |
+      Where-Object { $_.Extension -match '\.(exe|msi|cmd|bat|ps1|vbs)$' } |
+      ForEach-Object {
+        try { Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue } catch { }
+      }
+  }
+} catch { }
 
 if (Test-Path -LiteralPath $instalarVbs) {
   $p = Start-Process -FilePath 'wscript.exe' -ArgumentList "`"$instalarVbs`"" -Wait -PassThru

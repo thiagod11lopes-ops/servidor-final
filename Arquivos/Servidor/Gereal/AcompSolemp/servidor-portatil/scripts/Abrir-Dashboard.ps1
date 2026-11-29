@@ -404,6 +404,9 @@ function Get-ContentType([string]$Path) {
     '.js'   { return 'application/javascript; charset=utf-8' }
     '.svg'  { return 'image/svg+xml' }
     '.png'  { return 'image/png' }
+    '.jpg'  { return 'image/jpeg' }
+    '.jpeg' { return 'image/jpeg' }
+    '.webp' { return 'image/webp' }
     '.ico'  { return 'image/x-icon' }
     '.json' { return 'application/json; charset=utf-8' }
     default { return 'application/octet-stream' }

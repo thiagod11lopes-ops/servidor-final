@@ -5,7 +5,6 @@ cd /d "%~dp0"
 echo.
 echo  Servidor-final — AcompOPMS
 echo  (programas + pacote nesta pasta)
-echo  Senha do assistente: Marinha
 echo.
 powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File "%~dp0Instalar-Servidor-AcompOPMS.ps1"
 set ERR=%ERRORLEVEL%

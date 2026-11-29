@@ -9,8 +9,7 @@ Baixe o ZIP da **Release** mais recente deste repositório (arquivo `AcompOPMS-S
 1. Extraia no **Desktop** do PC servidor
 2. Renomeie a pasta extraída para `Servidor-final` (se necessário)
 3. Duplo clique em `Instalar-Servidor-AcompOPMS.cmd`
-4. Senha do assistente: **Marinha**
-5. Conclua as 12 etapas (aceite UAC; Docker Ready)
+4. Conclua as 12 etapas (aceite UAC; Docker Ready)
 
 ## O que vem no pacote
 

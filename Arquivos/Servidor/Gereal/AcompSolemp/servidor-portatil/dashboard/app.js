@@ -1405,6 +1405,50 @@ function wireNetworkIpCopy() {
   })
 }
 
+function openTutorialModal(tabId) {
+  const modal = $('modal-tutorial')
+  if (!modal) return
+  modal.hidden = false
+  activateTutorialTab(tabId || 'cadastro')
+}
+
+function closeTutorialModal() {
+  const modal = $('modal-tutorial')
+  if (modal) modal.hidden = true
+}
+
+function activateTutorialTab(tabId) {
+  const want = String(tabId || 'cadastro')
+  document.querySelectorAll('[data-tutorial-tab]').forEach((btn) => {
+    const active = btn.getAttribute('data-tutorial-tab') === want
+    btn.classList.toggle('is-active', active)
+    btn.setAttribute('aria-selected', active ? 'true' : 'false')
+  })
+  document.querySelectorAll('[data-tutorial-panel]').forEach((panel) => {
+    panel.hidden = panel.getAttribute('data-tutorial-panel') !== want
+  })
+}
+
+function wireTutorialModal() {
+  const openBtn = $('btn-open-tutorial')
+  if (openBtn && openBtn.dataset.wired !== '1') {
+    openBtn.dataset.wired = '1'
+    openBtn.addEventListener('click', () => openTutorialModal('cadastro'))
+  }
+  document.querySelectorAll('[data-close-tutorial]').forEach((el) => {
+    if (el.dataset.wired === '1') return
+    el.dataset.wired = '1'
+    el.addEventListener('click', closeTutorialModal)
+  })
+  document.querySelectorAll('[data-tutorial-tab]').forEach((btn) => {
+    if (btn.dataset.wired === '1') return
+    btn.dataset.wired = '1'
+    btn.addEventListener('click', () => {
+      activateTutorialTab(btn.getAttribute('data-tutorial-tab') || 'cadastro')
+    })
+  })
+}
+
 function renderEmailList(ul, items, emptyText) {
   ul.innerHTML = ''
   if (!items || !items.length) {
@@ -4562,6 +4606,7 @@ function boot() {
   if (powerBtn) powerBtn.addEventListener('click', () => void toggleServerPower())
   window.addEventListener('resize', () => fitAddressFont($('stat-alias')))
   wireNetworkIpCopy()
+  wireTutorialModal()
   const btnCadastro = $('btn-open-cadastro')
   if (btnCadastro) btnCadastro.addEventListener('click', () => void openCadastroModal())
   const formCadastrar = $('form-cadastrar-usuario')

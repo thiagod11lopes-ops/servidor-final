@@ -10,10 +10,10 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261129a" />
+    <link rel="stylesheet" href="/styles.css?v=20261129e" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <script src="/setores-hnmd.js?v=20261128d" defer></script>
-    <script src="/app.js?v=20261129a" defer></script>
+    <script src="/app.js?v=20261129e" defer></script>
   </head>
   <body class="shell is-loading">
     <div class="bg-glow" aria-hidden="true"></div>
@@ -49,7 +49,18 @@
         <div class="brand-mark" aria-hidden="true"></div>
         <div>
           <p class="brand-kicker">Servidor OMPS</p>
-          <h1>Dashboard</h1>
+          <div class="brand-title-row">
+            <h1>Dashboard</h1>
+            <button
+              type="button"
+              class="btn-tutorial-help"
+              id="btn-open-tutorial"
+              title="Tutorial do Dashboard"
+              aria-label="Abrir tutorial do Dashboard"
+            >
+              <span aria-hidden="true">?</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -867,6 +878,196 @@
               </div>
             </div>
           </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-tutorial" class="modal" hidden>
+      <div class="modal-backdrop" data-close-tutorial></div>
+      <div
+        class="modal-card modal-card-tutorial"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-tutorial-title"
+      >
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-tutorial-title">Tutorial</h2>
+            <p class="panel-desc">Guia rápido para o administrador do servidor</p>
+          </div>
+          <button type="button" class="modal-close" data-close-tutorial aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body tutorial-body">
+          <div class="tutorial-tabs" role="tablist" aria-label="Tópicos do tutorial">
+            <button type="button" class="tutorial-tab is-active" role="tab" aria-selected="true" data-tutorial-tab="cadastro" id="tutorial-tab-cadastro">Cadastro</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="setores" id="tutorial-tab-setores">Configuração de setores</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="iniciar" id="tutorial-tab-iniciar">Iniciar Dashboard</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="backup" id="tutorial-tab-backup">Backup</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="acesso" id="tutorial-tab-acesso">Acesso ao Dashboard</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="auditoria" id="tutorial-tab-auditoria">Cadastrados e histórico</button>
+          </div>
+
+          <div class="tutorial-panels">
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-cadastro" data-tutorial-panel="cadastro" aria-labelledby="tutorial-tab-cadastro">
+              <h3>Cadastro de usuários</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/abrir-cadastro-setores.jpg?v=3" alt="Onde clicar em Cadastro no Dashboard" loading="lazy" />
+                <figcaption>1 = abrir Cadastro</figcaption>
+              </figure>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/cadastro.jpg?v=1" alt="Tela de cadastro com marcações" loading="lazy" />
+                <figcaption>Tela de Cadastro</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Clique em <strong>Cadastro</strong>.</li>
+                <li><strong>2</strong> Preencha nome, posto e setor.</li>
+                <li><strong>3</strong> Escolha o tipo de pessoa (veja abaixo).</li>
+                <li><strong>4</strong> Clique em <strong>Gerar token</strong> e copie o código.</li>
+                <li><strong>5</strong> Clique em <strong>Salvar no servidor</strong>.</li>
+                <li><strong>6</strong> A pessoa aparece em <strong>Cadastrados</strong>.</li>
+              </ol>
+              <div class="tutorial-split">
+                <div class="tutorial-case">
+                  <h4>Se for o Gestor</h4>
+                  <ol class="tutorial-steps">
+                    <li>Marque <strong>Cadastrar como Gestor</strong>.</li>
+                    <li>Os tipos de cadastro ficam ocultos — o gestor não precisa deles.</li>
+                    <li>Gere o token e salve.</li>
+                  </ol>
+                </div>
+                <div class="tutorial-case">
+                  <h4>Se NÃO for o Gestor</h4>
+                  <ol class="tutorial-steps">
+                    <li>Deixe <strong>Cadastrar como Gestor</strong> desmarcado.</li>
+                    <li>Aparece <strong>Tipo de cadastro</strong>: marque a função da pessoa (Clínica, Medicamento, Auditoria, IMH, Confecção, Aguardando NE).</li>
+                    <li>Pode marcar mais de um tipo, se a pessoa tiver várias funções.</li>
+                    <li>Gere o token e salve.</li>
+                  </ol>
+                </div>
+              </div>
+              <p class="tutorial-note">
+                O token é o primeiro acesso da pessoa no sistema. Entregue com segurança.
+                Tipos exclusivos (exceto Clínica) só podem ficar em um setor por vez — se já estiver em uso, o sistema avisa.
+              </p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-setores" data-tutorial-panel="setores" aria-labelledby="tutorial-tab-setores" hidden>
+              <h3>Configuração de setores</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/setores.jpg?v=1" alt="Tela de setores com marcações" loading="lazy" />
+                <figcaption>Tela de Setores HNMD</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Digite o código e o nome do setor.</li>
+                <li><strong>2</strong> Clique em <strong>Incluir</strong>.</li>
+                <li><strong>3</strong> Para alterar, edite a linha e clique em <strong>Salvar</strong>.</li>
+                <li><strong>4</strong> Para remover, clique em <strong>Excluir</strong>.</li>
+              </ol>
+              <p class="tutorial-note">Esses setores aparecem depois no cadastro de usuários.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-iniciar" data-tutorial-panel="iniciar" aria-labelledby="tutorial-tab-iniciar" hidden>
+              <h3>Instalar e iniciar o Dashboard</h3>
+              <p class="tutorial-lead">Primeiro instale pela pasta Servidor-final. Depois use o botão Iniciar no Dashboard.</p>
+
+              <h4 class="tutorial-subhead">A) Instalar o servidor (primeira vez)</h4>
+              <ol class="tutorial-steps">
+                <li>Abra a pasta <strong>Servidor-final</strong>.</li>
+                <li>Clique em <strong>Instalar-Servidor-AcompOPMS</strong>.</li>
+                <li>Aceite os avisos do Windows (UAC) quando aparecerem.</li>
+                <li>Se o Windows bloquear a instalação de aplicativos: <strong>Configurações → Aplicativos → Configurações avançadas de aplicativos → Escolher onde obter aplicativos → Qualquer lugar</strong>.</li>
+                <li>Aguarde <strong>todas as etapas</strong> da instalação até o fim. Não feche a janela no meio.</li>
+              </ol>
+              <div class="tutorial-case" style="margin-top:0.65rem">
+                <h4>O que acontece durante a instalação</h4>
+                <p class="tutorial-lead" style="margin-bottom:0.45rem">O assistente percorre estas etapas, uma por uma:</p>
+                <ol class="tutorial-steps">
+                  <li>Verificar pastas do pacote</li>
+                  <li>Visual C++ Redistributable</li>
+                  <li>WSL (pode pedir reinício do PC)</li>
+                  <li>Docker Desktop (deixe ficar Ready)</li>
+                  <li>Node.js</li>
+                  <li>Dependências do frontend (npm)</li>
+                  <li>Escolher IP do servidor</li>
+                  <li>Firewall, hosts e HTTPS (Admin)</li>
+                  <li>Iniciar Servidor OMPS</li>
+                  <li>Confiança do certificado neste PC</li>
+                  <li>Health-check (app + HTTPS)</li>
+                  <li>Abrir Dashboard e criar atalho</li>
+                </ol>
+                <p class="tutorial-note" style="margin-top:0.55rem">
+                  Se o WSL pedir para <strong>reiniciar o PC</strong>, reinicie, abra de novo a pasta <strong>Servidor-final</strong>,
+                  clique outra vez em <strong>Instalar-Servidor-AcompOPMS</strong> e continue até concluir.
+                </p>
+              </div>
+
+              <h4 class="tutorial-subhead">B) Ligar e desligar no Dashboard</h4>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/iniciar.jpg?v=1" alt="Botões principais do topo do Dashboard" loading="lazy" />
+                <figcaption>Topo do Dashboard</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> O <strong>?</strong> abre este Tutorial.</li>
+                <li><strong>2</strong> Use <strong>Iniciar / Parar servidor</strong> para ligar ou desligar o sistema na rede.</li>
+                <li><strong>3</strong> A pílula mostra se está tudo OK.</li>
+                <li><strong>4</strong> Clique em <strong>Atualizar</strong> para refrescar os dados.</li>
+              </ol>
+              <p class="tutorial-note">
+                Depois de instalado, no dia a dia abra o Dashboard e use o botão <strong>Iniciar servidor</strong>.
+                Espere terminar antes de fechar.
+              </p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-backup" data-tutorial-panel="backup" aria-labelledby="tutorial-tab-backup" hidden>
+              <h3>Backup dos dados</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/backup.jpg?v=1" alt="Janela de Backup com marcações" loading="lazy" />
+                <figcaption>Janela de Backup</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li>Abra o card <strong>Backup</strong> no topo.</li>
+                <li><strong>1</strong> <strong>Fazer Backup</strong> — salva um ZIP.</li>
+                <li><strong>2</strong> <strong>Carregar dados ZIP</strong> — restaura um backup.</li>
+                <li><strong>3</strong> <strong>Excluir dados</strong> — apaga tudo (cuidado).</li>
+              </ol>
+              <p class="tutorial-note">Faça backup com frequência e guarde o ZIP em local seguro.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-acesso" data-tutorial-panel="acesso" aria-labelledby="tutorial-tab-acesso" hidden>
+              <h3>Acesso ao Dashboard</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/login.jpg?v=1" alt="Tela de login do Dashboard com marcações" loading="lazy" />
+                <figcaption>Tela de login</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Digite o usuário administrador do Windows.</li>
+                <li><strong>2</strong> Digite a senha.</li>
+                <li><strong>3</strong> Clique em <strong>Entrar</strong>.</li>
+                <li>Quando terminar, use <strong>Sair</strong>.</li>
+              </ol>
+              <p class="tutorial-note">Só o administrador do servidor usa o Dashboard. Os demais entram pelo endereço na rede.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-auditoria" data-tutorial-panel="auditoria" aria-labelledby="tutorial-tab-auditoria" hidden>
+              <h3>Cadastrados e histórico</h3>
+              <p class="tutorial-lead">Na tela de Cadastro, use o lado direito e os filtros.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/cadastro.jpg?v=1" alt="Lista de cadastrados na tela de cadastro" loading="lazy" />
+                <figcaption>Cadastrados fica à direita</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li>Abra <strong>Cadastro</strong>.</li>
+                <li>À direita veja <strong>Cadastrados</strong> (copiar token, editar, excluir).</li>
+                <li>Em <strong>Filtros do histórico</strong> busque por nome, setor ou período.</li>
+                <li>Cores: verde = inclusão · vermelho = exclusão · laranja = senha.</li>
+              </ol>
+              <p class="tutorial-note">Use o histórico para conferir quem entrou e o que foi alterado.</p>
+            </section>
+          </div>
         </div>
       </div>
     </div>
