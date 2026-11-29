@@ -931,11 +931,41 @@ function Claim-UsuarioHnmdPassword {
     funcoes          = $funcoes
   }
 
+  # Conta Auth pode sobrar de um cadastro anterior (JSON limpo, Auth intacto).
+  # No primeiro acesso: reaproveita pelo userId ou pelo e-mail sintetico @hnmd.local.
   $userId = [string]$row.userId
+  $authReady = $false
   if ($userId -and (Test-AuthAdminUserExists $userId)) {
     Invoke-AuthAdminUpdatePassword -UserId $userId -Password $Password -Metadata $meta
-  } else {
-    $userId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $Password -Metadata $meta
+    $authReady = $true
+  }
+  if (-not $authReady) {
+    $existingId = $null
+    try { $existingId = Find-AuthAdminUserIdByEmail $authEmail } catch { $existingId = $null }
+    if ($existingId) {
+      Invoke-AuthAdminUpdatePassword -UserId $existingId -Password $Password -Metadata $meta
+      $userId = [string]$existingId
+      $authReady = $true
+    }
+  }
+  if (-not $authReady) {
+    try {
+      $userId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $Password -Metadata $meta
+      $authReady = $true
+    } catch {
+      $msg = [string]$_.Exception.Message
+      $already = $msg -match '(?i)already registered|already been registered|user already exists|email_exists'
+      if (-not $already) { throw }
+      $existingId = $null
+      try { $existingId = Find-AuthAdminUserIdByEmail $authEmail } catch { $existingId = $null }
+      if (-not $existingId) { throw }
+      Invoke-AuthAdminUpdatePassword -UserId $existingId -Password $Password -Metadata $meta
+      $userId = [string]$existingId
+      $authReady = $true
+    }
+  }
+  if (-not $authReady -or -not $userId) {
+    throw 'Nao foi possivel vincular a conta Auth deste setor.'
   }
 
   $row | Add-Member -NotePropertyName userId -NotePropertyValue $userId -Force

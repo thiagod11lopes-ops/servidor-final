@@ -122,7 +122,23 @@ export function mapSupabaseAuthError(error: unknown): Error {
     )
   }
 
-  if (lower.includes('user already registered') || lower.includes('already been registered')) {
+  if (
+    lower.includes('user already registered') ||
+    lower.includes('already been registered') ||
+    lower.includes('user already exists') ||
+    lower.includes('email_exists')
+  ) {
+    // Identidade HNMD usa e-mail sintético (@hnmd.local) — não confundir com e-mail institucional.
+    if (
+      lower.includes('hnmd') ||
+      lower.includes('@hnmd.local') ||
+      lower.includes('falha ao criar usuario no auth') ||
+      lower.includes('criar usuario no auth')
+    ) {
+      return new Error(
+        'Este setor já teve senha definida antes. Use Entrar com a senha, ou peça um novo token no Dashboard.',
+      )
+    }
     return new Error('Este e-mail já possui conta. Use Entrar ou Esqueci a senha.')
   }
 
