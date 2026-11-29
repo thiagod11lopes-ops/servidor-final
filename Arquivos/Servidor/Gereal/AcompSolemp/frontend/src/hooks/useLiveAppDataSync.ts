@@ -41,10 +41,13 @@ function invalidateLiveQueries(queryClient: ReturnType<typeof useQueryClient>): 
  * Mantém timelines/notificações sincronizadas quando planilha é enviada ou devolvida
  * (mesma aba, outras abas e outras sessões via Supabase Realtime + refresh no mount/foco).
  */
+const FOCUS_HYDRATE_MIN_MS = 20_000
+
 export function useLiveAppDataSync(): void {
   const queryClient = useQueryClient()
   const cloud = useCloudAppDataSync()
   const lastRemoteUpdatedAt = useRef<string | null>(null)
+  const lastFocusHydrateAt = useRef(0)
 
   useEffect(() => {
     return subscribeAppDataChanged(() => {
@@ -58,8 +61,14 @@ export function useLiveAppDataSync(): void {
     let unsubscribe: () => void = () => undefined
     let cancelled = false
 
-    const applyIfNewer = async () => {
+    const applyIfNewer = async (force = false) => {
       try {
+        const now = Date.now()
+        if (!force && now - lastFocusHydrateAt.current < FOCUS_HYDRATE_MIN_MS) {
+          return
+        }
+        lastFocusHydrateAt.current = now
+
         const snapshot = await loadAppDataFromSupabase()
         if (!snapshot || cancelled) return
         const { shouldIgnoreRemoteAppData } = await import(
@@ -80,8 +89,8 @@ export function useLiveAppDataSync(): void {
         const { hydrateAppDataFromCloudSnapshot } = await import(
           '@/data/persistence/normalized/hydrateNormalized'
         )
+        // applyRemoteAppData já notifica → invalidateLiveQueries via subscribeAppDataChanged
         applyRemoteAppData(await hydrateAppDataFromCloudSnapshot(snapshot))
-        invalidateLiveQueries(queryClient)
       } catch {
         // Rede/realtime indisponível — próxima tentativa ao focar a aba ou remount.
       }
@@ -89,7 +98,7 @@ export function useLiveAppDataSync(): void {
 
     const refreshWhenVisible = () => {
       if (document.visibilityState !== 'visible') return
-      void applyIfNewer()
+      void applyIfNewer(false)
     }
 
     void import('@/data/persistence/supabaseSync').then(({ subscribeAppStateRealtime }) => {
@@ -119,13 +128,13 @@ export function useLiveAppDataSync(): void {
               applyRemoteAppData(remote)
             }
           }
-          invalidateLiveQueries(queryClient)
+          // Sem invalidate extra: applyRemoteAppData já dispara o invalidate via evento.
         })()
       })
     })
 
-    // Hidratação inicial + sync ao voltar à aba (sem polling periódico).
-    void applyIfNewer()
+    // Hidratação inicial + sync ao voltar à aba (throttle — evita lentidão a cada foco).
+    void applyIfNewer(true)
     document.addEventListener('visibilitychange', refreshWhenVisible)
     window.addEventListener('focus', refreshWhenVisible)
 

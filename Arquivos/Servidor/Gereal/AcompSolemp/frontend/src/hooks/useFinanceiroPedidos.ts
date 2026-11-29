@@ -21,8 +21,9 @@ export function useFinanceiroPedido(id: string) {
     queryKey: ['financeiro-pedido', id],
     queryFn: () => financeiroService.getById(id),
     enabled: Boolean(id),
-    staleTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 15_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   })
 }
 

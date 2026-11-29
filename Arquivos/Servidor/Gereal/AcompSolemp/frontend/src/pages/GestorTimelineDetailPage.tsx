@@ -65,7 +65,8 @@ export default function GestorTimelineDetailPage() {
       <Button
         startIcon={<ArrowBackIcon />}
         onClick={voltar}
-        sx={{ mb: 2 }}
+        size="small"
+        sx={{ mt: { xs: -1, md: -2 }, mb: 0, px: 0.5, minHeight: 28, py: 0 }}
       >
         Voltar às timelines
       </Button>
@@ -75,20 +76,22 @@ export default function GestorTimelineDetailPage() {
         titleVariant="h6"
         subtitle={`${pedido.clinica.nome} · ${pedido.empresa.nomeFantasia}`}
         action={<StatusChip status={pedido.prazoStatus} concluido={pedido.concluido} />}
+        dense
       />
 
       <Paper
         elevation={0}
         sx={{
-          mb: 2,
-          px: 2,
-          py: 1.5,
-          borderRadius: 3,
+          mt: 0.25,
+          mb: 0.25,
+          px: 1.25,
+          py: 0.5,
+          borderRadius: 2,
           border: 1,
           borderColor: 'divider',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 1.25,
+          gap: 0.75,
           alignItems: 'center',
         }}
       >
@@ -109,7 +112,7 @@ export default function GestorTimelineDetailPage() {
         </Typography>
       </Paper>
 
-      <Box sx={{ mb: 3 }}>
+      <Box sx={{ mb: 0.5 }}>
         <PedidoDetalheTabs
           pedidoId={pedido.id}
           timeline={

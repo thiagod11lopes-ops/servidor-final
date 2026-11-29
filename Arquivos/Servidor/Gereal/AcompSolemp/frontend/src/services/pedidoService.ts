@@ -224,9 +224,13 @@ function getContext(data: AppData) {
 
 function enrichAll(data: AppData): PedidoComDetalhes[] {
   const context = getContext(data)
-  return data.pedidos
-    .map((p) => enrichPedido(p, context))
-    .filter((p): p is PedidoComDetalhes => p !== null)
+  const byId = new Map<string, PedidoComDetalhes>()
+  for (const p of data.pedidos) {
+    const enriched = enrichPedido(p, context)
+    if (!enriched) continue
+    if (!byId.has(enriched.id)) byId.set(enriched.id, enriched)
+  }
+  return [...byId.values()]
 }
 
 function assertGestorPodeExcluir(usuarioId: string, data: AppData): void {

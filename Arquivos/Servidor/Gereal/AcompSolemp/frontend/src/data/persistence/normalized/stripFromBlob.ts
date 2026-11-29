@@ -44,6 +44,15 @@ export function stripNormalizedDomainsFromAppData(data: AppData): AppData {
     next.solemp = []
     next.notasFiscais = []
   }
+  if (isNormalizedStripFromBlobEnabled('auditoria')) {
+    next.auditoria = []
+  }
+  if (isNormalizedStripFromBlobEnabled('medicamentos')) {
+    next.medicamentosPrecos = []
+  }
+  if (isNormalizedStripFromBlobEnabled('consumo')) {
+    next.consumoPlanilha = {}
+  }
 
   return next
 }

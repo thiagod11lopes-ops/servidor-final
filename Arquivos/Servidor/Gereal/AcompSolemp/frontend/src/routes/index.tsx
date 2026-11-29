@@ -40,7 +40,9 @@ const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'))
 const ProcessosPage = lazy(() => import('@/pages/ProcessosPage'))
 const ProcessoDetailPage = lazy(() => import('@/pages/ProcessoDetailPage'))
-const CadastrosPage = lazy(() => import('@/pages/CadastrosPage'))
+// Eager: evita spinner de Suspense nestas abas (já leves).
+import CadastrosPage from '@/pages/CadastrosPage'
+import ConfiguracaoPage from '@/pages/ConfiguracaoPage'
 const RelatoriosPage = lazy(() => import('@/pages/RelatoriosPage'))
 const GestorReversoesPage = lazy(() => import('@/pages/GestorReversoesPage'))
 const GestorTimelinesPage = lazy(() => import('@/pages/GestorTimelinesPage'))
@@ -48,7 +50,6 @@ const GestorArquivadosPage = lazy(() => import('@/pages/GestorArquivadosPage'))
 const ConfigurarPrazosPage = lazy(() => import('@/pages/ConfigurarPrazosPage'))
 const GestorBalancoPage = lazy(() => import('@/pages/GestorBalancoPage'))
 const DemoEntryPage = lazy(() => import('@/pages/gestor/DemoEntryPage'))
-const ConfiguracaoPage = lazy(() => import('@/pages/ConfiguracaoPage'))
 const ClinicaDashboardPage = lazy(() => import('@/pages/clinica/ClinicaDashboardPage'))
 const ClinicaPedidosPage = lazy(() => import('@/pages/clinica/ClinicaPedidosPage'))
 const ClinicaNovoPedidoPage = lazy(() => import('@/pages/clinica/ClinicaNovoPedidoPage'))
@@ -134,10 +135,10 @@ export function AppRoutes() {
           <Route path="/gestor/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
           <Route path="/gestor/processos" element={<LazyPage><ProcessosPage /></LazyPage>} />
           <Route path="/gestor/processos/:id" element={<LazyPage><ProcessoDetailPage /></LazyPage>} />
-          <Route path="/gestor/cadastros" element={<LazyPage><CadastrosPage /></LazyPage>} />
+          <Route path="/gestor/cadastros" element={<CadastrosPage />} />
           <Route path="/gestor/workflow" element={<Navigate to="/gestor/dashboard" replace />} />
           <Route path="/gestor/relatorios" element={<LazyPage><RelatoriosPage /></LazyPage>} />
-          <Route path="/gestor/configuracao" element={<LazyPage><ConfiguracaoPage /></LazyPage>} />
+          <Route path="/gestor/configuracao" element={<ConfiguracaoPage />} />
           <Route path="/gestor/reversoes" element={<LazyPage><GestorReversoesPage /></LazyPage>} />
           <Route path="/gestor/timeline" element={<LazyPage><GestorTimelinesPage /></LazyPage>} />
           <Route path="/gestor/timeline/:id" element={<LazyPage><GestorTimelineDetailPage /></LazyPage>} />
@@ -222,7 +223,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/gestor/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/processos" element={<LazyPage><ProcessosPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/processos/:id" element={<LazyPage><ProcessoDetailPage /></LazyPage>} />
-            <Route path="/gestor/demo/gestor/cadastros" element={<LazyPage><CadastrosPage /></LazyPage>} />
+            <Route path="/gestor/demo/gestor/cadastros" element={<CadastrosPage />} />
             <Route path="/gestor/demo/gestor/workflow" element={<Navigate to="/gestor/demo/gestor/dashboard" replace />} />
             <Route path="/gestor/demo/gestor/relatorios" element={<LazyPage><RelatoriosPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/configuracao" element={<Navigate to="/gestor/demo/gestor/dashboard" replace />} />

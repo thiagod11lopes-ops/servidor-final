@@ -22,7 +22,6 @@ interface AuthContextValue {
   demoMode: DemoModeState | null
   isLoading: boolean
   login: (credentials: LoginCredentials, portal: Portal) => Promise<AuthUser>
-  loginGestorSemSenha: () => Promise<AuthUser>
   registerGestor: (credentials: LoginCredentials) => Promise<AuthUser>
   loginWithEmailTimeline: (
     email: string,
@@ -113,9 +112,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setGestorUser(authService.getGestorUser())
     syncPortalUsersFromService({ setClinicaUser, setOrdenadorUser, setFinanceiroUser })
+    // Sessão clínica HNMD antiga pode estar sem clinicaId — vincula pelo setorNome.
+    try {
+      const raw = authService.getClinicaUser()
+      if (raw && !raw.clinicaId) {
+        void import('@/services/ensureClinicaLink').then(({ ensureClinicaLinkForAuthUser }) => {
+          const linked = ensureClinicaLinkForAuthUser(raw)
+          if (linked.clinicaId) setClinicaUser(linked)
+        })
+      }
+    } catch {
+      // best-effort
+    }
     setDemoMode(authService.getDemoMode())
     setImpersonationTargetEmail(authService.getImpersonation()?.targetEmail ?? null)
     setIsLoading(false)
+  }, [])
+
+  useEffect(() => {
+    const onClinicaSessionUpdated = (event: Event) => {
+      const detail = (event as CustomEvent).detail
+      if (detail && typeof detail === 'object' && 'id' in detail) {
+        setClinicaUser(detail as AuthUser)
+        return
+      }
+      const fromStore = authService.getClinicaUser()
+      if (fromStore) setClinicaUser(fromStore)
+    }
+    window.addEventListener('acomp-clinica-session-updated', onClinicaSessionUpdated)
+    return () => {
+      window.removeEventListener('acomp-clinica-session-updated', onClinicaSessionUpdated)
+    }
   }, [])
 
   const login = useCallback(async (credentials: LoginCredentials, portal: Portal) => {
@@ -132,12 +159,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setFinanceiroUser(authUser)
       }
     }
-    return authUser
-  }, [])
-
-  const loginGestorSemSenha = useCallback(async () => {
-    const authUser = await authService.loginGestorSemSenha()
-    setGestorUser(authUser)
     return authUser
   }, [])
 
@@ -277,7 +298,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       demoMode,
       isLoading,
       login,
-      loginGestorSemSenha,
       registerGestor,
       loginWithEmailTimeline,
       registerWithEmailTimeline,
@@ -299,7 +319,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       demoMode,
       isLoading,
       login,
-      loginGestorSemSenha,
       registerGestor,
       loginWithEmailTimeline,
       registerWithEmailTimeline,
@@ -325,12 +344,11 @@ export function useAuth() {
 }
 
 export function useGestorAuth() {
-  const { gestorUser, isLoading, login, loginGestorSemSenha, registerGestor, logout } = useAuth()
+  const { gestorUser, isLoading, login, registerGestor, logout } = useAuth()
   return {
     user: gestorUser,
     isLoading,
     login: (credentials: LoginCredentials) => login(credentials, 'gestor'),
-    loginSemSenha: loginGestorSemSenha,
     register: (credentials: LoginCredentials) => registerGestor(credentials),
     logout: () => logout('gestor'),
   }

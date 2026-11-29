@@ -3,6 +3,8 @@ import { dualWritePedidos } from '@/data/persistence/normalized/pedidosSync'
 import { dualWriteAnexos } from '@/data/persistence/normalized/anexosSync'
 import { dualWriteSimpleArray } from '@/data/persistence/normalized/simpleArraySync'
 import { dualWritePlanilhasLivres } from '@/data/persistence/normalized/planilhasLivresSync'
+import { dualWriteConsumoPlanilha } from '@/data/persistence/normalized/consumoPlanilhaSync'
+import { dualWriteAppKv } from '@/data/persistence/normalized/appKvSync'
 
 /** Orquestra dual-write de todos os domínios com flag ativa. */
 export async function dualWriteNormalizedDomains(data: AppData): Promise<void> {
@@ -10,6 +12,8 @@ export async function dualWriteNormalizedDomains(data: AppData): Promise<void> {
     dualWritePedidos(data),
     dualWriteAnexos(data),
     dualWritePlanilhasLivres(data),
+    dualWriteConsumoPlanilha(data),
+    dualWriteAppKv(data),
     dualWriteSimpleArray('historico', 'pedido_historico', data.historico),
     dualWriteSimpleArray('chat', 'chat_mensagens', data.chatMensagens),
     dualWriteSimpleArray('reversoes', 'reversoes', data.reversoes),
@@ -22,5 +26,7 @@ export async function dualWriteNormalizedDomains(data: AppData): Promise<void> {
     dualWriteSimpleArray('config', 'workflow_etapas', data.workflowEtapas),
     dualWriteSimpleArray('auxiliares', 'solemp', data.solemp),
     dualWriteSimpleArray('auxiliares', 'notas_fiscais', data.notasFiscais),
+    dualWriteSimpleArray('auditoria', 'auditoria', data.auditoria),
+    dualWriteSimpleArray('medicamentos', 'medicamentos_precos', data.medicamentosPrecos),
   ])
 }

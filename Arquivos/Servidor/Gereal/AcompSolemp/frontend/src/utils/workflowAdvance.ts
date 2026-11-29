@@ -16,7 +16,8 @@ import {
   isPedidoTimelineMedicamento,
 } from '@/utils/timelineFlow'
 import { arquivarEtapaConcluida } from '@/utils/processoArquivamento'
-import { validateSolempNumero } from '@/utils/solemp'
+import { parseSolempNumero, validateSolempNumero } from '@/utils/solemp'
+import { formatEmpenhoNe } from '@/utils/empenho'
 import { formatDuracaoEntre, formatTempoCorrecaoPrefixo } from '@/utils/format'
 import { appendPedidoAuditoria } from '@/utils/pedidoAuditoria'
 import { marcarPrazoEtapaNotificationsLidas } from '@/utils/prazoEtapaAlertas'
@@ -93,10 +94,10 @@ function etapaConcluidaNoHistorico(
 }
 
 /** Processo encerrado quando cada trilha iniciada atingir sua etapa final.
- * Medicamento: encerra só com IMH.
- * Clínica: exige IMH e Empenhado para encerrar o PED;
- * se uma trilha não foi iniciada, o processo ainda não fecha pelo card da clínica
- * (mas a trilha iniciada pode ser concluída isoladamente). */
+ * Trilhas paralelas são independentes: o que não começou não bloqueia.
+ * - Auditoria/IMH: termina em Indenizado (ou IMH)
+ * - Confecção/NE: termina em Empenhado
+ * Medicamento: encerra só com IMH. */
 function isDivMaterialConcluida(
   pedido: Pedido,
   etapas: WorkflowEtapa[],
@@ -120,8 +121,10 @@ function isDivMaterialConcluida(
     return !imhIniciada || imhFinalizada
   }
 
-  // Clínica: PED só encerra com as duas pontas (IMH + Empenhado).
-  return imhFinalizada && materialFinalizada
+  // Cada trilha iniciada precisa terminar; a outra não bloqueia se não começou.
+  const imhOk = !imhIniciada || imhFinalizada
+  const materialOk = !materialIniciada || materialFinalizada
+  return imhOk && materialOk
 }
 
 function startNovaEtapa(
@@ -374,12 +377,10 @@ export function advancePedidoEtapa(
     const histExistente = etapasHistorico.find((h) => h.etapaId === proxima.id)
     if (!histExistente) {
       const obsInicio =
-        etapaAtual.chave === 'DIV_MAT_AUDITORIA' && proximaChave === 'DIV_MAT_CONFECCAO_SOLEMP'
-          ? 'Planilha da Div. de Material encaminhada pela Auditoria — aguardando Confecção de Solemp.'
-          : etapaAtual.chave === 'DIV_MAT_AUDITORIA' &&
-              proximaChave === 'DIV_MAT_CONTABILIDADE_IMH'
-            ? 'Planilha da Div. de Material encaminhada pela Auditoria — aguardando IMH.'
-            : ''
+        etapaAtual.chave === 'DIV_MAT_AUDITORIA' &&
+        proximaChave === 'DIV_MAT_CONTABILIDADE_IMH'
+          ? 'Planilha da Div. de Material encaminhada pela Auditoria — aguardando IMH.'
+          : ''
       etapasHistorico = [
         ...etapasHistorico,
         startNovaEtapa(proxima, responsavelProx, obsInicio),
@@ -393,6 +394,31 @@ export function advancePedidoEtapa(
     }
     if (!etapasAtivasIds.includes(proxima.id)) {
       etapasAtivasIds.push(proxima.id)
+    }
+  }
+
+  // Pedidos legados: Div. Material já enviada, mas Confecção ainda não aberta.
+  // Abre a trilha sem exigir que a Auditoria tenha sido a “primeira”.
+  if (etapaAtual.chave === 'DIV_MAT_AUDITORIA') {
+    const confeccao = getEtapaByChave(etapas, 'DIV_MAT_CONFECCAO_SOLEMP')
+    const planilha = data.pedidoPlanilhaEnvio?.[pedidoId]
+    const temDivMaterial = Boolean(planilha?.divMaterialLinhas?.length)
+    const confeccaoJaExiste = confeccao
+      ? etapasHistorico.some((h) => h.etapaId === confeccao.id)
+      : true
+    if (confeccao && temDivMaterial && !confeccaoJaExiste) {
+      const responsavelConf = getResponsavelParaEtapa(confeccao, data.usuarios, pedido.clinicaId)
+      etapasHistorico = [
+        ...etapasHistorico,
+        startNovaEtapa(
+          confeccao,
+          responsavelConf,
+          'Planilha da Div. de Material disponível — aguardando Confecção de Solemp (trilha paralela).',
+        ),
+      ]
+      if (!etapasAtivasIds.includes(confeccao.id)) {
+        etapasAtivasIds.push(confeccao.id)
+      }
     }
   }
 
@@ -540,8 +566,8 @@ export function advancePedidoEtapa(
     em: evento.data,
   })
 
-  // Uma única linha em Arquivados: a etapa concluída (em Aguardando NE o Empenhado
-  // já entra como concluído no histórico, sem gerar segundo registro).
+  // Arquiva a etapa concluída. Em Aguardando NE, Empenhado também encerra na hora
+  // (trilha Confecção independente da Auditoria/IMH).
   arquivarEtapaConcluida(
     data,
     pedidoId,
@@ -551,6 +577,20 @@ export function advancePedidoEtapa(
     observacao,
     { empenhoNumero },
   )
+  if (etapaAtual.chave === 'DIV_MAT_FINANCAS') {
+    const empenhado = getEtapaByChave(etapas, 'DIV_MAT_EMPENHADO')
+    if (empenhado) {
+      arquivarEtapaConcluida(
+        data,
+        pedidoId,
+        empenhado.chave,
+        empenhado.nome,
+        usuario,
+        'Empenhado concluído automaticamente com o envio em Aguardando NE — trilha Confecção finalizada.',
+        { empenhoNumero },
+      )
+    }
+  }
 
   if (!atualizado.concluido) {
     notifySetoresEtapasAtivas(data, pedidoId)
@@ -594,6 +634,7 @@ export function createNotaFiscalForPedido(
   const pedido = data.pedidos.find((p) => p.id === pedidoId)
   if (!pedido) throw new Error('Pedido não encontrado')
 
+  if (!data.notasFiscais) data.notasFiscais = []
   const existente = data.notasFiscais.findIndex((n) => n.pedidoId === pedidoId)
   const nf: NotaFiscal = {
     id: existente >= 0 ? data.notasFiscais[existente].id : `nf-${Date.now()}`,
@@ -720,7 +761,20 @@ function getEtapaAtivaPorChaves(
   const ativas = pedido.etapasAtivasIds?.length
     ? pedido.etapasAtivasIds
     : [pedido.etapaAtualId]
-  return etapas.find((e) => ativas.includes(e.id) && chaves.includes(e.chave))
+  // Respeita a ordem das chaves pedidas (não a ordem do workflowEtapas).
+  for (const chave of chaves) {
+    const etapa = etapas.find((e) => e.chave === chave)
+    if (!etapa) continue
+    if (ativas.includes(etapa.id)) return etapa
+    // Fluxo paralelo: histórico aberto conta mesmo se etapasAtivasIds estiver desalinhado.
+    const histAberto = pedido.etapasHistorico.some((h) => {
+      if (h.dataConclusao) return false
+      if (h.etapaId === etapa.id) return true
+      return h.etapaNome === etapa.nome
+    })
+    if (histAberto) return etapa
+  }
+  return undefined
 }
 
 const CHAVES_CADEIA_SOLEMP = [
@@ -733,7 +787,11 @@ export interface AssinarSolempOptions {
   numero?: string
   valor?: number
   assinanteNome?: string
-  /** Número do empenho (NE) — obrigatório ao enviar planilha em Aguardando NE. */
+  /** Número da NF — obrigatório ao enviar planilha em Aguardando NE. */
+  notaFiscalNumero?: string
+  /**
+   * Número do empenho (NE). Em Aguardando NE, se omitido, usa o empenho da SOLEMP.
+   */
   empenhoNumero?: string
   observacoes?: string
 }
@@ -747,7 +805,20 @@ export function assinarSolempForPedido(
   const pedido = data.pedidos.find((p) => p.id === pedidoId)
   if (!pedido) throw new Error('Pedido não encontrado')
 
-  const etapa = getEtapaAtivaPorChaves(pedido, data.workflowEtapas, [...CHAVES_CADEIA_SOLEMP])
+  // NF/empenho → Aguardando NE; número SOLEMP → Confecção. Evita cair na Confecção
+  // quando as duas etapas ainda aparecem ativas no fluxo paralelo.
+  const temEnvioNe =
+    Boolean(options?.notaFiscalNumero?.trim()) ||
+    (Boolean(options?.empenhoNumero?.trim()) && !options?.numero?.trim())
+  const temEnvioConfeccao = Boolean(options?.numero?.trim())
+  const etapa =
+    (temEnvioNe
+      ? getEtapaAtivaPorChaves(pedido, data.workflowEtapas, ['DIV_MAT_FINANCAS'])
+      : undefined) ??
+    (temEnvioConfeccao
+      ? getEtapaAtivaPorChaves(pedido, data.workflowEtapas, ['DIV_MAT_CONFECCAO_SOLEMP'])
+      : undefined) ??
+    getEtapaAtivaPorChaves(pedido, data.workflowEtapas, [...CHAVES_CADEIA_SOLEMP])
   if (!etapa) {
     throw new Error('Nenhuma etapa ativa correspondente ao seu perfil neste processo')
   }
@@ -793,13 +864,37 @@ export function assinarSolempForPedido(
   if (etapa.chave === 'DIV_MAT_FINANCAS') {
     const solemp = data.solemp.find((s) => s.pedidoId === pedidoId)
     const solempRef = solemp?.numero ? ` — SOLEMP ${solemp.numero}` : ''
-    const empenhoNumero = options?.empenhoNumero?.trim()
-    if (!empenhoNumero) {
-      throw new Error('Informe o número do empenho gerado')
+    const notaFiscalNumero = options?.notaFiscalNumero?.trim()
+    if (!notaFiscalNumero) {
+      throw new Error('Informe o número da nota fiscal')
     }
+
+    // Empenho = parte central da SOLEMP (ex.: 65720-4321/2026 → NE (4321)).
+    const empenhoSolemp = solemp?.numero
+      ? parseSolempNumero(solemp.numero)?.sequencial
+      : null
+    const empenhoNumero =
+      options?.empenhoNumero?.trim() ||
+      (empenhoSolemp ? formatEmpenhoNe(empenhoSolemp) : null)
+    if (!empenhoNumero) {
+      throw new Error(
+        'Não foi possível obter o empenho pelo número da SOLEMP. Verifique a SOLEMP.',
+      )
+    }
+
+    const empresaNome =
+      data.empresas.find((e) => e.id === pedido.empresaId)?.nomeFantasia ||
+      data.empresas.find((e) => e.id === pedido.empresaId)?.razaoSocial ||
+      undefined
+
+    data = createNotaFiscalForPedido(data, pedidoId, notaFiscalNumero, {
+      empresaNome,
+      valor: solemp?.valor ?? pedido.valor,
+    })
+
     const obsExtra = options?.observacoes?.trim()
     const observacao = [
-      `Aguardando NE: planilha enviada por ${usuario.nome}${solempRef}. Empenho ${empenhoNumero}. Empenhado registrado como concluído.`,
+      `Aguardando NE: planilha enviada por ${usuario.nome}${solempRef}. NF ${notaFiscalNumero}. Empenho ${empenhoNumero}. Empenhado registrado como concluído.`,
       obsExtra ? `Observações: ${obsExtra}` : null,
     ]
       .filter(Boolean)
@@ -818,7 +913,7 @@ export function assinarSolempForPedido(
       id: `notif-${Date.now()}`,
       tipo: 'ETAPA_PENDENTE',
       titulo: `Fluxo finalizado — ${pedido.numero}`,
-      mensagem: `${usuario.nome} enviou a planilha em Aguardando NE com empenho ${empenhoNumero}. Empenhado ficou concluído (fim do fluxo).`,
+      mensagem: `${usuario.nome} enviou a planilha em Aguardando NE com NF ${notaFiscalNumero} e empenho ${empenhoNumero}. Empenhado ficou concluído (fim do fluxo).`,
       pedidoId,
       reversaoId: null,
       perfilDestino: null,

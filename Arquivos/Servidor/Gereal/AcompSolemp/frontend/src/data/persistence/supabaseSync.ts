@@ -194,6 +194,26 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
     dataToSave = data
   }
 
+  // Proteção: não sobrescrever restore/servidor rico com memória oca do navegador.
+  try {
+    const { appDataSubstanceScore, isHollowAppData, applyRemoteAppData } = await import(
+      '@/mocks/seed'
+    )
+    const localScore = appDataSubstanceScore(dataToSave)
+    if (isHollowAppData(dataToSave) || localScore < 8) {
+      const remote = await refreshAppDataFromCloud()
+      if (remote && appDataSubstanceScore(remote) > localScore) {
+        console.warn(
+          '[AcompOPMS] Upload oco bloqueado — servidor tem restore/dados mais ricos; reaplicando remoto.',
+        )
+        applyRemoteAppData(remote)
+        return
+      }
+    }
+  } catch (error) {
+    console.warn('[AcompOPMS] Falha ao validar upload vs remoto:', error)
+  }
+
   flushPromise = saveAppDataToSupabase(dataToSave, version)
     .then(() => {
       if (epoch !== writeEpoch) return
@@ -245,7 +265,6 @@ export function subscribeAppStateRealtime(
         try {
           const updatedAt = row.updated_at ?? new Date().toISOString()
           const updatedAtMs = Date.parse(updatedAt)
-          if (shouldIgnoreRemoteAppData(updatedAtMs)) return
           const snapshot = {
             version: row.version ?? APP_DATA_SEED_VERSION,
             payload:
@@ -254,7 +273,16 @@ export function subscribeAppStateRealtime(
                 : JSON.stringify(row.payload),
             updatedAt,
           }
-          onRemote(deserializeAppData(snapshot), updatedAtMs)
+          const remoteData = deserializeAppData(snapshot)
+          // Wipe/restore global do Dashboard: nunca ignorar por janela de mutação local.
+          const authority =
+            remoteData && typeof remoteData === 'object'
+              ? (remoteData as { systemWipeId?: string; systemRestoreId?: string })
+              : null
+          const wipeId = String(authority?.systemWipeId || '').trim()
+          const restoreId = String(authority?.systemRestoreId || '').trim()
+          if (!wipeId && !restoreId && shouldIgnoreRemoteAppData(updatedAtMs)) return
+          onRemote(remoteData, updatedAtMs)
         } catch (error) {
           console.warn('[AcompOPMS] Falha ao aplicar app_state remoto', error)
         }

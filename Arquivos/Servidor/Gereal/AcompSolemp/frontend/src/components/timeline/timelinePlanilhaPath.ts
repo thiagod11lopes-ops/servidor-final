@@ -38,22 +38,23 @@ export function planilhaEnviadaEntre(
       )
 
     case 'SOLICITACAO->DIV_MAT_CONFECCAO_SOLEMP': {
-      // Só conta envio direto da clínica → Confecção (sem passagem pela Auditoria).
-      // Quando a Auditoria encaminha, a aresta usada é AUDITORIA→CONFECCAO.
+      // Clínica → Confecção (só Confecção ou fluxo paralelo com Auditoria).
+      // Qualquer uma das duas trilhas pode seguir primeiro.
       const confeccao = historicoDaEtapa(pedido, etapas, 'DIV_MAT_CONFECCAO_SOLEMP')
-      const auditoria = historicoDaEtapa(pedido, etapas, 'DIV_MAT_AUDITORIA')
       return (
-        solicitacaoConcluida(pedido, etapas) &&
-        Boolean(confeccao?.dataInicio) &&
-        !auditoria?.dataInicio
+        solicitacaoConcluida(pedido, etapas) && Boolean(confeccao?.dataInicio)
       )
     }
 
     case 'DIV_MAT_AUDITORIA->DIV_MAT_CONFECCAO_SOLEMP': {
+      // Legado: pedidos antigos em que a Auditoria ainda abria a Confecção.
+      // Fluxo atual é paralelo (SOLICITACAO→CONFECCAO); esta aresta não é mais o caminho normal.
       const confeccao = historicoDaEtapa(pedido, etapas, 'DIV_MAT_CONFECCAO_SOLEMP')
       const auditoria = historicoDaEtapa(pedido, etapas, 'DIV_MAT_AUDITORIA')
-      if (planilhaEnvio?.encaminhadaImhEm && confeccao?.dataInicio) return true
-      return Boolean(auditoria?.dataConclusao && confeccao?.dataInicio)
+      if (!confeccao?.dataInicio || !auditoria?.dataConclusao) return false
+      const confInicio = Date.parse(confeccao.dataInicio)
+      const audFim = Date.parse(auditoria.dataConclusao)
+      return Number.isFinite(confInicio) && Number.isFinite(audFim) && confInicio >= audFim
     }
 
     case 'SOLICITACAO->DIV_MAT_CONTABILIDADE_IMH': {

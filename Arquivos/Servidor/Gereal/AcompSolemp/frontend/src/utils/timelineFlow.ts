@@ -13,8 +13,33 @@ export function etapaVisivelNaTimeline(etapa: WorkflowEtapa): boolean {
   return etapa.ativo && !ETAPAS_REMOVIDAS_SET.has(etapa.chave)
 }
 
+/**
+ * Remove etapas duplicadas pela mesma `chave` (ids diferentes).
+ * Evita cards em dobro na timeline quando o AppData/nuvem acumulou cópias.
+ */
+export function dedupeWorkflowEtapasByChave(etapas: WorkflowEtapa[]): WorkflowEtapa[] {
+  const byChave = new Map<string, WorkflowEtapa>()
+  for (const etapa of etapas) {
+    const chave = etapa.chave?.trim()
+    if (!chave) continue
+    const prev = byChave.get(chave)
+    if (!prev) {
+      byChave.set(chave, etapa)
+      continue
+    }
+    const prevCanon = prev.id.startsWith('etapa-')
+    const nextCanon = etapa.id.startsWith('etapa-')
+    if (!prev.ativo && etapa.ativo) {
+      byChave.set(chave, etapa)
+    } else if (prev.ativo === etapa.ativo && !prevCanon && nextCanon) {
+      byChave.set(chave, etapa)
+    }
+  }
+  return [...byChave.values()].sort((a, b) => a.ordem - b.ordem)
+}
+
 export function filtrarEtapasParaTimeline(etapas: WorkflowEtapa[]): WorkflowEtapa[] {
-  return [...etapas].filter(etapaVisivelNaTimeline).sort((a, b) => a.ordem - b.ordem)
+  return dedupeWorkflowEtapasByChave(etapas).filter(etapaVisivelNaTimeline)
 }
 
 /** Nome exibido no card da timeline (primeira etapa usa o nome da clínica). */
@@ -133,17 +158,18 @@ export function timelineConnectorVisivel(fromChave: string, toChave: string): bo
   ) || (
     fromChave === 'DIV_MAT_CONTABILIDADE_IMH' && toChave === 'DIV_MAT_INDENIZADO'
   ) || (
-    fromChave === 'DIV_MAT_AUDITORIA' && toChave === 'DIV_MAT_CONFECCAO_SOLEMP'
-  ) || (
+    // Auditoria e Confecção são trilhas paralelas (clínica → ambas).
+    // Não há conector sequencial Auditoria → Confecção.
     fromChave === 'DIV_MAT_CONFECCAO_SOLEMP' && toChave === 'DIV_MAT_FINANCAS'
   ) || (
     fromChave === 'DIV_MAT_FINANCAS' && toChave === 'DIV_MAT_EMPENHADO'
   )
 }
 
-/** Destinos ativados quando a Auditoria encaminha a planilha da Div. de Material. */
+/** Destinos ativados quando a Auditoria encaminha — só a trilha IMH.
+ * Confecção de Solemp é paralela (aberta pela clínica) e não depende da Auditoria. */
 export function getDestinosEncaminhamentoAuditoria(): string[] {
-  return ['DIV_MAT_CONTABILIDADE_IMH', 'DIV_MAT_CONFECCAO_SOLEMP']
+  return ['DIV_MAT_CONTABILIDADE_IMH']
 }
 
 export function getProximaChaveNaDivisao(chaveAtual: string): string | null {

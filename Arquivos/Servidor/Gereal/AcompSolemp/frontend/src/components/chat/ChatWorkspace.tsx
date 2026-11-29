@@ -18,6 +18,8 @@ import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded'
 import { ChatComposer, type ChatComposerMode } from '@/components/chat/ChatComposer'
 import { ChatMessageBubble } from '@/components/chat/ChatMessageBubble'
 import { ChatStartSearch } from '@/components/chat/ChatStartSearch'
+import { EnvioProgressModal } from '@/components/common/EnvioProgressModal'
+import { useEnvioProgress } from '@/hooks/useEnvioProgress'
 import { CHAT_GRUPO_THREAD_ID, type ChatThreadSummary } from '@/services/chatService'
 import {
   useActiveChatUser,
@@ -31,6 +33,9 @@ import {
 } from '@/hooks/useChat'
 import type { ChatMessage } from '@/types'
 import { premiumTokens } from '@/theme/tokens'
+
+/** Tempo mínimo da animação 0–100% ao abrir o bate-papo. */
+const CHAT_LOAD_MIN_MS = 900
 
 function initialFromLabel(label: string): string {
   return label.trim().charAt(0).toUpperCase() || '?'
@@ -57,14 +62,55 @@ export function ChatWorkspace() {
   const [composerMode, setComposerMode] = useState<ChatComposerMode>({ type: 'send' })
   const bottomRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const loadProgress = useEnvioProgress()
+  const loadProgressFinish = useRef(loadProgress.finish)
+  loadProgressFinish.current = loadProgress.finish
+  const loadStartedAt = useRef(0)
+  const loadStarted = useRef(false)
+  const loadFinished = useRef(false)
 
-  const { data: threads = [] } = useChatThreads(true)
+  const {
+    data: threads = [],
+    isPending: threadsPending,
+    isFetched: threadsFetched,
+  } = useChatThreads(true)
   const { data: messages = [] } = useChatMessages(threadId, true)
   const { data: otherParticipantIds = [] } = useChatOtherParticipantIds(true)
   const send = useSendChatMessage()
   const edit = useEditChatMessage()
   useAutoMarkChatRead(threadId, true)
   useAutoMarkChatDelivered(true)
+
+  useEffect(() => {
+    if (loadStarted.current) return
+    loadStarted.current = true
+    loadFinished.current = false
+    loadStartedAt.current = Date.now()
+    loadProgress.start()
+    const maxTimer = window.setTimeout(() => {
+      if (loadFinished.current) return
+      loadFinished.current = true
+      void loadProgressFinish.current()
+    }, 6_000)
+    return () => window.clearTimeout(maxTimer)
+    // start estável o suficiente no mount; evita re-disparo a cada render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!loadProgress.open || loadFinished.current) return
+    // Lista de conversas pronta (ou sem usuário). Troca de thread não reabre o modal.
+    const waitingThreads = Boolean(user?.id) && (threadsPending || !threadsFetched)
+    if (waitingThreads) return
+
+    loadFinished.current = true
+    const elapsed = Date.now() - loadStartedAt.current
+    const wait = Math.max(0, CHAT_LOAD_MIN_MS - elapsed)
+    const timer = window.setTimeout(() => {
+      void loadProgressFinish.current()
+    }, wait)
+    return () => window.clearTimeout(timer)
+  }, [loadProgress.open, threadsFetched, threadsPending, user?.id])
 
   const activeThread = useMemo(
     () => threads.find((t) => t.threadId === threadId) ?? null,
@@ -157,6 +203,14 @@ export function ChatWorkspace() {
         boxShadow: premiumTokens.shadow,
       }}
     >
+      <EnvioProgressModal
+        open={loadProgress.open}
+        percent={loadProgress.percent}
+        title="Carregando conversas"
+        subtitle="Aguarde enquanto as conversas do bate-papo são carregadas."
+        statusLoading="Carregando conversas…"
+        statusDone="Conversas prontas."
+      />
       <Box
         sx={{
           display: 'flex',

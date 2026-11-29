@@ -9,11 +9,11 @@ const ETAPAS_ARQUIVAVEIS = new Set([
 ])
 
 export const MENSAGENS_ARQUIVAMENTO: Record<string, string> = {
-  DIV_MAT_AUDITORIA: 'Planilha encaminhada ao IMH. Fluxo da Auditoria encerrado.',
+  DIV_MAT_AUDITORIA: 'Planilha encaminhada ao IMH. Fluxo da Auditoria encerrado (Confecção segue em paralelo).',
   DIV_MAT_CONTABILIDADE_IMH: 'Planilha arquivada. Fluxo da IMH encerrado.',
   DIV_MAT_CONFECCAO_SOLEMP: 'SOLEMP encaminhada para Aguardando NE.',
   DIV_MAT_FINANCAS:
-    'Registro em Aguardando NE com empenho. Fluxo finalizado (Empenhado concluído automaticamente).',
+    'Registro em Aguardando NE com nota fiscal e empenho da SOLEMP. Fluxo finalizado (Empenhado concluído automaticamente).',
   DIV_MAT_EMPENHADO: 'Empenhado concluído — fluxo finalizado.',
 }
 

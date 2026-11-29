@@ -177,7 +177,10 @@ export function buildTimelineNode(
       : null
   const empenhoExibicao =
     etapa.chave === 'DIV_MAT_EMPENHADO' || pedido.clinica.tipo === 'empenhado'
-      ? resolveEmpenhoExibicao({ etiquetas: pedido.dadosClinica?.etiquetas })
+      ? resolveEmpenhoExibicao({
+          etiquetas: pedido.dadosClinica?.etiquetas,
+          empenho: pedido.empenhoNumero,
+        })
       : null
   const valorIndenizar = resolveValorIndenizarNoCard(
     pedido,

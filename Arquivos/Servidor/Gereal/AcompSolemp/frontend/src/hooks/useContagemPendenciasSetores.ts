@@ -65,10 +65,10 @@ export function useContagemPendenciasSetores(user: User | null | undefined) {
     queryKey: ['ordenador-pedidos', user?.id],
     queryFn: () => ordenadorService.listTimelines(user!.id),
     enabled: Boolean(user?.id) && etapasChaves.length > 0,
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 8_000,
+    staleTime: 15_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: 20_000,
   })
 
   const { data: etapas = [] } = useWorkflowEtapas()

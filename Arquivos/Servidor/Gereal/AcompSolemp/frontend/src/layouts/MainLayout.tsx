@@ -4,6 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { Sidebar, DRAWER_WIDTH } from './Sidebar'
 import { TopBar } from './TopBar'
 import { useSidebarRail } from '@/layouts/sidebarRail'
+import { GestorBackupRequiredModal } from '@/components/gestor/GestorBackupRequiredModal'
 
 export function MainLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -31,6 +32,7 @@ export function MainLayout() {
           <Outlet />
         </Box>
       </Box>
+      <GestorBackupRequiredModal />
     </Box>
   )
 }

@@ -32,6 +32,7 @@ import { useDesdeCadastroLabel } from '@/hooks/useDesdeCadastroLabel'
 import { shortClinicaDisplayName } from '@/utils/clinicaDisplayName'
 import { stripDemoRouteBase } from '@/utils/portalPaths'
 import { SidebarRailToggle } from '@/layouts/SidebarRailToggle'
+import { sidebarNavSelectedSx } from '@/layouts/sidebarNavSelectedSx'
 import {
   SIDEBAR_EXPANDED_WIDTH_CLINICA,
   useSidebarRail,
@@ -199,15 +200,12 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
                 end={item.end}
                 onClick={isMobile ? onClose : undefined}
                 selected={selected}
+                className={() => (selected ? 'Mui-selected' : '')}
                 sx={{
                   justifyContent: railCollapsed ? 'center' : 'flex-start',
                   px: railCollapsed ? 1 : 2,
                   minHeight: 44,
-                  '&.active, &.Mui-selected': {
-                    bgcolor: 'action.selected',
-                    borderRight: 3,
-                    borderColor: 'primary.main',
-                  },
+                  ...sidebarNavSelectedSx,
                 }}
               >
                 <ListItemIcon

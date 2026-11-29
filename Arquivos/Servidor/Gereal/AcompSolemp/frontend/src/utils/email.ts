@@ -7,10 +7,10 @@ import {
   resolveLoginToHnmdCodigo,
 } from '@/utils/hnmdCodigo'
 
-/** @deprecated Mantido só por compatibilidade de imports. */
+/** @deprecated Alias de HNMD_AUTH_DOMAIN — sem política de e-mail institucional. */
 export const MARINHA_EMAIL_DOMAIN = 'hnmd.local'
 
-/** @deprecated Não usar e-mail @marinha.mil.br. */
+/** @deprecated Sem super-admin por e-mail institucional. */
 export const SUPER_ADMIN_EMAIL = ''
 
 export const MARINHA_EMAIL_HINT = HNMD_CODIGO_HINT
@@ -30,14 +30,14 @@ export function isSuperAdminEmail(email: string | null | undefined): boolean {
   }
 }
 
-/** Aceita código HNMD-XXXX (login atual). */
+/** Aceita código HNMD ou identidade Auth sintética (*@hnmd.local). */
 export function isMarinhaEmail(email: string): boolean {
   return isHnmdCodigo(email) || Boolean(authEmailToHnmd(email))
 }
 
 /**
- * Normaliza o login para o e-mail sintético do Auth local.
- * Não usa mais @marinha.mil.br.
+ * Normaliza o login para a identidade Auth sintética (*@hnmd.local).
+ * E-mail institucional não é utilizado.
  */
 export function assertMarinhaEmail(email: string): string {
   return resolveLoginToAuthEmail(email)

@@ -307,7 +307,7 @@ export async function upsertEmailAccess(input: {
   const ownerEmail = tenant?.owner_email?.trim().toLowerCase()
   if (ownerEmail && ownerEmail === email) {
     throw new Error(
-      'Não é permitido cadastrar o próprio e-mail do gestor. Use outro @marinha.mil.br para a equipe.',
+      'Não é permitido cadastrar a própria identificação do gestor como usuário da equipe.',
     )
   }
 

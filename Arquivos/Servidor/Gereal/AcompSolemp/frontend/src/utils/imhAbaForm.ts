@@ -583,6 +583,10 @@ function buildImhNipGroupSpans(
   linhas: ImhAbaLinha[],
   somaLinha: (linha: ImhAbaLinha) => number,
   fallbackText: (linha: ImhAbaLinha) => string,
+  options?: {
+    /** Se true, a célula mostra o %/fallback — não a soma em R$. */
+    preferFallbackText?: boolean
+  },
 ): ImhNipMergeSpan[] {
   const spans: ImhNipMergeSpan[] = linhas.map(() => ({
     show: false,
@@ -605,7 +609,11 @@ function buildImhNipGroupSpans(
     for (let k = i; k < j; k += 1) {
       soma += somaLinha(linhas[k]!)
     }
-    const text = soma > 0 ? formatValorBrasileiro(soma) : fallbackText(linhas[i]!)
+    const text = options?.preferFallbackText
+      ? fallbackText(linhas[i]!)
+      : soma > 0
+        ? formatValorBrasileiro(soma)
+        : fallbackText(linhas[i]!)
     spans[i] = { show: true, rowSpan: j - i, text, soma }
     for (let k = i + 1; k < j; k += 1) {
       spans[k] = { show: false, rowSpan: 1, text: '', soma: 0 }
@@ -629,13 +637,14 @@ export function buildImhValorTotalNipSpans(linhas: ImhAbaLinha[]): ImhValorTotal
 }
 
 /**
- * Mescla % A INDENIZAR pelo mesmo agrupamento de NIP do VALOR TOTAL:
- * soma o valor monetário a indenizar (TOTAL × %) do grupo.
+ * Mescla % A INDENIZAR pelo mesmo agrupamento de NIP do VALOR TOTAL.
+ * Célula mostra o % (20%/100%/manual); `span.soma` guarda TOTAL × % para chips/cards.
  */
 export function buildImhPctIndenizarNipSpans(linhas: ImhAbaLinha[]): ImhNipMergeSpan[] {
   return buildImhNipGroupSpans(
     linhas,
     linhaImhValorIndenizarNumerico,
     (linha) => linha.pctIndenizar.trim() || '—',
+    { preferFallbackText: true },
   )
 }

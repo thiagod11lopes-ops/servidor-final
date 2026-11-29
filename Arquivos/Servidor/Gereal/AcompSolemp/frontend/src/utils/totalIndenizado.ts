@@ -6,8 +6,17 @@ import {
   parseValorBrasileiro,
 } from '@/utils/consumoMaterialOds'
 import { pedidoPlanilhaArquivada } from '@/utils/consumoMaterialTemplate'
-import { normalizeImhAbaForm } from '@/utils/imhAbaForm'
-import { normalizeImhMedicamentoForm } from '@/utils/imhMedicamentoForm'
+import {
+  linhaImhValorIndenizarNumerico,
+  normalizeImhAbaForm,
+  withRecalculatedImhLinha,
+} from '@/utils/imhAbaForm'
+import {
+  linhaImhMedicamentoValorIndenizarNumerico,
+  normalizeImhMedicamentoForm,
+  withRecalculatedImhMedicamentoLinha,
+} from '@/utils/imhMedicamentoForm'
+import { pctIndenizarFromVinculo } from '@/utils/pctIndenizarVinculo'
 import { dateMatchesBalancoPeriodo, type BalancoPeriodoTipo } from '@/utils/medicamentoBalanco'
 import { normalizePacienteNipKey } from '@/utils/pacientesPme'
 import {
@@ -180,8 +189,11 @@ export function somarPctIndenizarDoPedido(data: AppData, pedido: Pedido): number
 }
 
 function linhaMedicamentoIndenizado(linha: ImhMedicamentoLinha): number {
-  const total = parseValorBrasileiro(linha.total ?? '')
-  return valorIndenizadoFromParts(total, linha.pctIndenizar, linha.valorIndenizar)
+  const recalc = withRecalculatedImhMedicamentoLinha(linha)
+  const daTabela = linhaImhMedicamentoValorIndenizarNumerico(recalc)
+  if (daTabela > 0) return daTabela
+  const total = parseValorBrasileiro(recalc.total ?? '')
+  return valorIndenizadoFromParts(total, recalc.pctIndenizar, recalc.valorIndenizar)
 }
 
 function parseQtdConsumo(raw: string | undefined | null): number {
@@ -197,15 +209,28 @@ function linhaConsumoIndenizado(row: ConsumoMaterialRow): number {
       ? valorNumerico
       : parseValorBrasileiro(row.valor) ||
         parseValorBrasileiro(row.valorUnitario) * parseQtdConsumo(row.qtd)
-  return valorIndenizadoFromParts(total, row.pctIndenizar, row.valorIndenizar)
+  const autoPct = pctIndenizarFromVinculo(row.vinculo ?? '')
+  const pctRaw = autoPct !== null ? autoPct : row.pctIndenizar
+  // Recalcula pela regra de vínculo; só usa valorIndenizar gravado se não houver %.
+  if (total > 0 && parsePctIndenizar(pctRaw) > 0) {
+    return total * parsePctIndenizar(pctRaw)
+  }
+  return valorIndenizadoFromParts(total, pctRaw, row.valorIndenizar)
 }
 
-/** Na aba IMH, a coluna % A INDENIZAR já guarda o valor monetário a indenizar. */
+/**
+ * Mesmo cálculo da tabela IMH: vínculo → % (20%/100%/manual) → VALOR TOTAL × %.
+ * Legado: se a coluna ainda tiver só moeda (sem "%"), usa esse valor.
+ */
 function linhaImhAbaIndenizado(linha: ImhAbaLinha): number {
-  const direto = parseValorBrasileiro(linha.pctIndenizar)
-  if (direto > 0) return direto
-  const total = parseValorBrasileiro(linha.valorTotal ?? '')
-  return valorIndenizadoFromParts(total, '', '')
+  const recalc = withRecalculatedImhLinha(linha)
+  const daTabela = linhaImhValorIndenizarNumerico(recalc)
+  if (daTabela > 0) return daTabela
+
+  const raw = (linha.pctIndenizar ?? '').trim()
+  if (!raw || raw.includes('%')) return 0
+  const legadoMonetario = parseValorBrasileiro(raw)
+  return legadoMonetario > 0 ? legadoMonetario : 0
 }
 
 function buildExclusoesDevolucao(data: AppData): Set<string> {

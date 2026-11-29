@@ -5,7 +5,7 @@ import {
   DEMO_EXEMPLO_USER_PREFIX,
   ensureDemoUserById,
 } from '@/services/demoCadastrosService'
-import { delay, loadAppData, loadFreshAppData, saveAppData } from '@/mocks/seed'
+import { delay, loadAppData, loadLatestAppData, saveAppData } from '@/mocks/seed'
 import { enrichPedido } from '@/utils/workflow'
 import { advancePedidoEtapa, assinarSolempForPedido } from '@/utils/workflowAdvance'
 import {
@@ -68,7 +68,8 @@ async function resolveDataForSetor(usuarioId: string): Promise<{
   data: ReturnType<typeof loadAppData>
   usuario: User | null
 }> {
-  let data = await loadFreshAppData()
+  // Sempre puxa a nuvem: o envio da clínica ocorre em outra sessão/aba.
+  let data = await loadLatestAppData()
   let usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
 
   if (!usuario && usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
@@ -77,7 +78,41 @@ async function resolveDataForSetor(usuarioId: string): Promise<{
     usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
   }
 
-  if (!usuario || !PERFIS_SETOR.some((perfil) => userHasPerfil(usuario, perfil))) {
+  // HNMD (Auditoria/Confecção/IMH): sessão Auth existe, mas o usuário pode não estar no AppData.
+  if (!usuario || !PERFIS_SETOR.some((perfil) => userHasPerfil(usuario!, perfil))) {
+    try {
+      const { authService } = await import('@/services/authService')
+      const session =
+        authService.getOrdenadorUser() ||
+        authService.getFinanceiroUser() ||
+        null
+      if (
+        session &&
+        session.id === usuarioId &&
+        PERFIS_SETOR.some((perfil) => userHasPerfil(session, perfil))
+      ) {
+        const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
+        const nextUser: User = {
+          ...session,
+          ativo: true,
+          clinicaId: session.clinicaId ?? null,
+        }
+        data = {
+          ...data,
+          usuarios: [
+            ...usuarios.filter((u) => u.id !== nextUser.id && u.login !== nextUser.login),
+            nextUser,
+          ],
+        }
+        saveAppData(data)
+        usuario = nextUser
+      }
+    } catch {
+      // segue com o que houver
+    }
+  }
+
+  if (!usuario || !PERFIS_SETOR.some((perfil) => userHasPerfil(usuario!, perfil))) {
     return { data, usuario: null }
   }
 
@@ -137,6 +172,7 @@ export const ordenadorService = {
       solempNumero?: string
       solempValor?: number
       assinanteNome?: string
+      notaFiscalNumero?: string
       empenhoNumero?: string
       observacoes?: string
     },
@@ -151,13 +187,60 @@ export const ordenadorService = {
     const pedidoAtual = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedidoAtual) throw new Error('Pedido não encontrado')
 
-    const chavePendente = chavePendenteParaPerfil(
+    // SOLEMP / NE: força a trilha da Confecção mesmo se Auditoria também estiver pendente
+    // (fluxo paralelo — qualquer uma das duas pode ser a primeira).
+    const forcarCadeiaSolemp =
+      Boolean(options?.solempNumero) ||
+      options?.solempValor != null ||
+      Boolean(options?.notaFiscalNumero) ||
+      Boolean(options?.empenhoNumero)
+    const chavePendenteNatural = chavePendenteParaPerfil(
       pedidoAtual,
       data.workflowEtapas,
       usuario.perfil,
       data.processosArquivados,
       usuario,
     )
+    let chavePendente = chavePendenteNatural
+    if (
+      forcarCadeiaSolemp &&
+      (userHasPerfil(usuario, 'CONFECCAO_SOLEMP') || userHasPerfil(usuario, 'FINANCEIRO'))
+    ) {
+      // Envio com NF = Aguardando NE (não a Confecção, mesmo se ambas pendentes).
+      if (
+        options?.notaFiscalNumero?.trim() &&
+        pedidoPendenteParaChave(
+          pedidoAtual,
+          data.workflowEtapas,
+          'DIV_MAT_FINANCAS',
+          data.processosArquivados,
+        )
+      ) {
+        chavePendente = 'DIV_MAT_FINANCAS'
+      } else {
+        const chaveCadeia = (CHAVES_CONFECCAO_CADEIA as readonly string[]).find((chave) =>
+          pedidoPendenteParaChave(
+            pedidoAtual,
+            data.workflowEtapas,
+            chave,
+            data.processosArquivados,
+          ),
+        )
+        if (chaveCadeia) chavePendente = chaveCadeia
+      }
+    } else if (
+      userHasPerfil(usuario, 'CONFECCAO_SOLEMP') &&
+      !userHasPerfil(usuario, 'AUDITORIA') &&
+      pedidoPendenteParaChave(
+        pedidoAtual,
+        data.workflowEtapas,
+        'DIV_MAT_CONFECCAO_SOLEMP',
+        data.processosArquivados,
+      )
+    ) {
+      chavePendente = 'DIV_MAT_CONFECCAO_SOLEMP'
+    }
+
     const usaCadeiaSolemp =
       Boolean(chavePendente) &&
       (CHAVES_CONFECCAO_CADEIA as readonly string[]).includes(chavePendente!) &&
@@ -206,6 +289,7 @@ export const ordenadorService = {
         numero: options?.solempNumero,
         valor: options?.solempValor,
         assinanteNome: options?.assinanteNome,
+        notaFiscalNumero: options?.notaFiscalNumero,
         empenhoNumero: options?.empenhoNumero,
         observacoes: options?.observacoes ?? options?.anotacoes,
       })
@@ -231,8 +315,8 @@ export const ordenadorService = {
       let observacao: string
       if (chave === 'DIV_MAT_AUDITORIA') {
         observacao = notas
-          ? `Auditoria concluída por ${usuario.nome}. Planilha da Div. de Material enviada para IMH e Confecção de Solemp. Comentários: ${notas}`
-          : `Auditoria concluída por ${usuario.nome}. Planilha da Div. de Material enviada para IMH e Confecção de Solemp.`
+          ? `Auditoria concluída por ${usuario.nome}. Planilha enviada para IMH (Confecção de Solemp segue em paralelo). Comentários: ${notas}`
+          : `Auditoria concluída por ${usuario.nome}. Planilha enviada para IMH (Confecção de Solemp segue em paralelo).`
       } else if (chave === 'DIV_MAT_CONTABILIDADE_IMH') {
         observacao = notas
           ? `IMH concluída por ${usuario.nome}. Itens conferidos e confirmados como corretos. Comentários: ${notas}`

@@ -16,12 +16,12 @@ export const TimelineHeader = memo(function TimelineHeader({ model }: TimelineHe
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.28 }}
       style={{
-        marginBottom: 18,
-        paddingBottom: 16,
+        marginBottom: 8,
+        paddingBottom: 8,
         borderBottom: `1px solid ${timelineTheme.border}`,
         display: 'flex',
         flexWrap: 'wrap',
-        gap: 12,
+        gap: 8,
         justifyContent: 'space-between',
         alignItems: 'center',
       }}
@@ -30,10 +30,11 @@ export const TimelineHeader = memo(function TimelineHeader({ model }: TimelineHe
         <p
           style={{
             margin: 0,
-            fontSize: '0.68rem',
-            letterSpacing: '0.12em',
+            fontSize: '0.62rem',
+            letterSpacing: '0.1em',
             textTransform: 'uppercase',
             fontWeight: 700,
+            lineHeight: 1.2,
             color: timelineTheme.textSecondary,
           }}
         >
@@ -41,11 +42,11 @@ export const TimelineHeader = memo(function TimelineHeader({ model }: TimelineHe
         </p>
         <h2
           style={{
-            margin: '4px 0 0',
-            fontSize: '1.2rem',
+            margin: '2px 0 0',
+            fontSize: '1.05rem',
             fontWeight: 750,
             letterSpacing: '-0.02em',
-            lineHeight: 1.2,
+            lineHeight: 1.15,
           }}
         >
           {model.numero}
@@ -53,8 +54,9 @@ export const TimelineHeader = memo(function TimelineHeader({ model }: TimelineHe
         {model.subtitle && (
           <p
             style={{
-              margin: '6px 0 0',
-              fontSize: '0.82rem',
+              margin: '2px 0 0',
+              fontSize: '0.75rem',
+              lineHeight: 1.25,
               color: timelineTheme.textSecondary,
             }}
           >
@@ -66,26 +68,26 @@ export const TimelineHeader = memo(function TimelineHeader({ model }: TimelineHe
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 12,
+          gap: 8,
           flexWrap: 'wrap',
         }}
       >
-        <TimelineStatus status={model.statusVariant} />
+        <TimelineStatus status={model.statusVariant} compact />
         <div
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            gap: 6,
-            fontSize: '0.78rem',
+            gap: 5,
+            fontSize: '0.72rem',
             color: timelineTheme.textSecondary,
-            padding: '6px 10px',
+            padding: '3px 8px',
             borderRadius: 999,
             border: `1px solid ${timelineTheme.border}`,
             background: 'rgba(255,255,255,0.03)',
           }}
           title="Tempo total do processo"
         >
-          <Clock3 size={13} />
+          <Clock3 size={12} />
           <span>{model.tempoTotal}</span>
         </div>
       </div>

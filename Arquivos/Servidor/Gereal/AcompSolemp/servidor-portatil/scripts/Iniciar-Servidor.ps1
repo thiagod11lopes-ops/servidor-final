@@ -1,4 +1,4 @@
-# Sobe Supabase (Docker) + frontend na rede.
+﻿# Sobe Supabase (Docker) + frontend na rede.
 # Uso: .\Iniciar-Servidor.ps1
 #      .\Iniciar-Servidor.ps1 -Build   # gera dist e serve com nginx (modo producao)
 
@@ -72,12 +72,36 @@ if (-not $ready) {
   Write-Host "Aviso: Auth ainda nao respondeu a tempo. O app pode falhar ate o Docker terminar de subir."
 }
 
-Write-Host "==> Garantindo schema planilhas_livres (IMH/Div. Material)..."
+Write-Host "==> Garantindo schema AcompOPMS / planilhas_livres..."
 try {
   . "$PSScriptRoot\Gestor-Config.ps1"
+  Ensure-AcompCoreSchema
   Ensure-PlanilhasLivresSchema
+  Ensure-RestantesSchema
+  Ensure-AppStateScopedWriteSchema
 } catch {
-  Write-Host ("Aviso: schema planilhas_livres nao aplicado: {0}" -f $_.Exception.Message)
+  Write-Host ("Aviso: schema AcompOPMS nao aplicado: {0}" -f $_.Exception.Message)
+}
+try {
+  . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+  # Espera Auth admin estabilizar antes de sincronizar contas HNMD.
+  for ($w = 1; $w -le 10; $w++) {
+    if (Test-AuthAdminReady) { break }
+    Start-Sleep -Seconds 2
+  }
+  $sync = Ensure-UsuariosHnmdAuthAccounts
+  if ($sync -and -not $sync.skipped -and [int]$sync.count -gt 0) {
+    $restoredN = @($sync.restored).Count
+    $tokenN = @($sync.repaired).Count
+    if ($restoredN -gt 0) {
+      Write-Host ("Auth HNMD: {0} conta(s) recriada(s) com a senha salva neste servidor." -f $restoredN)
+    }
+    if ($tokenN -gt 0) {
+      Write-Host ("Auth HNMD: {0} conta(s) sem senha salva — use Primeiro acesso com o token do Dashboard." -f $tokenN)
+    }
+  }
+} catch {
+  Write-Host ("Aviso: sincronizacao Auth HNMD nao aplicada: {0}" -f $_.Exception.Message)
 }
 
 # Firewall (melhor esforco; pode exigir admin)

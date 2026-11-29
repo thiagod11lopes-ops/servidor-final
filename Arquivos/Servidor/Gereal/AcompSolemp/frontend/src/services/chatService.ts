@@ -130,16 +130,66 @@ export function isSameChatPerson(
   return false
 }
 
+const SEED_GESTOR_IDS = new Set(['user-gestor', 'user-admin'])
+
+/** Preferência ao colapsar cópias do gestor (seed vs HNMD/Auth). */
+function gestorPreferenceScore(u: User): number {
+  let score = 0
+  if (!SEED_GESTOR_IDS.has(u.id)) score += 100
+  if (u.id.startsWith('user-owner-')) score += 40
+  const login = String(u.login || '')
+    .trim()
+    .toLowerCase()
+  if (login && login !== 'gestor' && login !== 'admin') score += 50
+  if (String(u.email || '').trim()) score += 20
+  if (String(u.posto || '').trim()) score += 5
+  if (String(u.nome || '').trim() && !/^gestor$/i.test(u.nome.trim())) score += 5
+  return score
+}
+
+function pickPreferredGestor(gestores: User[]): User {
+  return [...gestores].sort((a, b) => {
+    const diff = gestorPreferenceScore(b) - gestorPreferenceScore(a)
+    if (diff !== 0) return diff
+    return a.id.localeCompare(b.id)
+  })[0]
+}
+
+/**
+ * Remove cópias da mesma pessoa e mantém um único GESTOR ativo na lista.
+ * Evita o seed `user-gestor` + gestor HNMD aparecerem juntos no bate-papo da clínica.
+ */
+export function dedupeChatParticipants(users: User[]): User[] {
+  const unique: User[] = []
+  for (const user of users) {
+    const idx = unique.findIndex((u) => isSameChatPerson(u, user))
+    if (idx < 0) {
+      unique.push(user)
+      continue
+    }
+    // Mantém a cópia "melhor" (id Auth/HNMD em vez do seed).
+    if (gestorPreferenceScore(user) > gestorPreferenceScore(unique[idx])) {
+      unique[idx] = user
+    }
+  }
+
+  const gestores = unique.filter((u) => u.perfil === 'GESTOR' && u.ativo)
+  if (gestores.length <= 1) return unique
+
+  const keep = pickPreferredGestor(gestores)
+  return unique.filter((u) => u.perfil !== 'GESTOR' || u.id === keep.id)
+}
+
 /** Participantes: gestores ativos + usuários cadastrados ativos (exceto eu). */
 export function listChatParticipants(data: AppData, me: User): User[] {
-  return (data.usuarios ?? [])
-    .filter((u) => u.ativo && !isSameChatPerson(u, me))
-    .sort((a, b) => {
-      const ga = a.perfil === 'GESTOR' || a.perfil === 'ADMINISTRADOR' ? 0 : 1
-      const gb = b.perfil === 'GESTOR' || b.perfil === 'ADMINISTRADOR' ? 0 : 1
-      if (ga !== gb) return ga - gb
-      return a.nome.localeCompare(b.nome, 'pt-BR')
-    })
+  return dedupeChatParticipants(
+    (data.usuarios ?? []).filter((u) => u.ativo && !isSameChatPerson(u, me)),
+  ).sort((a, b) => {
+    const ga = a.perfil === 'GESTOR' || a.perfil === 'ADMINISTRADOR' ? 0 : 1
+    const gb = b.perfil === 'GESTOR' || b.perfil === 'ADMINISTRADOR' ? 0 : 1
+    if (ga !== gb) return ga - gb
+    return a.nome.localeCompare(b.nome, 'pt-BR')
+  })
 }
 
 /**
@@ -206,8 +256,11 @@ async function ensureChatUsersSynced(me: User): Promise<AppData> {
       }
       upsert(mapped, { forceNome: Boolean(row.nomeGuerra) })
     }
-  } catch {
-    // Dashboard offline: mantém só o que já estiver no AppData.
+  } catch (error) {
+    // Dashboard offline e sem espelho local: mantém só o que já estiver no AppData.
+    if (import.meta.env.DEV) {
+      console.warn('[AcompOPMS] Diretório HNMD indisponível para o bate-papo', error)
+    }
   }
 
   // Colapsa cópias residuais do usuário logado (ids diferentes no AppData).
@@ -228,6 +281,15 @@ async function ensureChatUsersSynced(me: User): Promise<AppData> {
     changed = true
   } else if (selfRows.length === 1 && selfRows[0].id !== me.id) {
     selfRows[0].id = me.id
+    changed = true
+  }
+
+  // Colapsa seed `user-gestor` + gestor HNMD (e outras cópias da mesma pessoa).
+  const ativos = data.usuarios.filter((u) => u.ativo)
+  const inativos = data.usuarios.filter((u) => !u.ativo)
+  const deduped = dedupeChatParticipants(ativos)
+  if (deduped.length !== ativos.length) {
+    data.usuarios = [...deduped, ...inativos]
     changed = true
   }
 

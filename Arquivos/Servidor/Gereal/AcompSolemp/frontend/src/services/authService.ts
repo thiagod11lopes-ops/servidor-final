@@ -6,7 +6,7 @@ import {
   normalizeEmailKey,
   passwordResetRedirectUrl,
 } from '@/utils/email'
-import { setOpenAccessSession, useSupabaseDataSource } from '@/config/dataSource'
+import { clearLegacyOpenAccessFlag, useSupabaseDataSource } from '@/config/dataSource'
 import { assertAllowedGestorEmail } from '@/config/env'
 import {
   applyRemoteAppData,
@@ -17,7 +17,6 @@ import {
   loadAppData,
   MOCK_CREDENTIALS,
   reloadFreshAppData,
-  resetAppData,
   saveAppData,
 } from '@/mocks/seed'
 import {
@@ -273,12 +272,13 @@ function findLocalUserByEmail(email: string): User | null {
 export const authService = {
   bootstrap(): void {
     migrateLegacyAuth()
+    // Modo aberto / entrar sem senha desligado de vez — limpa flag legado.
+    clearLegacyOpenAccessFlag()
     if (shouldClearEphemeralAuthOnBootstrap()) {
       setSession('gestor', null)
       setSession('clinica', null)
       setSession('ordenador', null)
       setSession('financeiro', null)
-      setOpenAccessSession(false)
       writeImpersonation(null)
       writeDemoMode(null)
       if (useSupabaseDataSource()) {
@@ -311,7 +311,7 @@ export const authService = {
   },
 
   async login(credentials: LoginCredentials, portal: Portal): Promise<AuthUser> {
-    setOpenAccessSession(false)
+    clearLegacyOpenAccessFlag()
 
     if (useSupabaseDataSource() && portal === 'gestor') {
       return this.loginGestorSupabase(credentials)
@@ -342,7 +342,7 @@ export const authService = {
     password: string,
     nomeGuerra: string,
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
-    setOpenAccessSession(false)
+    clearLegacyOpenAccessFlag()
     assertPasswordPolicy(password)
     const guerra = String(nomeGuerra || '').trim()
     if (!guerra) {
@@ -366,7 +366,7 @@ export const authService = {
     codigo: string,
     password: string,
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
-    setOpenAccessSession(false)
+    clearLegacyOpenAccessFlag()
     if (password.length < 6) {
       throw new Error('A senha deve ter pelo menos 6 caracteres')
     }
@@ -435,10 +435,44 @@ export const authService = {
       meta.funcoes.length > 0 ? meta.funcoes : (['CLINICA'] as UsuarioHnmdFuncao[])
     ).map((p) => String(p).toUpperCase()) as UserRole[]
     const { perfil, perfis } = buildUserPerfis(selected)
+
+    // Sem profile no tenant, o RLS esconde app_state/pedidos/planilhas (só o gestor via).
+    // Garante vínculo perfil↔organização antes de hidratar.
+    try {
+      const { getSupabaseClient } = await import('@/supabase/client')
+      const { error: ensureErr } = await getSupabaseClient().rpc('ensure_hnmd_member_profile', {
+        p_perfil: perfil,
+        p_app_user_id: authSession.user.id,
+      })
+      if (ensureErr && !/could not find the function|does not exist|PGRST202/i.test(ensureErr.message)) {
+        console.warn('[AcompOPMS] ensure_hnmd_member_profile:', ensureErr.message)
+      }
+
+      let profile = await getProfileForCurrentUser()
+      if (!profile?.tenant_id) {
+        for (const wait of [200, 500, 1000]) {
+          await new Promise((r) => setTimeout(r, wait))
+          profile = await getProfileForCurrentUser()
+          if (profile?.tenant_id) break
+        }
+      }
+      if (profile?.tenant_id) {
+        setTenantId(profile.tenant_id)
+        // Hidratar ANTES de qualquer saveAppData (evita cache oco apagar restore).
+        await hydrateLocalCacheFromSupabase((data) => {
+          applyRemoteAppData(data)
+        })
+      } else {
+        console.warn('[AcompOPMS] Setor HNMD sem profile/tenant — dados do servidor podem não carregar.')
+      }
+    } catch (error) {
+      console.warn('[AcompOPMS] Tenant/hidratação HNMD não resolvida no login:', error)
+    }
+
     const setorNome = String(
       sessionMeta.setorNome || sessionMeta.setor_nome || '',
     ).trim()
-    const user: User = {
+    let user: User = {
       id: authSession.user.id,
       nome: displayName,
       posto,
@@ -451,16 +485,40 @@ export const authService = {
       setorNome: setorNome || null,
       ativo: true,
     }
-    // Inclui no AppData para o bate-papo enxergar o setor (cadastro HNMD não passa pelo blob).
+    // Clínica/Medicamento/Empenhado: vincula entidade pelo setor HNMD.
+    // Demais setores (Auditoria/Confecção/IMH): ainda precisam estar no AppData
+    // para a timeline do ordenador enxergar o usuário e os pedidos.
     try {
-      const data = loadAppData()
-      const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
-      saveAppData({
-        ...data,
-        usuarios: [...usuarios.filter((u) => u.id !== user.id && u.login !== user.login), user],
-      })
+      const { ensureClinicaLinkForUser } = await import('@/services/ensureClinicaLink')
+      if (
+        perfil === 'CLINICA' ||
+        perfil === 'MEDICAMENTO' ||
+        perfil === 'EMPENHADO' ||
+        perfis.some((p) => p === 'CLINICA' || p === 'MEDICAMENTO' || p === 'EMPENHADO')
+      ) {
+        user = ensureClinicaLinkForUser(user)
+      } else {
+        const data = loadAppData()
+        const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
+        saveAppData({
+          ...data,
+          usuarios: [
+            ...usuarios.filter((u) => u.id !== user.id && u.login !== user.login),
+            user,
+          ],
+        })
+      }
     } catch {
-      // Segue o login mesmo se a persistência local falhar.
+      try {
+        const data = loadAppData()
+        const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
+        saveAppData({
+          ...data,
+          usuarios: [...usuarios.filter((u) => u.id !== user.id && u.login !== user.login), user],
+        })
+      } catch {
+        // Segue o login mesmo se a persistência local falhar.
+      }
     }
     const portal = portalForPerfil(perfil)
     const authUser = await completePortalLogin(portal, user, { activePerfil: perfil })
@@ -483,31 +541,6 @@ export const authService = {
   /** Valida o token de primeiro acesso antes de pedir a senha. */
   async verifyHnmdAccessCode(codigo: string, accessCode: string) {
     return verifyHnmdAccessCode(codigo, accessCode)
-  },
-
-  /** Entra no Portal do Gestor sem e-mail/senha (dados locais IndexedDB). */
-  async loginGestorSemSenha(): Promise<AuthUser> {
-    setOpenAccessSession(true)
-
-    if (useSupabaseDataSource()) {
-      await supabaseAuthAdapter.signOut()
-    }
-
-    setTenantId(null)
-    setStoredOrgCode(null)
-    clearAppDataCache()
-
-    let data = loadAppData()
-    let user = data.usuarios.find((u) => u.id === 'user-gestor' && u.ativo)
-    if (!user) {
-      data = resetAppData()
-      user = data.usuarios.find((u) => u.id === 'user-gestor' && u.ativo)
-    }
-    if (!user) {
-      throw new Error('Não foi possível iniciar o acesso sem senha')
-    }
-
-    return completePortalLogin('gestor', user)
   },
 
   async loginGestorSupabase(credentials: LoginCredentials): Promise<AuthUser> {
@@ -616,7 +649,7 @@ export const authService = {
   },
 
   async registerGestorSupabase(credentials: LoginCredentials): Promise<AuthUser> {
-    setOpenAccessSession(false)
+    clearLegacyOpenAccessFlag()
     const marinhaEmail = assertMarinhaEmail(credentials.login)
     assertAllowedGestorEmail(marinhaEmail)
     assertPasswordPolicy(credentials.senha)
@@ -1038,7 +1071,7 @@ export const authService = {
       writeImpersonation(null)
       this.clearClinicaOrdenadorSessions()
       setSession('gestor', null)
-      setOpenAccessSession(false)
+      clearLegacyOpenAccessFlag()
       if (useSupabaseDataSource()) {
         setTenantId(null)
         setStoredOrgCode(null)
@@ -1048,7 +1081,7 @@ export const authService = {
     }
 
     if (portal === 'gestor') {
-      setOpenAccessSession(false)
+      clearLegacyOpenAccessFlag()
     }
 
     if (!useSupabaseDataSource()) return

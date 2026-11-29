@@ -42,8 +42,9 @@ export default function ClinicaTimelineDetailPage() {
     <>
       <Button
         startIcon={<ArrowBackIcon />}
+        size="small"
         onClick={() => navigatePortal('/clinica/timelines')}
-        sx={{ mb: 2 }}
+        sx={{ mt: { xs: -1, md: -2 }, mb: 0, px: 0.5, minHeight: 28, py: 0 }}
       >
         Voltar às timelines
       </Button>
@@ -56,26 +57,48 @@ export default function ClinicaTimelineDetailPage() {
             ? `${pedido.paciente.nome} · NIP ${formatNip(pedido.paciente.nip)}`
             : `${pedido.empresa.nomeFantasia} · ${pedido.material.descricao}`
         }
-        action={<StatusChip status={pedido.prazoStatus} concluido={pedido.concluido} />}
+        dense
       />
 
-      <Alert severity="info" icon={<VisibilityIcon />} sx={{ mb: 2 }}>
-        Após o envio para a Div. de Material, a clínica acompanha todas as etapas em
-        visualização até a conclusão do processo.
+      <Alert
+        severity="info"
+        icon={<VisibilityIcon />}
+        sx={{
+          mt: 0.25,
+          mb: 0.25,
+          py: 0.25,
+          alignItems: 'center',
+          '& .MuiAlert-message': {
+            width: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1.5,
+            flexWrap: 'wrap',
+            py: 0.25,
+          },
+        }}
+      >
+        <Typography variant="body2" component="span" sx={{ flex: '1 1 220px' }}>
+          Após o envio para a Div. de Material, a clínica acompanha todas as etapas em
+          visualização até a conclusão do processo.
+        </Typography>
+        <StatusChip status={pedido.prazoStatus} concluido={pedido.concluido} />
       </Alert>
 
       <Paper
         elevation={0}
         sx={{
-          mb: 2,
-          px: 2,
-          py: 1.5,
-          borderRadius: 3,
+          mt: 0.25,
+          mb: 0.25,
+          px: 1.25,
+          py: 0.5,
+          borderRadius: 2,
           border: 1,
           borderColor: 'divider',
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 1.25,
+          gap: 0.75,
           alignItems: 'center',
         }}
       >
@@ -99,7 +122,7 @@ export default function ClinicaTimelineDetailPage() {
         </Typography>
       </Paper>
 
-      <Box sx={{ mb: 3 }}>
+      <Box sx={{ mb: 0.5 }}>
         <PedidoDetalheTabs
           pedidoId={pedido.id}
           timeline={

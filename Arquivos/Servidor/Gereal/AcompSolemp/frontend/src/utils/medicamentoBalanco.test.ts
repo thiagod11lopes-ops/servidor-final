@@ -128,4 +128,44 @@ describe('balanço PME alinhado Lista × IMH', () => {
     expect(balanco.estoqueMov.alinhado).toBe(false)
     expect(balanco.estoqueMov.divergenciaImh).toBe(15)
   })
+
+  it('calcula a indenizar pela regra de vínculo (TOTAL × %)', () => {
+    const lista = listaComMovs({ movimentacoes: [] })
+    const imh: ImhMedicamentoFormData = {
+      linhas: [
+        {
+          ...createEmptyImhMedicamentoLinha(),
+          data: '08/11/2026',
+          itemPme: 'ITEM A',
+          qtd: '1',
+          total: '2.000,00',
+          vinculo: 'DEPENDENTE DIRETO',
+          pctIndenizar: '',
+          valorIndenizar: '',
+        },
+        {
+          ...createEmptyImhMedicamentoLinha(),
+          data: '08/11/2026',
+          itemPme: 'ITEM B',
+          qtd: '1',
+          total: '400,00',
+          vinculo: 'DEPENDENTE INDIRETO',
+          pctIndenizar: '',
+          valorIndenizar: '',
+        },
+      ],
+    }
+
+    const balanco = buildMedicamentoBalanco({
+      listaMedicamentos: lista,
+      imhMedicamento: imh,
+      pedidos: [],
+      periodoTipo: 'mes',
+      referencia,
+    })
+
+    // direto 20% de 2000 = 400; indireto 100% de 400 = 400
+    expect(balanco.imh.valorIndenizar).toBe(800)
+    expect(balanco.imh.valorTotal).toBe(2400)
+  })
 })

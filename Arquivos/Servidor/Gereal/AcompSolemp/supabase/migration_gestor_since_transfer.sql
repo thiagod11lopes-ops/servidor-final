@@ -36,10 +36,11 @@ declare
   v_owner_app text;
 begin
   if v_new is null or v_new = '' then
-    raise exception 'Informe o e-mail do novo gestor.';
+    raise exception 'Informe a identidade Auth do novo gestor.';
   end if;
-  if v_new !~ '^[^\s@]+@marinha\.mil\.br$' then
-    raise exception 'O e-mail do gestor deve ser @marinha.mil.br.';
+  -- Sem política de e-mail institucional: Auth usa identidade sintética *@hnmd.local.
+  if v_new !~ '^[^\s@]+@hnmd\.local$' then
+    raise exception 'A identidade do gestor deve ser no formato N@hnmd.local (código HNMD).';
   end if;
 
   if v_prev <> '' then

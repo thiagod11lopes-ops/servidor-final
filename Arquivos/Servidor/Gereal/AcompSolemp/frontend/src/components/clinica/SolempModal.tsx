@@ -122,7 +122,7 @@ export function SolempModal({ open, onClose, onConfirm, loading, defaults }: Sol
       <DialogContent sx={{ pt: 3 }}>
         <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
           O prefixo é sugerido com base na última SOLEMP em Aguardando NE, mas pode ser alterado.
-          Informe o sequencial e confira o ano.
+          Informe o empenho e confira o ano.
         </Typography>
 
         <Box
@@ -156,7 +156,7 @@ export function SolempModal({ open, onClose, onConfirm, loading, defaults }: Sol
             -
           </Typography>
           <TextField
-            label="Sequencial"
+            label="Empenho"
             value={sequencial}
             onChange={(e) => setSequencial(e.target.value.replace(/\D/g, '').slice(0, 4))}
             placeholder="0000"

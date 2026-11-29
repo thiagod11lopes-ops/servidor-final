@@ -23,7 +23,7 @@ function user(
     posto: 'CF',
     graduacao: 'CF',
     login: id,
-    email: `${id}@marinha.mil.br`,
+    email: `${id}@hnmd.local`,
     perfil,
     clinicaId,
     ativo: true,
@@ -63,7 +63,7 @@ export function historicoConcluido(
 
 /**
  * AppData mínimo para exercitar o fluxo crítico OPME
- * (Clínica → Auditoria → IMH/Solemp → NE → Empenhado).
+ * (Clínica → Auditoria + Confecção em paralelo → IMH / NE → Empenhado).
  */
 export function createFluxoCriticoAppData(options?: {
   clinicaTipo?: 'clinica' | 'medicamento'
@@ -71,6 +71,7 @@ export function createFluxoCriticoAppData(options?: {
   const etapas = buildEtapas()
   const solicitacao = etapas.find((e) => e.chave === 'SOLICITACAO')!
   const auditoria = etapas.find((e) => e.chave === 'DIV_MAT_AUDITORIA')!
+  const confeccao = etapas.find((e) => e.chave === 'DIV_MAT_CONFECCAO_SOLEMP')!
   const clinicaTipo = options?.clinicaTipo ?? 'clinica'
   const now = agora()
 
@@ -98,7 +99,8 @@ export function createFluxoCriticoAppData(options?: {
     dataSolicitacao: now,
     dataEntrega: null,
     etapaAtualId: auditoria.id,
-    etapasAtivasIds: [auditoria.id],
+    // Paralelo desde a clínica: Auditoria e Confecção podem ser a primeira.
+    etapasAtivasIds: [auditoria.id, confeccao.id],
     responsavelAtualId: 'u-auditoria',
     concluido: false,
     etapasHistorico: [
@@ -109,7 +111,7 @@ export function createFluxoCriticoAppData(options?: {
         responsavelNome: 'Clínica Teste',
         dataInicio: now,
         dataConclusao: now,
-        observacao: 'Planilha enviada (fixture).',
+        observacao: 'Planilha enviada (fixture) — fluxo paralelo.',
         arquivos: [],
       },
       {
@@ -120,6 +122,16 @@ export function createFluxoCriticoAppData(options?: {
         dataInicio: now,
         dataConclusao: null,
         observacao: 'Aguardando Auditoria.',
+        arquivos: [],
+      },
+      {
+        etapaId: confeccao.id,
+        etapaNome: confeccao.nome,
+        responsavelId: 'u-solemp',
+        responsavelNome: 'Sgt. Solemp',
+        dataInicio: now,
+        dataConclusao: null,
+        observacao: 'Aguardando Confecção de Solemp.',
         arquivos: [],
       },
     ],

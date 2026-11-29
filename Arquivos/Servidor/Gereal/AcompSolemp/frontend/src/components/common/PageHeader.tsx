@@ -17,7 +17,13 @@ interface PageHeaderProps {
  * Envia título/subtítulo para a barra superior e, se houver, renderiza só as ações
  * no conteúdo da página (sem cabeçalho duplicado).
  */
-export function PageHeader({ title, subtitle, action, titleAdornment, dense }: PageHeaderProps) {
+export function PageHeader({
+  title,
+  subtitle,
+  action,
+  titleAdornment,
+  dense,
+}: PageHeaderProps) {
   usePageTitle(title, subtitle)
 
   if (!action && !titleAdornment) return null

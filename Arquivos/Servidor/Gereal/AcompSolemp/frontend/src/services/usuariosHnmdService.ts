@@ -1,6 +1,7 @@
 /** Usuários HNMD cadastrados no Dashboard do servidor (porta 9787). */
 
 import type { User, UserRole } from '@/types'
+import { STORAGE_KEYS, storageGet, storageSet } from '@/storage/indexedDb'
 import { hnmdToAuthEmail } from '@/utils/hnmdCodigo'
 import { buildUserPerfis } from '@/utils/userPerfis'
 
@@ -169,23 +170,103 @@ export async function fetchUsuariosHnmdParaChat(): Promise<UsuarioHnmdPublico[]>
   return rows.filter((u) => u.hasPassword && Boolean(u.userId))
 }
 
-async function fetchUsuariosHnmdRaw(): Promise<UsuarioHnmdPublico[]> {
-  const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
-  if (!res.ok) {
-    throw new Error('Não foi possível carregar os cadastros do servidor.')
+const HNMD_CACHE_TTL_MS = 30_000
+let hnmdCache: { at: number; rows: UsuarioHnmdPublico[] } | null = null
+let hnmdInflight: Promise<UsuarioHnmdPublico[]> | null = null
+
+type HnmdDirectoryEnvelope = {
+  format: 'acomp-hnmd-dir-v1'
+  updatedAt: string
+  rows: UsuarioHnmdPublico[]
+}
+
+function readDurableHnmdDirectory(): UsuarioHnmdPublico[] | null {
+  try {
+    const raw = storageGet(STORAGE_KEYS.HNMD_DIRECTORY_CACHE)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as HnmdDirectoryEnvelope
+    if (parsed.format !== 'acomp-hnmd-dir-v1' || !Array.isArray(parsed.rows)) return null
+    return parsed.rows.filter((u) => u && u.codigo)
+  } catch {
+    return null
   }
-  const data = (await res.json()) as UsuariosHnmdApiResponse
-  if (data.error) {
-    throw new Error(data.error)
+}
+
+function writeDurableHnmdDirectory(rows: UsuarioHnmdPublico[]): void {
+  try {
+    const envelope: HnmdDirectoryEnvelope = {
+      format: 'acomp-hnmd-dir-v1',
+      updatedAt: new Date().toISOString(),
+      rows,
+    }
+    storageSet(STORAGE_KEYS.HNMD_DIRECTORY_CACHE, JSON.stringify(envelope))
+  } catch {
+    // cache best-effort
   }
-  const rows = Array.isArray(data.cadastrados) ? data.cadastrados : []
-  return rows
-    .map(mapRow)
-    .filter((u) => u.codigo)
-    .sort((a, b) => {
-      if (a.isGestor !== b.isGestor) return a.isGestor ? -1 : 1
-      return a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })
-    })
+}
+
+function sortHnmdRows(rows: UsuarioHnmdPublico[]): UsuarioHnmdPublico[] {
+  return [...rows].sort((a, b) => {
+    if (a.isGestor !== b.isGestor) return a.isGestor ? -1 : 1
+    return a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })
+  })
+}
+
+/** Invalida cache em memória (mantém espelho IndexedDB para o bate-papo). */
+export function invalidateUsuariosHnmdCache(): void {
+  hnmdCache = null
+  hnmdInflight = null
+}
+
+async function fetchUsuariosHnmdRaw(force = false): Promise<UsuarioHnmdPublico[]> {
+  const now = Date.now()
+  if (!force && hnmdCache && now - hnmdCache.at < HNMD_CACHE_TTL_MS) {
+    return hnmdCache.rows
+  }
+  if (!force && hnmdInflight) return hnmdInflight
+
+  hnmdInflight = (async () => {
+    try {
+      const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
+      if (!res.ok) {
+        throw new Error('Não foi possível carregar os cadastros do servidor.')
+      }
+      const data = (await res.json()) as UsuariosHnmdApiResponse
+      if (data.error) {
+        throw new Error(data.error)
+      }
+      const rows = Array.isArray(data.cadastrados) ? data.cadastrados : []
+      const mapped = sortHnmdRows(
+        rows.map(mapRow).filter((u) => u.codigo),
+      )
+      writeDurableHnmdDirectory(mapped)
+      hnmdCache = { at: Date.now(), rows: mapped }
+      return mapped
+    } catch (error) {
+      // Dashboard offline/travado: reutiliza último diretório válido (bate-papo + Cadastro).
+      const durable = readDurableHnmdDirectory()
+      if (durable && durable.length > 0) {
+        const rows = sortHnmdRows(durable)
+        hnmdCache = { at: Date.now(), rows }
+        if (import.meta.env.DEV) {
+          console.warn(
+            '[AcompOPMS] Cadastros HNMD via espelho local (Dashboard indisponível)',
+            error,
+          )
+        }
+        return rows
+      }
+      throw error instanceof Error
+        ? error
+        : new Error('Não foi possível carregar os cadastros do servidor.')
+    }
+  })()
+
+  try {
+    return await hnmdInflight
+  } finally {
+    hnmdInflight = null
+  }
 }
 
 /** Lista usuários do servidor para a aba Cadastro do login (exceto gestor). */

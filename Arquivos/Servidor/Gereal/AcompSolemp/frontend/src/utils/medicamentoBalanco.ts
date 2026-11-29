@@ -8,6 +8,7 @@ import type {
 } from '@/types'
 import { formatValorBrasileiro, parseValorBrasileiro } from '@/utils/consumoMaterialOds'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { linhaImhMedicamentoValorIndenizarNumerico } from '@/utils/imhMedicamentoForm'
 import {
   getListaMedEstoqueStatus,
   getListaMedValidadeStatus,
@@ -154,7 +155,8 @@ function summarizeImh(
     lancamentos += 1
     const qtd = parseListaMedQtdNumber(linha.qtd || '0')
     const total = parseValorBrasileiro(linha.total)
-    const indenizar = parseValorBrasileiro(linha.valorIndenizar)
+    // Mesma regra da planilha/timeline: vínculo → % → TOTAL × %.
+    const indenizar = linhaImhMedicamentoValorIndenizarNumerico(linha)
     qtdTotal += qtd
     valorTotal += total
     valorIndenizar += indenizar
@@ -397,7 +399,7 @@ export function buildMedicamentoPmeChartData(
     const bucket = evolucao.get(evolucaoKey(data, periodoTipo))
     if (!bucket) continue
     bucket.consumo += parseValorBrasileiro(linha.total)
-    bucket.indenizar += parseValorBrasileiro(linha.valorIndenizar)
+    bucket.indenizar += linhaImhMedicamentoValorIndenizarNumerico(linha)
     bucket.quantidade += parseListaMedQtdNumber(linha.qtd || '0')
   }
 

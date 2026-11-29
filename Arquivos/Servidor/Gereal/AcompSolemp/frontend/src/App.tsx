@@ -11,11 +11,15 @@ import { useLiveAppDataSync } from '@/hooks/useLiveAppDataSync'
 import { usePlanilhaFontZoom } from '@/hooks/usePlanilhaFontZoom'
 import { useServerReachable } from '@/hooks/useServerReachable'
 import { SistemaForaDoArModal } from '@/components/common/SistemaForaDoArModal'
+import { NonProductionDataSourceGate } from '@/components/common/NonProductionDataSourceGate'
+import { evaluateDataSourceGuard } from '@/config/productionGuard'
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,
+      refetchOnWindowFocus: false,
+      refetchOnMount: false,
       retry: 1,
     },
   },
@@ -68,6 +72,12 @@ function App() {
         await initStorage()
         await initDataLayer()
         authService.bootstrap()
+        const guard = evaluateDataSourceGuard()
+        if (guard.level === 'block') {
+          console.error('[AcompOPMS] DataSource bloqueado:', guard.title, guard.details)
+        } else if (guard.level === 'warn') {
+          console.warn('[AcompOPMS] DataSource não produtivo:', guard.title, guard.message)
+        }
         if (!cancelled) setReady(true)
       } catch (e) {
         if (!cancelled) {
@@ -106,11 +116,13 @@ function App() {
       <ThemeProvider>
         <AuthProvider>
           <PageTitleProvider>
-            <NetworkGate>
-              <LiveAppDataBridge />
-              <PlanilhaFontZoomBridge />
-              <AppRoutes />
-            </NetworkGate>
+            <NonProductionDataSourceGate>
+              <NetworkGate>
+                <LiveAppDataBridge />
+                <PlanilhaFontZoomBridge />
+                <AppRoutes />
+              </NetworkGate>
+            </NonProductionDataSourceGate>
           </PageTitleProvider>
         </AuthProvider>
       </ThemeProvider>

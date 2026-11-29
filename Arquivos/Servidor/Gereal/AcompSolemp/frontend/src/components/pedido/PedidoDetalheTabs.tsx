@@ -15,10 +15,22 @@ export function PedidoDetalheTabs({ pedidoId, timeline }: PedidoDetalheTabsProps
       <Tabs
         value={tab}
         onChange={(_, v: number) => setTab(v)}
-        sx={{ mb: 2, borderBottom: 1, borderColor: 'divider' }}
+        sx={{
+          minHeight: 32,
+          mb: 0.25,
+          borderBottom: 1,
+          borderColor: 'divider',
+          '& .MuiTabs-flexContainer': { minHeight: 32 },
+        }}
       >
-        <Tab label="Timeline" sx={{ textTransform: 'none', fontWeight: 700 }} />
-        <Tab label="Auditoria" sx={{ textTransform: 'none', fontWeight: 700 }} />
+        <Tab
+          label="Timeline"
+          sx={{ textTransform: 'none', fontWeight: 700, minHeight: 32, py: 0.25, px: 1 }}
+        />
+        <Tab
+          label="Auditoria"
+          sx={{ textTransform: 'none', fontWeight: 700, minHeight: 32, py: 0.25, px: 1 }}
+        />
       </Tabs>
       {tab === 0 ? timeline : <PedidoAuditoriaPanel pedidoId={pedidoId} />}
     </Box>

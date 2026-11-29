@@ -18,6 +18,10 @@ export type NormalizedDomain =
   | 'cadastros'
   | 'config'
   | 'auxiliares'
+  | 'auditoria'
+  | 'medicamentos'
+  | 'consumo'
+  | 'kv'
 
 type DomainFlags = Record<NormalizedDomain, boolean>
 
@@ -33,6 +37,10 @@ const DEFAULT_DUAL_WRITE: DomainFlags = {
   cadastros: true,
   config: true,
   auxiliares: true,
+  auditoria: true,
+  medicamentos: true,
+  consumo: true,
+  kv: true,
 }
 
 /** Leitura cutover: listas/detalhe leem a tabela (fallback blob se vazio). */
@@ -47,9 +55,16 @@ const DEFAULT_READ: DomainFlags = {
   cadastros: true,
   config: true,
   auxiliares: true,
+  auditoria: true,
+  medicamentos: true,
+  consumo: true,
+  kv: true,
 }
 
-/** Quando true, o domínio deixa de ser incluído no payload de `app_state` (Fase 9). */
+/**
+ * Quando true, o domínio deixa de ser incluído no payload de `app_state`.
+ * `kv` permanece no blob (credenciais/tenantMeta) e também em app_kv para backup.
+ */
 const DEFAULT_STRIP_FROM_BLOB: DomainFlags = {
   pedidos: true,
   anexos: true,
@@ -61,6 +76,10 @@ const DEFAULT_STRIP_FROM_BLOB: DomainFlags = {
   cadastros: true,
   config: true,
   auxiliares: true,
+  auditoria: true,
+  medicamentos: true,
+  consumo: true,
+  kv: false,
 }
 
 const STORAGE_PREFIX = 'acompopms:normalized:'

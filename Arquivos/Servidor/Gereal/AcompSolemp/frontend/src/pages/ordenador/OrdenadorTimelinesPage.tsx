@@ -235,7 +235,13 @@ export default function OrdenadorTimelinesPage() {
                   }}
                 >
                   <CardActionArea
-                    onClick={() => navigatePortal(`/ordenador/timelines/${pedido.id}`)}
+                    onClick={() =>
+                      navigatePortal(
+                        etapaChaveValida
+                          ? `/ordenador/timelines/${pedido.id}?etapa=${encodeURIComponent(etapaChaveValida)}`
+                          : `/ordenador/timelines/${pedido.id}`,
+                      )
+                    }
                   >
                     <CardContent>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>

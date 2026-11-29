@@ -41,6 +41,7 @@ import {
 } from '@/utils/setorNav'
 import type { UserRole } from '@/types'
 import { SidebarRailToggle } from '@/layouts/SidebarRailToggle'
+import { sidebarNavMultiEtapaSx } from '@/layouts/sidebarNavSelectedSx'
 import {
   SIDEBAR_EXPANDED_WIDTH_SETOR,
   useSidebarRail,
@@ -231,15 +232,14 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
                 end={!etapa}
                 onClick={isMobile ? onClose : undefined}
                 selected={Boolean(isActive)}
+                // NavLink marca .active só pelo path — com várias abas em /timelines
+                // isso destacava todas. Usamos só Mui-selected (isActive com ?etapa=).
+                className={() => (isActive ? 'Mui-selected' : '')}
                 sx={{
                   justifyContent: railCollapsed ? 'center' : 'flex-start',
                   px: railCollapsed ? 1 : 2,
                   minHeight: 44,
-                  '&.active, &.Mui-selected': {
-                    bgcolor: 'action.selected',
-                    borderRight: 3,
-                    borderColor: 'success.main',
-                  },
+                  ...sidebarNavMultiEtapaSx,
                 }}
               >
                 <ListItemIcon

@@ -12,7 +12,9 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Resolver-Check-Dashboard.ps1"
 . "$PSScriptRoot\Gestor-Config.ps1"
 . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+. "$PSScriptRoot\Setores-Hnmd.ps1"
 . "$PSScriptRoot\Access-Audit.ps1"
+. "$PSScriptRoot\Dashboard-Auth.ps1"
 
 $root = Get-ServidorRoot
 $webRoot = Join-Path $root 'dashboard'
@@ -210,6 +212,14 @@ function Test-OmpsStackRunning {
 function Get-ServerControlSnapshot {
   $state = Get-ServerActionState
   $running = Test-OmpsStackRunning
+  # Se a stack já responde, descarta erro antigo de "inicio cancelado" (Abrir-Tudo exit 2).
+  if (
+    $running -and
+    [string]$state.status -eq 'error' -and
+    [string]$state.action -eq 'start'
+  ) {
+    $state = Set-ServerActionState 'idle' 'idle' '' $null
+  }
   return [ordered]@{
     running   = $running
     action    = [string]$state.action
@@ -378,6 +388,7 @@ if (-not $started) {
 }
 
 Write-Host "Dashboard AcompOPMS em $prefix"
+Write-Host 'Protegido com senha de Administrador do Windows (login no navegador).'
 Write-Host 'A janela do navegador e este PowerShell ficam vinculados: feche o Dashboard para encerrar os dois.'
 try {
   [void](Ensure-AccessAuditLog)
@@ -428,6 +439,195 @@ function Start-ExportDadosCsvJob {
     ok      = $true
     started = $true
     message = 'Exportacao CSV iniciada.'
+  }
+}
+
+function Get-AcompDadosDir {
+  $parent = Split-Path (Get-ServidorRoot) -Parent
+  $dados = Join-Path $parent 'Dados'
+  if (-not (Test-Path -LiteralPath $dados)) {
+    New-Item -ItemType Directory -Force -Path $dados | Out-Null
+  }
+  return (Resolve-Path -LiteralPath $dados).Path
+}
+
+function Open-AcompDadosFolder {
+  $dados = Get-AcompDadosDir
+  if (-not (Test-Path -LiteralPath $dados)) {
+    New-Item -ItemType Directory -Force -Path $dados | Out-Null
+    $dados = (Resolve-Path -LiteralPath $dados).Path
+  }
+  # Quote-ProcessArg + Start-Process quebra o explorer; Invoke-Item abre a pasta direto.
+  try {
+    Invoke-Item -LiteralPath $dados
+  } catch {
+    Start-Process -FilePath 'explorer.exe' -ArgumentList @($dados) | Out-Null
+  }
+  return @{
+    ok   = $true
+    path = $dados
+  }
+}
+
+function Get-RestorableDadosFiles {
+  $dados = Get-AcompDadosDir
+  $files = New-Object System.Collections.Generic.List[object]
+  $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+
+  function Add-Restorable([string]$FullPath, [string]$Source) {
+    if (-not $FullPath -or -not (Test-Path -LiteralPath $FullPath -PathType Leaf)) { return }
+    $resolved = (Resolve-Path -LiteralPath $FullPath).Path
+    if (-not $seen.Add($resolved)) { return }
+    $item = Get-Item -LiteralPath $resolved
+    $ext = $item.Extension.ToLowerInvariant()
+    $restorable = $ext -in @('.zip', '.json', '.csv')
+    $files.Add([pscustomobject]@{
+        name         = $item.Name
+        path         = $resolved
+        source       = $Source
+        extension    = $ext
+        sizeBytes    = [int64]$item.Length
+        sizeLabel    = if ($item.Length -ge 1MB) { '{0:N1} MB' -f ($item.Length / 1MB) } else { '{0:N0} KB' -f ($item.Length / 1KB) }
+        modifiedAt   = $item.LastWriteTime.ToString('o')
+        restorable   = $restorable
+      }) | Out-Null
+  }
+
+  Get-ChildItem -LiteralPath $dados -File -ErrorAction SilentlyContinue |
+    Where-Object {
+      $_.Name -like 'DadosOMPS (*).csv' -or
+      $_.Name -like 'AcompOPMS-Snapshot*.json' -or
+      $_.Name -like 'Backup AcompOPMS*.zip' -or
+      $_.Name -like 'acomp-backup*.zip'
+    } |
+    ForEach-Object { Add-Restorable $_.FullName 'Dados' }
+
+  $downloads = [Environment]::GetFolderPath('UserProfile')
+  if ($downloads) { $downloads = Join-Path $downloads 'Downloads' }
+  if ($downloads -and (Test-Path -LiteralPath $downloads)) {
+    Get-ChildItem -LiteralPath $downloads -File -ErrorAction SilentlyContinue |
+      Where-Object {
+        $_.Name -like 'Backup AcompOPMS*.zip' -or
+        $_.Name -like 'acomp-backup*.zip'
+      } |
+      ForEach-Object { Add-Restorable $_.FullName 'Downloads' }
+  }
+
+  $ordered = @($files | Sort-Object { [datetime]$_.modifiedAt } -Descending)
+  return @{
+    ok    = $true
+    dados = $dados
+    files = $ordered
+  }
+}
+
+function Invoke-WipeDadosSistema {
+  $scriptPath = Join-Path $script:ScriptsDir 'Zerar-Dados-Sistema.ps1'
+  if (-not (Test-Path -LiteralPath $scriptPath)) {
+    throw "Script nao encontrado: $scriptPath"
+  }
+  try {
+    & $scriptPath
+  } catch {
+    $msg = [string]$_.Exception.Message
+    if (-not $msg) { $msg = [string]$_ }
+    throw "Falha ao excluir dados: $msg"
+  }
+  return @{
+    ok      = $true
+    message = 'Dados do sistema excluidos. Atualize o AcompOPMS no navegador (F5) em cada estacao.'
+  }
+}
+
+function Invoke-ExportTenantBackupZip {
+  $scriptPath = Join-Path $script:ScriptsDir 'Exportar-Tenant-Backup.ps1'
+  if (-not (Test-Path -LiteralPath $scriptPath)) {
+    throw "Script nao encontrado: $scriptPath"
+  }
+  try {
+    & $scriptPath | Out-Null
+  } catch {
+    $msg = [string]$_.Exception.Message
+    if (-not $msg) { $msg = [string]$_ }
+    throw "Falha ao gerar backup: $msg"
+  }
+
+  $downloads = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
+  $latest = $null
+  if (Test-Path -LiteralPath $downloads) {
+    $latest = Get-ChildItem -LiteralPath $downloads -File -Filter 'Backup AcompOPMS*.zip' -ErrorAction SilentlyContinue |
+      Sort-Object LastWriteTime -Descending |
+      Select-Object -First 1
+  }
+  if (-not $latest) {
+    throw 'Backup gerado, mas o arquivo ZIP nao foi encontrado em Downloads.'
+  }
+  return @{
+    ok       = $true
+    path     = $latest.FullName
+    fileName = $latest.Name
+    message  = ("Backup salvo em Downloads: {0}" -f $latest.Name)
+  }
+}
+
+function Invoke-RestoreDadosBackup {
+  param(
+    [string]$FilePath,
+    [string]$UploadName,
+    [string]$ContentBase64
+  )
+
+  $scriptPath = Join-Path $script:ScriptsDir 'Restaurar-Tenant-Backup.ps1'
+  if (-not (Test-Path -LiteralPath $scriptPath)) {
+    throw "Script nao encontrado: $scriptPath"
+  }
+
+  $target = $null
+  $tempUpload = $null
+  try {
+    if ($ContentBase64) {
+      $dados = Get-AcompDadosDir
+      $safeName = [IO.Path]::GetFileName($UploadName)
+      if (-not $safeName) { $safeName = 'upload-restore.bin' }
+      $ext = [IO.Path]::GetExtension($safeName).ToLowerInvariant()
+      if ($ext -notin @('.zip', '.json', '.csv')) {
+        throw 'Envie um arquivo .zip, .json ou .csv.'
+      }
+      $tempUpload = Join-Path $dados ("restore-upload-{0}{1}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $ext)
+      [IO.File]::WriteAllBytes($tempUpload, [Convert]::FromBase64String($ContentBase64))
+      $target = $tempUpload
+      # Mantem copia permanente do ZIP de backup na pasta Dados
+      if ($ext -eq '.zip' -and $safeName -match '(?i)backup|acomp-backup') {
+        $keep = Join-Path $dados $safeName
+        Copy-Item -LiteralPath $tempUpload -Destination $keep -Force
+      }
+    }
+    elseif ($FilePath) {
+      if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) {
+        throw "Arquivo nao encontrado: $FilePath"
+      }
+      $target = $FilePath
+    }
+    else {
+      throw 'Informe path ou envie o arquivo.'
+    }
+
+    # Chama no mesmo processo: Start-Process quebra paths com espaco (Backup AcompOPMS ...).
+    try {
+      & $scriptPath -Path $target
+    } catch {
+      $msg = [string]$_.Exception.Message
+      if (-not $msg) { $msg = [string]$_ }
+      throw "Falha ao restaurar: $msg"
+    }
+    return @{
+      ok      = $true
+      path    = $target
+      message = 'Dados restaurados. Atualize o AcompOPMS no navegador (F5).'
+    }
+  }
+  finally {
+    # upload temporario csv/json pode ficar; zip ja copiado se backup
   }
 }
 
@@ -608,6 +808,7 @@ try {
     $res = $ctx.Response
     try {
       $path = [Uri]::UnescapeDataString($req.Url.AbsolutePath)
+      $rawPath = $path
       if ($path -eq '/') { $path = '/index.html' }
 
       if ($req.HttpMethod -eq 'OPTIONS') {
@@ -618,9 +819,124 @@ try {
         continue
       }
 
+      if ($path -eq '/api/dashboard-session' -and $req.HttpMethod -eq 'GET') {
+        $sess = Test-DashboardSession $req
+        Send-Text $res (@{
+            authenticated = [bool]$sess
+            userName      = $(if ($sess) { [string]$sess.userName } else { '' })
+            defaultUser   = [string]$env:USERNAME
+          } | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        continue
+      }
+
+      if ($path -eq '/api/dashboard-login' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $body = Read-RequestBody $req | ConvertFrom-Json
+          $check = Test-WindowsAdminCredentials -UserName ([string]$body.username) -Password ([string]$body.password)
+          if (-not $check.ok) {
+            Send-Text $res (@{ ok = $false; error = [string]$check.error } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 401
+            continue
+          }
+          $token = New-DashboardSessionToken ([string]$check.userName)
+          Set-DashboardSessionCookie -Res $res -Token $token
+          Send-Text $res (@{
+              ok       = $true
+              userName = [string]$check.userName
+            } | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+        }
+        continue
+      }
+
+      if ($path -eq '/api/dashboard-logout' -and $req.HttpMethod -eq 'POST') {
+        Set-DashboardSessionCookie -Res $res -Clear
+        Send-Text $res '{"ok":true}' 'application/json; charset=utf-8'
+        continue
+      }
+
+      $authPath = if ($rawPath -eq '/') { '/index.html' } else { $path }
+      $isPublic = Test-DashboardPublicPath -Path $authPath -Method $req.HttpMethod
+      if (-not $isPublic) {
+        $sess = Test-DashboardSession $req
+        if (-not $sess) {
+          $accept = [string]$req.Headers['Accept']
+          $wantsHtml = ($authPath.EndsWith('.html') -or $accept -match 'text/html')
+          if ($wantsHtml -and $req.HttpMethod -eq 'GET') {
+            $res.StatusCode = 302
+            $res.RedirectLocation = '/login.html'
+            $res.ContentLength64 = 0
+            $res.OutputStream.Close()
+          } else {
+            Send-Text $res (@{
+                ok    = $false
+                error = 'Autenticacao necessaria. Entre com usuario e senha de Administrador do Windows.'
+                code  = 'dashboard_auth_required'
+              } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 401
+          }
+          continue
+        }
+      }
+
       if ($path -eq '/api/export-dados' -and $req.HttpMethod -eq 'POST') {
         try {
           $result = Start-ExportDadosCsvJob
+          Send-Text $res ($result | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        continue
+      }
+
+      if ($path -eq '/api/open-dados' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $result = Open-AcompDadosFolder
+          Send-Text $res ($result | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        continue
+      }
+
+      if ($path -eq '/api/dados-files' -and $req.HttpMethod -eq 'GET') {
+        try {
+          $result = Get-RestorableDadosFiles
+          Send-Text $res ($result | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message; files = @() } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        continue
+      }
+
+      if ($path -eq '/api/restore-dados' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $bodyRaw = Read-RequestBody $req
+          $body = $null
+          if ($bodyRaw) { $body = $bodyRaw | ConvertFrom-Json }
+          $result = Invoke-RestoreDadosBackup `
+            -FilePath ([string]$body.path) `
+            -UploadName ([string]$body.fileName) `
+            -ContentBase64 ([string]$body.contentBase64)
+          Send-Text $res ($result | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        continue
+      }
+
+      if ($path -eq '/api/wipe-dados' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $result = Invoke-WipeDadosSistema
+          Send-Text $res ($result | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        continue
+      }
+
+      if ($path -eq '/api/backup-dados' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $result = Invoke-ExportTenantBackupZip
           Send-Text $res ($result | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
         } catch {
           Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
@@ -753,6 +1069,46 @@ try {
         continue
       }
 
+      if ($path -eq '/api/setores-hnmd') {
+        if ($req.HttpMethod -eq 'GET') {
+          try {
+            . "$PSScriptRoot\Setores-Hnmd.ps1"
+            $lists = Get-SetoresHnmdLists
+            Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ setores = @(); error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'POST') {
+          try {
+            . "$PSScriptRoot\Setores-Hnmd.ps1"
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $saved = Save-SetorHnmd `
+              -Codigo ([string]$body.codigo) `
+              -Nome ([string]$body.nome) `
+              -PreviousCodigo ([string]$body.previousCodigo)
+            Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'DELETE') {
+          try {
+            . "$PSScriptRoot\Setores-Hnmd.ps1"
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $removed = Remove-SetorHnmd -Codigo ([string]$body.codigo)
+            Send-Text $res ($removed | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        Send-Text $res '{"error":"Method not allowed"}' 'application/json; charset=utf-8' 405
+        continue
+      }
+
       if ($path -eq '/api/gestor-emails' -and $req.HttpMethod -eq 'GET') {
         try {
           $lists = Get-UsuariosHnmdLists
@@ -820,6 +1176,9 @@ try {
       if ($path -eq '/api/usuarios-hnmd') {
         if ($req.HttpMethod -eq 'GET') {
           try {
+            . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+            # Nao roda Ensure-UsuariosHnmdAuthAccounts aqui: faz N chamadas ao Auth
+            # e deixa a aba Cadastro do AcompOPMS extremamente lenta.
             $lists = Get-UsuariosHnmdLists
             Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {
@@ -855,6 +1214,38 @@ try {
               if ($confirmMulti) { $detailReg = "$detailReg; multi-setor confirmado" }
               if (-not $password) { $detailReg = "$detailReg; token gerado" }
               [void](Add-AccessAuditEvent -Event 'user_register' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailReg -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
+            } catch { }
+            Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+          } catch {
+            Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
+          }
+          continue
+        }
+        if ($req.HttpMethod -eq 'PUT') {
+          try {
+            . "$PSScriptRoot\Usuarios-Hnmd.ps1"
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            $confirmMulti = $false
+            if ($null -ne $body.confirmMultiSetor) { $confirmMulti = [bool]$body.confirmMultiSetor }
+            $saved = Update-UsuarioHnmdFromBody -Body $body -ConfirmMultiSetor $confirmMulti
+            if ($saved -and $saved.error -eq 'multi_setor') {
+              Send-Text $res ($saved | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8' 409
+              continue
+            }
+            try {
+              $isGestorSaved = $false
+              try { if ($null -ne $body.isGestor) { $isGestorSaved = [bool]$body.isGestor } } catch { }
+              $nome = [string]$body.nome
+              $codigo = [string]$body.codigo
+              $setorNome = [string]$body.setorNome
+              $orig = [string]$body.originalCodigo
+              if (-not $orig) { $orig = [string]$body.editCodigo }
+              $detailUpd = if ($isGestorSaved) { 'Edicao de cadastro (gestor)' } else { 'Edicao de cadastro no setor' }
+              if ($orig -and $codigo -and ($orig.Trim().ToUpperInvariant() -ne $codigo.Trim().ToUpperInvariant())) {
+                $detailUpd = "$detailUpd; codigo $orig -> $codigo"
+              }
+              if ($confirmMulti) { $detailUpd = "$detailUpd; multi-setor confirmado" }
+              [void](Add-AccessAuditEvent -Event 'user_update' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailUpd -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
             } catch { }
             Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {

@@ -13,8 +13,9 @@ export function useClinicas() {
   return useQuery({
     queryKey: ['clinicas'],
     queryFn: cadastroService.listClinicas,
-    staleTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 30_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -30,8 +31,9 @@ export function useUsuarios() {
   return useQuery({
     queryKey: ['usuarios'],
     queryFn: cadastroService.listUsuarios,
-    staleTime: 0,
-    refetchOnMount: 'always',
+    staleTime: 30_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -99,9 +101,9 @@ export function useHistorico(pedidoId?: string) {
     queryKey: ['historico', pedidoId],
     queryFn: () => historicoService.list(pedidoId),
     enabled: Boolean(pedidoId),
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
+    staleTime: 15_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -139,8 +141,8 @@ export function useNotifications(
   return useQuery({
     queryKey: ['notifications', perfil ?? 'all', clinicaId ?? ''],
     queryFn: () => notificationService.list(perfil, { clinicaId }),
-    staleTime: 0,
-    refetchInterval: 8_000,
-    refetchOnWindowFocus: true,
+    staleTime: 10_000,
+    refetchInterval: 20_000,
+    refetchOnWindowFocus: false,
   })
 }

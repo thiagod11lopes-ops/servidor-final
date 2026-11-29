@@ -21,7 +21,7 @@ import { TeamEmailRecognizedModal } from '@/components/auth/TeamEmailRecognizedM
 import { useTeamEmailInvite } from '@/hooks/useTeamEmailInvite'
 
 /**
- * Portão de acesso à Timeline — e-mail institucional cadastrado pelo gestor.
+ * Portão de acesso à Timeline — identificação do setor cadastrada pelo gestor.
  */
 export default function TimelineEntryPage() {
   const navigate = useNavigate()
@@ -151,8 +151,8 @@ export default function TimelineEntryPage() {
 
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
           {isSupabase
-            ? 'Cadastrar senha só aparece para o e-mail que o gestor já cadastrou.'
-            : 'Informe o e-mail @marinha.mil.br cadastrado pelo gestor.'}
+            ? 'Cadastrar senha só aparece para o setor que o gestor já cadastrou.'
+            : 'Informe a identificação do setor cadastrada pelo gestor.'}
         </Typography>
 
         {info && (
@@ -163,8 +163,7 @@ export default function TimelineEntryPage() {
 
         <TextField
           fullWidth
-          type="email"
-          label="E-mail institucional"
+          label="Identificação do setor"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           helperText={MARINHA_EMAIL_HINT}

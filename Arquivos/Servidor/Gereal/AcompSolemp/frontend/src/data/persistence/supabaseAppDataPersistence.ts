@@ -11,19 +11,30 @@ import { getTenantId, setTenantId } from '@/services/tenantService'
 import { isImpersonationSession } from '@/config/dataSource'
 import { adminLoadAppState, adminSaveAppState } from '@/data/persistence/supabaseAdmin'
 
-/** Resolve tenant do profile Auth sem importar supabaseTenant (evita ciclo). */
-async function resolveAuthProfileTenantId(): Promise<string | null> {
+/** Resolve tenant + perfil do Auth sem importar supabaseTenant (evita ciclo). */
+async function resolveAuthProfileMeta(): Promise<{
+  tenantId: string
+  perfil: string
+} | null> {
   const client = getSupabaseClient()
   const { data: sessionData } = await client.auth.getSession()
   const userId = sessionData.session?.user?.id
   if (!userId) return null
   const { data, error } = await client
     .from('profiles')
-    .select('tenant_id')
+    .select('tenant_id, perfil')
     .eq('id', userId)
     .maybeSingle()
   if (error || !data?.tenant_id) return null
-  return String(data.tenant_id)
+  return {
+    tenantId: String(data.tenant_id),
+    perfil: String(data.perfil || ''),
+  }
+}
+
+async function resolveAuthProfileTenantId(): Promise<string | null> {
+  const meta = await resolveAuthProfileMeta()
+  return meta?.tenantId ?? null
 }
 
 export async function loadAppDataFromSupabase(
@@ -98,18 +109,52 @@ export async function saveAppDataToSupabase(
     mergePlanilhasLivresFromNormalized,
     omitEmptyPlanilhasLivres,
   } = await import('@/data/persistence/normalized/planilhasLivresSync')
+  const {
+    dualWriteConsumoPlanilha,
+    mergeConsumoPlanilhaFromNormalized,
+    omitEmptyConsumoPlanilha,
+  } = await import('@/data/persistence/normalized/consumoPlanilhaSync')
+  const { dualWriteAppKv } = await import('@/data/persistence/normalized/appKvSync')
 
-  // 1) SQL primeiro (fonte da verdade da aba Enviar) — antes do blob.
-  await dualWritePlanilhasLivres(appDataLeve)
+  // 1) SQL primeiro (planilhas / consumo / kv) — antes do strip do blob.
+  await Promise.all([
+    dualWritePlanilhasLivres(appDataLeve),
+    dualWriteConsumoPlanilha(appDataLeve),
+    dualWriteAppKv(appDataLeve),
+  ])
 
   // 2) Blob: sem cascas vazias; remescla o que já está na tabela SQL.
-  const appDataBlob = omitEmptyPlanilhasLivres(
-    stripNormalizedDomainsFromAppData(appDataLeve),
+  const appDataBlob = omitEmptyConsumoPlanilha(
+    omitEmptyPlanilhasLivres(stripNormalizedDomainsFromAppData(appDataLeve)),
   )
-  const appDataComPlanilhas = await mergePlanilhasLivresFromNormalized(appDataBlob)
+  const appDataComPlanilhas = await mergeConsumoPlanilhaFromNormalized(
+    await mergePlanilhasLivresFromNormalized(appDataBlob),
+  )
 
   const snapshot = serializeAppData(appDataComPlanilhas, version)
-  const payload = JSON.parse(snapshot.payload) as AppData
+  let payload = JSON.parse(snapshot.payload) as AppData
+
+  // Defesa no cliente (espelha o merge do Postgres): setor não sobrescreve
+  // config sensível nem apaga gestor — o RPC no servidor é a barreira final.
+  let isAdminWriter = isImpersonationSession()
+  if (!isAdminWriter) {
+    try {
+      const meta = await resolveAuthProfileMeta()
+      const { isAppStateAdminPerfil, mergeAppStatePayloadForRole } = await import(
+        '@/data/persistence/appStateScopedMerge'
+      )
+      isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
+      if (!isAdminWriter) {
+        const existingSnap = await loadAppDataFromSupabase(id)
+        if (existingSnap?.payload) {
+          const existing = JSON.parse(existingSnap.payload) as AppData
+          payload = mergeAppStatePayloadForRole(existing, payload, false)
+        }
+      }
+    } catch {
+      // Sem meta/estado prévio: segue o payload; o RPC aplica o merge se existir.
+    }
+  }
 
   // Fase 0: inventário de tamanho do monolito (diagnóstico de egress).
   const { logAppDataPayloadMetrics } = await import(

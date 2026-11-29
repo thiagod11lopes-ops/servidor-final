@@ -42,15 +42,94 @@ import {
   purgeOrphanPedidoSideData,
   removePedidosFromAppData,
 } from '@/utils/pedidoCleanup'
-import { ETAPAS_REMOVIDAS_SET } from '@/utils/timelineFlow'
+import { dedupeWorkflowEtapasByChave, ETAPAS_REMOVIDAS_SET } from '@/utils/timelineFlow'
 import { env } from '@/config/env'
 import { isMarinhaEmail } from '@/utils/email'
 import {
+  clearAllPlanilhasLivresBackups,
   pickRicherPlanilhasState,
   readAllPlanilhasLivresBackups,
   readPlanilhasLivresBackup,
 } from '@/utils/planilhasLivresBackup'
-import { scheduleSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
+import { clearAllPlanilhaDrafts } from '@/utils/planilhaDraftStorage'
+import {
+  invalidateSupabaseAppDataSyncGeneration,
+  scheduleSupabaseAppDataSync,
+} from '@/data/persistence/supabaseSync'
+
+const APPLIED_SYSTEM_WIPE_KEY = 'acompopms:applied-system-wipe-id'
+const APPLIED_SYSTEM_RESTORE_KEY = 'acompopms:applied-system-restore-id'
+
+function readLocalKey(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeLocalKey(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* private mode */
+  }
+}
+
+/** Quão "cheio" está o AppData — usado para não sobrescrever restore com cache vazio. */
+export function appDataSubstanceScore(data: AppData | null | undefined): number {
+  if (!data) return 0
+  const planilhas = Object.keys(data.planilhasLivres ?? {}).length
+  const consumo = Object.keys(data.consumoPlanilha ?? {}).length
+  return (
+    (data.pedidos?.length ?? 0) * 20 +
+    (data.usuarios?.length ?? 0) * 4 +
+    (data.clinicas?.length ?? 0) * 6 +
+    (data.empresas?.length ?? 0) * 3 +
+    (data.materiais?.length ?? 0) +
+    (data.workflowEtapas?.length ?? 0) * 2 +
+    planilhas * 15 +
+    consumo * 8 +
+    (data.chatMensagens?.length ?? 0)
+  )
+}
+
+export function isHollowAppData(data: AppData | null | undefined): boolean {
+  return appDataSubstanceScore(data) <= 0
+}
+
+/**
+ * Quando o remoto deve substituir o local (sem merge):
+ * - wipe/restore novos do Dashboard
+ * - remoto bem mais rico que o cache (evita memória vazia esconder restore)
+ */
+function shouldReplaceLocalWithRemote(
+  remote: AppData,
+  local: AppData | null,
+): {
+  replace: boolean
+  wipeId: string
+  restoreId: string
+} {
+  const wipeId = String(remote.systemWipeId || '').trim()
+  const restoreId = String(remote.systemRestoreId || '').trim()
+  const wipePending = Boolean(wipeId && readLocalKey(APPLIED_SYSTEM_WIPE_KEY) !== wipeId)
+  const restorePending = Boolean(
+    restoreId && readLocalKey(APPLIED_SYSTEM_RESTORE_KEY) !== restoreId,
+  )
+  const remoteScore = appDataSubstanceScore(remote)
+  const localScore = appDataSubstanceScore(local)
+  const remoteRicher =
+    remoteScore > localScore && (isHollowAppData(local) || remoteScore >= localScore * 2 + 10)
+  // Restore no servidor + cache local oco: sempre substitui, mesmo se o id já foi marcado
+  // (marcação pode ter ocorrido com snapshot incompleto / race).
+  const restoreVsHollow = Boolean(restoreId && isHollowAppData(local) && remoteScore > 0)
+  return {
+    replace: wipePending || restorePending || remoteRicher || restoreVsHollow,
+    wipeId,
+    restoreId,
+  }
+}
 
 const SEED_VERSION = 'v16'
 
@@ -70,6 +149,11 @@ function getAppDataStorageKey(): string {
 
 export function clearAppDataCache(): void {
   appDataCache = null
+}
+
+/** Referência ao cache em memória (sem clone). Uso: serialização/backup. */
+export function peekAppDataCache(): AppData | null {
+  return appDataCache
 }
 
 /** Nomes sugeridos para cadastro de clínicas */
@@ -459,6 +543,32 @@ function stripDemoConfeccaoFromCloudTenant(data: AppData): boolean {
   return true
 }
 
+/**
+ * Remove o gestor demo do seed (`user-gestor`) quando o tenant já tem gestor real.
+ * Evita duplicata no bate-papo da clínica (seed + cadastro HNMD/Auth).
+ */
+function stripDemoGestorFromCloudTenant(data: AppData): boolean {
+  if (!useCloudAppDataSync() || !data.tenantMeta) return false
+  const usuarios = data.usuarios ?? []
+  const hasRealGestor = usuarios.some(
+    (user) => user.ativo && user.perfil === 'GESTOR' && user.id !== 'user-gestor',
+  )
+  if (!hasRealGestor) return false
+
+  const before = usuarios.length
+  data.usuarios = usuarios.filter((user) => {
+    if (user.id !== 'user-gestor') return true
+    const login = user.login?.trim().toLowerCase()
+    // Só remove o fantasma do seed — login típico "gestor".
+    return login !== 'gestor'
+  })
+  if (data.usuarios.length === before) return false
+  if (data.credenciais?.gestor?.userId === 'user-gestor') {
+    delete data.credenciais.gestor
+  }
+  return true
+}
+
 function ensureBootstrapGoogleEmails(data: AppData): boolean {
   if (data.tenantMeta) return false
   const email = env.gestorGoogleEmail
@@ -502,6 +612,7 @@ function normalizeAppData(raw: AppData): { data: AppData; changed: boolean } {
     respostaAId: m.respostaAId ?? null,
   }))
   const confeccaoUserChanged = stripDemoConfeccaoFromCloudTenant(data)
+  const gestorDemoChanged = stripDemoGestorFromCloudTenant(data)
   const bootstrapEmailChanged = ensureBootstrapGoogleEmails(data)
   let perfisChanged = false
   data.usuarios = (data.usuarios ?? []).map((user) => {
@@ -551,6 +662,7 @@ function normalizeAppData(raw: AppData): { data: AppData; changed: boolean } {
       changed ||
       notifChanged ||
       confeccaoUserChanged ||
+      gestorDemoChanged ||
       bootstrapEmailChanged ||
       workflowChanged ||
       perfisChanged ||
@@ -565,6 +677,37 @@ function ensureWorkflowSemEtapasRemovidas(data: AppData): boolean {
     if (ETAPAS_REMOVIDAS_SET.has(etapa.chave) && etapa.ativo) {
       etapa.ativo = false
       changed = true
+    }
+  }
+
+  // Elimina cópias da mesma chave (causa cards duplicados na timeline).
+  const beforeEtapas = data.workflowEtapas
+  const deduped = dedupeWorkflowEtapasByChave(beforeEtapas)
+  if (deduped.length !== beforeEtapas.length) {
+    const keptByChave = new Map(deduped.map((e) => [e.chave, e.id]))
+    const idMap = new Map<string, string>()
+    for (const e of beforeEtapas) {
+      const keepId = keptByChave.get(e.chave)
+      if (keepId && keepId !== e.id) idMap.set(e.id, keepId)
+    }
+    data.workflowEtapas = deduped
+    changed = true
+    if (idMap.size > 0) {
+      for (const pedido of data.pedidos ?? []) {
+        const mappedAtual = idMap.get(pedido.etapaAtualId)
+        if (mappedAtual) {
+          pedido.etapaAtualId = mappedAtual
+        }
+        if (pedido.etapasAtivasIds?.length) {
+          pedido.etapasAtivasIds = [
+            ...new Set(pedido.etapasAtivasIds.map((id) => idMap.get(id) ?? id)),
+          ]
+        }
+        for (const h of pedido.etapasHistorico ?? []) {
+          const mapped = idMap.get(h.etapaId)
+          if (mapped) h.etapaId = mapped
+        }
+      }
     }
   }
 
@@ -802,6 +945,13 @@ function migrateRemoveActiveTimelines(data: AppData): AppData {
 }
 
 function cloneData(data: AppData): AppData {
+  try {
+    if (typeof structuredClone === 'function') {
+      return structuredClone(data)
+    }
+  } catch {
+    // fallback abaixo
+  }
   return JSON.parse(JSON.stringify(data)) as AppData
 }
 
@@ -911,9 +1061,24 @@ function persistAppData(data: AppData, options?: { silent?: boolean }): void {
   }
 
   if (useCloudAppDataSync()) {
+    // Nunca sobe espelho oco para a nuvem (apaga restore do Dashboard).
+    if (isHollowAppData(data)) {
+      if (import.meta.env.DEV) {
+        console.warn('[AcompOPMS] Persistência oca ignorada (não sobe ao servidor)')
+      }
+      if (!options?.silent) notifyAppDataChanged()
+      return
+    }
     // Schedule síncrono (sem import dinâmico): evita race em que um schedule
     // atrasado reenvia AppData velho e apaga cadastro acabado de criar.
     scheduleSupabaseAppDataSync(data, SEED_VERSION, ++persistScheduleSeq)
+    // Espelho IndexedDB (cache) — SoT continua no Supabase.
+    void Promise.all([
+      import('@/services/tenantService'),
+      import('@/data/persistence/cloudAppDataCache'),
+    ]).then(([{ getTenantId }, { writeCloudAppDataCache }]) => {
+      writeCloudAppDataCache(getTenantId(), data)
+    })
     // Notifica abas locais imediatamente; outras sessões entram via realtime.
     if (!options?.silent) notifyAppDataChanged()
     return
@@ -1125,7 +1290,22 @@ export async function wipeDemoAppDataStore(): Promise<void> {
 }
 
 export function saveAppData(data: AppData): void {
-  appDataCache = cloneData(data)
+  const next = cloneData(data)
+  // Memória do navegador oca não pode apagar estado rico já hidratado do servidor.
+  if (
+    useCloudAppDataSync() &&
+    isHollowAppData(next) &&
+    !isHollowAppData(appDataCache) &&
+    appDataSubstanceScore(appDataCache) > 0
+  ) {
+    if (import.meta.env.DEV) {
+      console.warn(
+        '[AcompOPMS] saveAppData oco ignorado — mantendo cache rico do servidor/restore',
+      )
+    }
+    return
+  }
+  appDataCache = next
   persistAppData(appDataCache)
 }
 
@@ -1523,7 +1703,49 @@ export function applyRemoteAppData(raw: AppData): AppData {
     return cloneData(appDataCache)
   }
 
-  const mergedRaw = mergeRemotePreservingAnexos(appDataCache, cloneData(raw))
+  const remoteClone = cloneData(raw)
+  const authority = shouldReplaceLocalWithRemote(remoteClone, appDataCache)
+
+  // Wipe/restore / remoto rico: substitui o estado local (não mescla).
+  // Sem isso, o espelho IndexedDB vazio escondia o ZIP ou ressuscitava wipe.
+  if (authority.replace) {
+    invalidateSupabaseAppDataSyncGeneration()
+    clearAllPlanilhasLivresBackups()
+    clearAllPlanilhaDrafts()
+    storageRemove(STORAGE_KEYS.CLOUD_APP_CACHE)
+    storageRemove(STORAGE_KEYS.APP_DATA)
+    storageRemove(STORAGE_KEYS.ENVIO_ANEXOS_DRAFT)
+
+    const { data, changed } = normalizeAppData(remoteClone)
+    appDataCache = data
+    if (authority.wipeId) writeLocalKey(APPLIED_SYSTEM_WIPE_KEY, authority.wipeId)
+    if (authority.restoreId) writeLocalKey(APPLIED_SYSTEM_RESTORE_KEY, authority.restoreId)
+
+    void Promise.all([
+      import('@/services/tenantService'),
+      import('@/data/persistence/cloudAppDataCache'),
+    ]).then(([{ getTenantId }, { writeCloudAppDataCache, clearCloudAppDataCache }]) => {
+      const tid = getTenantId()
+      clearCloudAppDataCache()
+      writeCloudAppDataCache(
+        tid,
+        data,
+        data.systemRestoreAt || data.systemWipeAt || new Date().toISOString(),
+      )
+    })
+
+    if (changed && import.meta.env.DEV) {
+      console.info(
+        authority.restoreId
+          ? '[AcompOPMS] System restore remoto aplicado (cache local substituído)'
+          : '[AcompOPMS] System wipe remoto aplicado (cache local substituído)',
+      )
+    }
+    notifyAppDataChangedLocal()
+    return cloneData(data)
+  }
+
+  const mergedRaw = mergeRemotePreservingAnexos(appDataCache, remoteClone)
   const hadDemoConfeccao = (mergedRaw.usuarios ?? []).some(
     (user) =>
       user.id === USUARIO_CONFECCAO_SOLEMP_ID &&
@@ -1534,15 +1756,22 @@ export function applyRemoteAppData(raw: AppData): AppData {
   appDataCache = data
   if (usesIndexedDbAppData() && !isDemoDataSession()) {
     persistAppData(data)
-  } else if (
-    changed &&
-    hadDemoConfeccao &&
-    useCloudAppDataSync() &&
-    data.tenantMeta &&
-    !(data.usuarios ?? []).some((user) => user.id === USUARIO_CONFECCAO_SOLEMP_ID)
-  ) {
-    // Persiste a remoção do fantasma Confecção de Solemp no tenant.
-    persistAppData(data, { silent: true })
+  } else if (useCloudAppDataSync()) {
+    void Promise.all([
+      import('@/services/tenantService'),
+      import('@/data/persistence/cloudAppDataCache'),
+    ]).then(([{ getTenantId }, { writeCloudAppDataCache }]) => {
+      writeCloudAppDataCache(getTenantId(), data)
+    })
+    if (
+      changed &&
+      hadDemoConfeccao &&
+      data.tenantMeta &&
+      !(data.usuarios ?? []).some((user) => user.id === USUARIO_CONFECCAO_SOLEMP_ID)
+    ) {
+      // Persiste a remoção do fantasma Confecção de Solemp no tenant.
+      persistAppData(data, { silent: true })
+    }
   }
   if (changed && import.meta.env.DEV) {
     console.info('[AcompOPMS] AppData normalizado após hidratação Supabase')
@@ -1550,6 +1779,36 @@ export function applyRemoteAppData(raw: AppData): AppData {
   // Notifica a UI (ex.: aba Enviar) quando a nuvem/tabela SQL traz planilhas.
   notifyAppDataChangedLocal()
   return cloneData(data)
+}
+
+/**
+ * Semeia o cache em memória a partir do espelho IndexedDB (modo nuvem).
+ * Não grava no Supabase — só acelera a 1ª pintura.
+ */
+export function seedAppDataCacheFromLocalCloudCache(tenantId: string | null): boolean {
+  if (!useCloudAppDataSync() || !tenantId) return false
+  try {
+    // Import síncrono via storage já hidratado — parse local.
+    const raw = storageGet(STORAGE_KEYS.CLOUD_APP_CACHE)
+    if (!raw) return false
+    const envelope = JSON.parse(raw) as {
+      format?: string
+      tenantId?: string
+      data?: AppData
+    }
+    if (envelope.format !== 'acomp-cloud-cache-v1') return false
+    if (envelope.tenantId !== tenantId || !envelope.data) return false
+    const { data } = normalizeAppData(envelope.data)
+    // Nunca semear memória com espelho oco — força hidratação do servidor.
+    if (isHollowAppData(data)) {
+      storageRemove(STORAGE_KEYS.CLOUD_APP_CACHE)
+      return false
+    }
+    appDataCache = data
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function resetAppData(): AppData {
@@ -1604,6 +1863,15 @@ export async function loadFreshAppData(): Promise<AppData> {
     // Preferência: cache em memória já hidratado — evita refetch na nuvem a cada listagem,
     // que deixava a UI do gestor "piscando" enquanto esperava a rede.
     if (appDataCache) return cloneData(appDataCache)
+    // 2º: espelho IndexedDB (rápido) antes de ir à rede.
+    try {
+      const { getTenantId } = await import('@/services/tenantService')
+      if (seedAppDataCacheFromLocalCloudCache(getTenantId())) {
+        return cloneData(appDataCache!)
+      }
+    } catch {
+      // segue para nuvem
+    }
     return reloadFreshAppData()
   }
   // Local/demo: sempre relê o IndexedDB — outras abas (ex.: Clínica → Auditoria) podem
@@ -1639,10 +1907,11 @@ export function replaceAppDataCache(data: AppData): void {
 }
 
 /**
- * Após wipe do IndexedDB no boot cloud: recoloca planilhas do localStorage no
- * cache em memória (sem flush) para o merge remoto não partir de mapa vazio.
+ * @deprecated Com servidor na rede os backups locais não alimentam o cache.
+ * Mantido como no-op para não quebrar imports antigos.
  */
 export function seedPlanilhasLivresFromLocalBackupsIntoCache(): void {
+  if (useCloudAppDataSync()) return
   if (!appDataCache) return
   const backups = readAllPlanilhasLivresBackups()
   if (Object.keys(backups).length === 0) return
@@ -1670,7 +1939,9 @@ export function tryRestoreFictionalSnapshotIntoCache(): boolean {
   }
 }
 
-export function delay<T>(value: T, ms = 400): Promise<T> {
+/** Delay artificial (legado do mock). Padrão 0 — não atrasa troca de abas. */
+export function delay<T>(value: T, ms = 0): Promise<T> {
+  if (!ms || ms <= 0) return Promise.resolve(value)
   return new Promise((resolve) => setTimeout(() => resolve(value), ms))
 }
 

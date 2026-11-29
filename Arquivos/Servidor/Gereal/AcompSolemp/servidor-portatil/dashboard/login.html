@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Login — Dashboard AcompOPMS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #07110e;
+        --panel: rgba(16, 32, 26, 0.88);
+        --panel-border: rgba(122, 168, 146, 0.22);
+        --text: #e8f2ec;
+        --muted: #8fa89b;
+        --accent: #558b71;
+        --accent-bright: #7aa892;
+        --danger: #e05a4a;
+        --radius: 14px;
+        --font: "Outfit", system-ui, sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        font-family: var(--font);
+        color: var(--text);
+        background: radial-gradient(1200px 600px at 20% -10%, #143528 0%, var(--bg) 55%);
+      }
+      body {
+        display: grid;
+        place-items: center;
+        padding: 1.5rem;
+      }
+      .card {
+        width: min(420px, 100%);
+        background: var(--panel);
+        border: 1px solid var(--panel-border);
+        border-radius: var(--radius);
+        padding: 1.5rem 1.35rem 1.35rem;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.35);
+      }
+      .kicker {
+        margin: 0;
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent-bright);
+        font-weight: 600;
+      }
+      h1 {
+        margin: 0.35rem 0 0.5rem;
+        font-size: 1.45rem;
+        font-weight: 750;
+        letter-spacing: -0.02em;
+      }
+      .sub {
+        margin: 0 0 1.15rem;
+        color: var(--muted);
+        font-size: 0.92rem;
+        line-height: 1.45;
+      }
+      label {
+        display: block;
+        font-size: 0.82rem;
+        font-weight: 600;
+        margin: 0.75rem 0 0.35rem;
+      }
+      input {
+        width: 100%;
+        border-radius: 10px;
+        border: 1px solid var(--panel-border);
+        background: rgba(7, 17, 14, 0.65);
+        color: var(--text);
+        padding: 0.7rem 0.8rem;
+        font: inherit;
+        font-size: 0.95rem;
+      }
+      input:focus {
+        outline: 2px solid rgba(122, 168, 146, 0.45);
+        outline-offset: 1px;
+      }
+      button {
+        margin-top: 1.15rem;
+        width: 100%;
+        border: 0;
+        border-radius: 10px;
+        padding: 0.8rem 1rem;
+        font: inherit;
+        font-weight: 700;
+        color: #06140f;
+        background: linear-gradient(180deg, var(--accent-bright), var(--accent));
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.65;
+        cursor: wait;
+      }
+      .ghost-btn {
+        margin-top: 0.65rem;
+        color: var(--text);
+        background: transparent;
+        border: 1px solid rgba(122, 168, 146, 0.35);
+      }
+      .ghost-btn:hover {
+        background: rgba(122, 168, 146, 0.08);
+      }
+      .error {
+        display: none;
+        margin: 0.85rem 0 0;
+        padding: 0.65rem 0.75rem;
+        border-radius: 10px;
+        background: rgba(224, 90, 74, 0.14);
+        border: 1px solid rgba(224, 90, 74, 0.35);
+        color: #ffc4bd;
+        font-size: 0.88rem;
+        line-height: 1.4;
+      }
+      .error.is-on { display: block; }
+      .hint {
+        margin: 1rem 0 0;
+        font-size: 0.78rem;
+        color: var(--muted);
+        line-height: 1.4;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <p class="kicker">Servidor OMPS</p>
+      <h1>Dashboard</h1>
+      <p class="sub">
+        Entre com o usuário e a senha de <strong>Administrador deste computador</strong>
+        (a mesma do Windows). Se esta conta local não usa senha, deixe o campo em branco.
+      </p>
+      <form id="login-form" autocomplete="username">
+        <label for="username">Usuário Windows</label>
+        <input
+          id="username"
+          name="username"
+          type="text"
+          autocomplete="username"
+          spellcheck="false"
+          required
+        />
+        <label for="password">Senha</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+        />
+        <p class="error" id="error" role="alert"></p>
+        <button type="submit" id="submit">Entrar</button>
+        <button type="button" id="submit-no-password" class="ghost-btn">Entrar sem senha</button>
+      </form>
+      <p class="hint">
+        Se o Windows desta conta não exigir senha, basta clicar em Entrar com o campo em branco.
+        Se esquecer a senha, use a recuperação de conta do Windows / CLTI neste computador.
+        A sessão do Dashboard expira em 8 horas.
+      </p>
+    </main>
+    <script>
+      ;(async function boot() {
+        try {
+          const res = await fetch('/api/dashboard-session', { cache: 'no-store' })
+          if (res.ok) {
+            const data = await res.json()
+            if (data && data.authenticated) {
+              location.replace('/')
+              return
+            }
+          }
+        } catch (_) {}
+
+        const form = document.getElementById('login-form')
+        const userEl = document.getElementById('username')
+        const passEl = document.getElementById('password')
+        const errEl = document.getElementById('error')
+        const btn = document.getElementById('submit')
+        const noPassBtn = document.getElementById('submit-no-password')
+
+        async function sendLogin(passwordValue, buttonMode) {
+          errEl.classList.remove('is-on')
+          errEl.textContent = ''
+          btn.disabled = true
+          noPassBtn.disabled = true
+          btn.textContent = buttonMode === 'blank' ? 'Entrando sem senha…' : 'Entrando…'
+          noPassBtn.textContent = buttonMode === 'blank' ? 'Entrando…' : 'Entrar sem senha'
+          try {
+            const res = await fetch('/api/dashboard-login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: userEl.value.trim(),
+                password: passwordValue,
+              }),
+            })
+            const data = await res.json().catch(() => ({}))
+            if (!res.ok || !data.ok) {
+              throw new Error(data.error || 'Falha no login.')
+            }
+            location.replace('/')
+          } catch (err) {
+            errEl.textContent = err.message || 'Falha no login.'
+            errEl.classList.add('is-on')
+            passEl.select()
+          } finally {
+            btn.disabled = false
+            noPassBtn.disabled = false
+            btn.textContent = 'Entrar'
+            noPassBtn.textContent = 'Entrar sem senha'
+          }
+        }
+
+        try {
+          const hint = await fetch('/api/dashboard-session', { cache: 'no-store' })
+          const data = await hint.json()
+          if (data && data.defaultUser && !userEl.value) {
+            userEl.value = data.defaultUser
+            passEl.focus()
+          } else {
+            userEl.focus()
+          }
+        } catch (_) {
+          userEl.focus()
+        }
+
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault()
+          await sendLogin(passEl.value, 'normal')
+        })
+
+        noPassBtn.addEventListener('click', async () => {
+          passEl.value = ''
+          await sendLogin('', 'blank')
+        })
+      })()
+    </script>
+  </body>
+</html>

@@ -16,12 +16,17 @@ import { calcularPrazoStatus } from '@/utils/workflow'
 import { syncPrazoEtapaNotifications } from '@/utils/prazoEtapaAlertas'
 
 describe('fluxo crítico OPME', () => {
-  it('percorre Auditoria → IMH/Solemp → NE → Empenhado e conclui o PED', () => {
+  it('percorre Auditoria → IMH e Confecção → NE → Empenhado e conclui o PED', () => {
     let data = createFluxoCriticoAppData()
     const users = usersOf(data)
     const pedidoId = 'ped-critico-1'
 
-    // 1) Auditoria encaminha → abre IMH e Confecção em paralelo
+    // Paralelo desde o início: Confecção já está ativa junto com Auditoria
+    expect(chavesAtivas(data, pedidoId).sort()).toEqual(
+      ['DIV_MAT_AUDITORIA', 'DIV_MAT_CONFECCAO_SOLEMP'].sort(),
+    )
+
+    // 1) Auditoria encaminha → abre só IMH (Confecção já estava aberta)
     data = advancePedidoEtapa(
       data,
       pedidoId,
@@ -77,18 +82,74 @@ describe('fluxo crítico OPME', () => {
     expect(data.auditoria?.some((a) => a.pedidoId === pedidoId)).toBe(true)
   })
 
-  it('rejeita SOLEMP com número inválido', () => {
+  it('permite Confecção avançar antes da Auditoria (trilhas independentes)', () => {
     let data = createFluxoCriticoAppData()
     const users = usersOf(data)
     const pedidoId = 'ped-critico-1'
 
+    // Confecção primeiro — sem concluir Auditoria
+    data = assinarSolempForPedido(data, pedidoId, users.solemp, {
+      numero: '65720-5000/2026',
+      valor: 12_000,
+    })
+
+    expect(historicoConcluido(data, 'DIV_MAT_CONFECCAO_SOLEMP')).toBe(true)
+    expect(historicoConcluido(data, 'DIV_MAT_AUDITORIA')).toBe(false)
+    expect(chavesAtivas(data, pedidoId).sort()).toEqual(
+      ['DIV_MAT_AUDITORIA', 'DIV_MAT_FINANCAS'].sort(),
+    )
+    expect(pedidoOf(data).concluido).toBe(false)
+
+    // Auditoria depois → IMH
     data = advancePedidoEtapa(
       data,
       pedidoId,
       users.auditoria,
-      'Encaminhado.',
+      'Auditoria após Confecção.',
       etapaByChave(data, 'DIV_MAT_AUDITORIA').id,
     )
+    expect(chavesAtivas(data, pedidoId)).toContain('DIV_MAT_CONTABILIDADE_IMH')
+    expect(chavesAtivas(data, pedidoId)).toContain('DIV_MAT_FINANCAS')
+  })
+
+  it('Aguardando NE com nota fiscal conclui Empenhado sem depender da Auditoria/IMH', () => {
+    let data = createFluxoCriticoAppData()
+    const users = usersOf(data)
+    const pedidoId = 'ped-critico-1'
+
+    data = assinarSolempForPedido(data, pedidoId, users.solemp, {
+      numero: '65720-4321/2026',
+      valor: 15_000,
+    })
+
+    // Envio NE só com NF — Auditoria ainda pendente
+    data = assinarSolempForPedido(data, pedidoId, users.solemp, {
+      notaFiscalNumero: 'NF-9988',
+      empenhoNumero: 'NE (4321)',
+    })
+
+    expect(historicoConcluido(data, 'DIV_MAT_FINANCAS')).toBe(true)
+    expect(historicoConcluido(data, 'DIV_MAT_EMPENHADO')).toBe(true)
+    expect(historicoConcluido(data, 'DIV_MAT_AUDITORIA')).toBe(false)
+    expect(pedidoOf(data).empenhoNumero).toBe('NE (4321)')
+    expect(data.notasFiscais.some((n) => n.pedidoId === pedidoId && n.numero === 'NF-9988')).toBe(
+      true,
+    )
+    // PED ainda aberto: trilha IMH paralela pendente
+    expect(pedidoOf(data).concluido).toBe(false)
+    expect(chavesAtivas(data, pedidoId)).toContain('DIV_MAT_AUDITORIA')
+    // Empenhado arquivado na trilha Confecção
+    expect(
+      data.processosArquivados.some(
+        (a) => a.pedidoId === pedidoId && a.etapaChave === 'DIV_MAT_EMPENHADO',
+      ),
+    ).toBe(true)
+  })
+
+  it('rejeita SOLEMP com número inválido', () => {
+    const data = createFluxoCriticoAppData()
+    const users = usersOf(data)
+    const pedidoId = 'ped-critico-1'
 
     expect(() =>
       assinarSolempForPedido(data, pedidoId, users.solemp, {
@@ -155,7 +216,6 @@ describe('fluxo crítico PME (medicamento)', () => {
       etapaByChave(data, 'DIV_MAT_AUDITORIA').id,
     )
 
-    // No caminho medicamento a Auditoria ainda pode abrir Confecção; IMH basta para fechar.
     data = advancePedidoEtapa(
       data,
       pedidoId,

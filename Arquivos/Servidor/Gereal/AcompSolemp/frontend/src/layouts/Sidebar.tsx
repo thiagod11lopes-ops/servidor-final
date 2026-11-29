@@ -21,6 +21,7 @@ import AssessmentIcon from '@mui/icons-material/Assessment'
 import TimelineIcon from '@mui/icons-material/Timeline'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
+import SettingsIcon from '@mui/icons-material/Settings'
 import { NavLink } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { ChatDeliverySync } from '@/components/chat/ChatDeliverySync'
@@ -31,6 +32,7 @@ import { useChatUnreadCount } from '@/hooks/useChat'
 import { useDesdeCadastroLabel } from '@/hooks/useDesdeCadastroLabel'
 import { useMemo, type ReactNode } from 'react'
 import { SidebarRailToggle } from '@/layouts/SidebarRailToggle'
+import { sidebarNavSelectedSx } from '@/layouts/sidebarNavSelectedSx'
 import {
   SIDEBAR_EXPANDED_WIDTH_GESTOR,
   useSidebarRail,
@@ -43,15 +45,16 @@ const menuItems: { path: string; label: string; icon: ReactNode; chat?: boolean 
   { path: '/gestor/timeline', label: 'Timeline', icon: <TimelineIcon /> },
   { path: '/gestor/cadastros', label: 'Cadastro', icon: <PeopleIcon /> },
   { path: '/gestor/prazos', label: 'Prazos', icon: <ScheduleIcon /> },
-  { path: '/gestor/balanco', label: 'Balanço', icon: <AccountBalanceWalletIcon /> },
-  { path: '/gestor/relatorios', label: 'Relatório', icon: <AssessmentIcon /> },
-  { path: '/gestor/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
   {
     path: '/gestor/bate-papo',
     label: 'Bate-papo',
     icon: <ChatBubbleOutlineRoundedIcon />,
     chat: true,
   },
+  { path: '/gestor/balanco', label: 'Balanço', icon: <AccountBalanceWalletIcon /> },
+  { path: '/gestor/relatorios', label: 'Relatório', icon: <AssessmentIcon /> },
+  { path: '/gestor/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
+  { path: '/gestor/configuracao', label: 'Configurações', icon: <SettingsIcon /> },
 ]
 
 interface SidebarProps {
@@ -165,6 +168,7 @@ export function Sidebar({ mobileOpen, onClose }: SidebarProps) {
                   justifyContent: railCollapsed ? 'center' : 'flex-start',
                   px: railCollapsed ? 1 : 2,
                   minHeight: 44,
+                  ...sidebarNavSelectedSx,
                 }}
               >
                 <ListItemIcon

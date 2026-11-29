@@ -25,13 +25,17 @@ import { DocumentoAnexoEscolherModal } from '@/components/clinica/DocumentoAnexo
 import { DocumentoAnexoPreviewModal } from '@/components/clinica/DocumentoAnexoPreviewModal'
 import { PlanilhaAnexosModal } from '@/components/clinica/PlanilhaAnexosModal'
 import { pedidoAnexoService } from '@/services/pedidoAnexoService'
-import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
+import { userTemCadeiaSolemp } from '@/utils/userPerfis'
 
 interface OrdenadorInteractiveTimelineProps {
   pedido: PedidoComDetalhes
   etapas: WorkflowEtapa[]
   processosArquivados?: ProcessoArquivado[]
+  /** Etapa da aba do menu (?etapa=) — prioriza no fluxo paralelo. */
+  etapaFoco?: string | null
   onAssinar?: () => void
+  onEnviarConfeccao?: () => void
+  onEnviarRascunho?: () => void
   assinando?: boolean
   onReceberPlanilha?: () => void
   onReceberPlanilhaConfeccao?: () => void
@@ -52,7 +56,10 @@ export function OrdenadorInteractiveTimeline({
   pedido,
   etapas,
   processosArquivados,
+  etapaFoco = null,
   onAssinar,
+  onEnviarConfeccao,
+  onEnviarRascunho,
   assinando = false,
   onReceberPlanilha,
   onReceberPlanilhaConfeccao,
@@ -78,7 +85,7 @@ export function OrdenadorInteractiveTimeline({
     [pedido.id],
   )
   const chavesPerfil = user ? chavesEtapaParaPerfil(user.perfil, user) : []
-  const chavePendente = user
+  const chavePendenteNatural = user
     ? chavePendenteParaPerfil(
         pedido,
         etapas,
@@ -87,9 +94,14 @@ export function OrdenadorInteractiveTimeline({
         user,
       )
     : null
+  const chavePendente =
+    etapaFoco &&
+    chavesPerfil.includes(etapaFoco) &&
+    pedidoPendenteParaChave(pedido, etapas, etapaFoco, processosArquivados)
+      ? etapaFoco
+      : chavePendenteNatural
   const trilhaAuditoria = usaTrilhaAuditoriaOrdenador(chavePendente)
   const isCadeiaConfeccao = Boolean(user && userTemCadeiaSolemp(user))
-  const isAuditoriaUser = Boolean(user && userHasPerfil(user, 'AUDITORIA'))
 
   const acoesPlanilhaComuns = {
     anexosCount,
@@ -112,23 +124,33 @@ export function OrdenadorInteractiveTimeline({
   }, [chavePendente, visiveis])
 
   const acaoAtual = etapaDoPerfil ? ORDENADOR_ETAPA_ACOES[etapaDoPerfil.chave] : undefined
-  const isAuditoriaAtiva =
-    chavePendente === 'DIV_MAT_AUDITORIA' ||
-    (isAuditoriaUser &&
-      pedidoPendenteParaChave(
-        pedido,
-        visiveis,
-        'DIV_MAT_AUDITORIA',
-        processosArquivados,
-      ))
-  const isContabilidadeAtiva = etapaDoPerfil?.chave === 'DIV_MAT_CONTABILIDADE_IMH'
-  const isConfeccaoAtiva = etapaDoPerfil?.chave === 'DIV_MAT_CONFECCAO_SOLEMP'
-  const isRascunhoAtivo = etapaDoPerfil?.chave === 'DIV_MAT_FINANCAS'
+  // Com ?etapa= foco, só a etapa da aba fica "ativa" (evita mensagem da Auditoria na Confecção).
+  const isAuditoriaAtiva = chavePendente === 'DIV_MAT_AUDITORIA'
+  const isContabilidadeAtiva = chavePendente === 'DIV_MAT_CONTABILIDADE_IMH'
+  const isConfeccaoAtiva = chavePendente === 'DIV_MAT_CONFECCAO_SOLEMP'
+  const isRascunhoAtivo = chavePendente === 'DIV_MAT_FINANCAS'
   const usaFluxoPlanilha =
     isAuditoriaAtiva ||
     isContabilidadeAtiva ||
     isConfeccaoAtiva ||
     (isCadeiaConfeccao && isRascunhoAtivo)
+
+  const descricaoAcao = (() => {
+    if (!acaoAtual) return null
+    if (isAuditoriaAtiva && planilhaRecebida) {
+      return 'Planilha recebida. Clique em Enviar planilha para encaminhar à IMH. A Confecção de Solemp segue em paralelo.'
+    }
+    if (isContabilidadeAtiva && planilhaRecebidaImh) {
+      return 'Planilha recebida. Clique em Enviar planilha para concluir a IMH.'
+    }
+    if (isConfeccaoAtiva && planilhaRecebidaConfeccao) {
+      return 'Planilha recebida. Confeccione a SOLEMP e clique em Enviar planilha.'
+    }
+    if (isRascunhoAtivo && planilhaRecebidaRascunho) {
+      return 'Planilha recebida. Clique em Enviar planilha para concluir Empenhado.'
+    }
+    return acaoAtual.descricao
+  })()
 
   const renderNodeActions = (node: TimelineNodeData) => {
     const minhaEtapa =
@@ -151,7 +173,7 @@ export function OrdenadorInteractiveTimeline({
       onReceberPlanilha &&
       onEncaminharImh
     ) {
-      // Sem data-keep-drawer nos botões Receber/Enviar: o drawer precisa fechar
+      // Receber fecha o drawer lateral automaticamente. Enviar também fecha o drawer
       // para o modal de encaminhamento (MUI Dialog) ficar visível.
       return (
         <PlanilhaFlowActions
@@ -186,13 +208,13 @@ export function OrdenadorInteractiveTimeline({
     if (
       node.etapa.chave === 'DIV_MAT_CONFECCAO_SOLEMP' &&
       onReceberPlanilhaConfeccao &&
-      onAssinar
+      (onEnviarConfeccao || onAssinar)
     ) {
       return (
         <PlanilhaFlowActions
           recebida={planilhaRecebidaConfeccao}
           onReceber={onReceberPlanilhaConfeccao}
-          onEnviar={onAssinar}
+          onEnviar={onEnviarConfeccao ?? onAssinar!}
           disabled={assinando}
           {...acoesPlanilhaComuns}
         />
@@ -203,13 +225,13 @@ export function OrdenadorInteractiveTimeline({
       isCadeiaConfeccao &&
       node.etapa.chave === 'DIV_MAT_FINANCAS' &&
       onReceberPlanilhaRascunho &&
-      onAssinar
+      (onEnviarRascunho || onAssinar)
     ) {
       return (
         <PlanilhaFlowActions
           recebida={planilhaRecebidaRascunho}
           onReceber={onReceberPlanilhaRascunho}
-          onEnviar={onAssinar}
+          onEnviar={onEnviarRascunho ?? onAssinar!}
           disabled={assinando}
           {...acoesPlanilhaComuns}
         />
@@ -232,9 +254,9 @@ export function OrdenadorInteractiveTimeline({
             {fluxoEncerrado && mensagemFluxoEncerrado && (
               <div className="timeline-alert timeline-alert-success">{mensagemFluxoEncerrado}</div>
             )}
-            {acaoAtual && etapaDoPerfil && !fluxoEncerrado && (
+            {acaoAtual && descricaoAcao && etapaDoPerfil && !fluxoEncerrado && (
               <div className="timeline-alert timeline-alert-warning">
-                <strong>Ação necessária:</strong> {acaoAtual.descricao}
+                <strong>Ação necessária:</strong> {descricaoAcao}
                 {isAuditoriaAtiva && !planilhaRecebida && (
                   <p style={{ margin: '8px 0 0', fontSize: '0.8rem', opacity: 0.85 }}>
                     Enviar planilha fica bloqueado até clicar em Receber planilha.

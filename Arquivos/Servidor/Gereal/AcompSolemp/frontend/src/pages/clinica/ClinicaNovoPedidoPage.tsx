@@ -184,13 +184,40 @@ export default function ClinicaNovoPedidoPage() {
   const location = useLocation()
   const { user } = useClinicaAuth()
   const { navigatePortal, mapPath } = usePortalPaths()
-  const clinicaId = user?.clinicaId ?? ''
-  const { data: clinicas = [] } = useClinicas()
+  const [clinicaIdOverride, setClinicaIdOverride] = useState<string | null>(null)
+  const clinicaId = clinicaIdOverride || user?.clinicaId || ''
+  const { data: clinicas = [], refetch: refetchClinicas } = useClinicas()
   const { data: empresas = [] } = useEmpresas()
   const { data: pedidos = [] } = useClinicaPedidos()
   const createPedido = useCreateClinicaPedido()
   const adicionarFluxo = useAdicionarFluxoParalelo()
-  const clinicaLogada = clinicas.find((c) => c.id === clinicaId)
+  const clinicaLogada =
+    clinicas.find((c) => c.id === clinicaId) ||
+    (user?.setorNome
+      ? clinicas.find(
+          (c) =>
+            c.nome.localeCompare(user.setorNome!, 'pt-BR', { sensitivity: 'accent' }) === 0,
+        )
+      : undefined)
+
+  // HNMD sem clinicaId na sessão: cria/vincula clínica pelo setor e segue o envio.
+  useEffect(() => {
+    if (!user || user.clinicaId || clinicaIdOverride) return
+    let cancelled = false
+    void import('@/services/ensureClinicaLink')
+      .then(({ ensureClinicaLinkForAuthUser }) => {
+        if (cancelled) return
+        const linked = ensureClinicaLinkForAuthUser(user)
+        if (linked.clinicaId) {
+          setClinicaIdOverride(linked.clinicaId)
+          void refetchClinicas()
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [user, clinicaIdOverride, refetchClinicas])
   const isMedicamento =
     user?.perfil === 'MEDICAMENTO' || clinicaLogada?.tipo === 'medicamento'
   const isPlanilhasRoute = stripDemoRouteBase(location.pathname).startsWith(
@@ -510,54 +537,71 @@ export default function ClinicaNovoPedidoPage() {
 
   const persist = useCallback(
     (patch: PersistPayload = {}, options?: { allowEmptyOverwrite?: boolean }) => {
-      if (!clinicaId) return
-      // Antes da hidratação: só grava se for exclusão manual ou conteúdo real (import).
-      if (!planilhasReadyRef.current && !options?.allowEmptyOverwrite) {
-        const probe = planilhasLivresContentScore({
-          imh: patch.imh ?? imhFormRef.current,
-          conmedComrj: patch.conmed ?? conmedFormRef.current,
-          divMaterialLinhas: patch.divMaterialLinhas ?? divMaterialLinhasRef.current,
-          consumoMaterialConsignado: patch.consumo ?? consumoRowsRef.current,
-        })
-        if (probe <= 0) return
+      const writeWithId = (id: string) => {
+        // Antes da hidratação: só grava se for exclusão manual ou conteúdo real (import).
+        if (!planilhasReadyRef.current && !options?.allowEmptyOverwrite) {
+          const probe = planilhasLivresContentScore({
+            imh: patch.imh ?? imhFormRef.current,
+            conmedComrj: patch.conmed ?? conmedFormRef.current,
+            divMaterialLinhas: patch.divMaterialLinhas ?? divMaterialLinhasRef.current,
+            consumoMaterialConsignado: patch.consumo ?? consumoRowsRef.current,
+          })
+          if (probe <= 0) return
+        }
+        const stored = clinicaPlanilhasLivresService.getState(id, modoRef.current)
+        const storedImh = stored.imhMedicamento
+        clinicaPlanilhasLivresService.saveState(
+          id,
+          {
+            abas: patch.abas ?? abasRef.current,
+            abaAtivaId:
+              patch.abaAtivaId !== undefined ? patch.abaAtivaId : abaAtivaIdRef.current,
+            conmedComrj: patch.conmed ?? conmedFormRef.current,
+            consumoMaterialConsignado: patch.consumo ?? consumoRowsRef.current,
+            imh: patch.imh ?? imhFormRef.current,
+            imhMedicamento: patch.imhMedicamento ?? {
+              ...imhMedicamentoFormRef.current,
+              finalizedImhIds:
+                storedImh?.finalizedImhIds ?? imhMedicamentoFormRef.current.finalizedImhIds,
+              devolvidosImhIds:
+                storedImh?.devolvidosImhIds ?? imhMedicamentoFormRef.current.devolvidosImhIds,
+            },
+            listaMedicamentos: patch.listaMedicamentos ?? listaMedicamentosFormRef.current,
+            pacientesPme: patch.pacientesPme ?? pacientesPmeRowsRef.current,
+            listaMateriais: stored.listaMateriais ?? EMPTY_LISTA_MATERIAIS_FORM,
+            divMaterialLinhas:
+              patch.divMaterialLinhas ?? divMaterialLinhasRef.current,
+            finalizedDivMaterialIds:
+              patch.finalizedDivMaterialIds ?? [...finalizedDivMaterialIdsRef.current],
+            devolvidosDivMaterialIds:
+              patch.devolvidosDivMaterialIds ?? [...devolvidosDivMaterialIdsRef.current],
+            planilhaFiltros: patch.planilhaFiltros ?? {
+              imh: imhDataFiltroRef.current,
+              divMaterial: divMaterialDataFiltroRef.current,
+            },
+          },
+          modoRef.current,
+          options,
+        )
       }
-      const stored = clinicaPlanilhasLivresService.getState(clinicaId, modoRef.current)
-      const storedImh = stored.imhMedicamento
-      clinicaPlanilhasLivresService.saveState(
-        clinicaId,
-        {
-          abas: patch.abas ?? abasRef.current,
-          abaAtivaId:
-            patch.abaAtivaId !== undefined ? patch.abaAtivaId : abaAtivaIdRef.current,
-          conmedComrj: patch.conmed ?? conmedFormRef.current,
-          consumoMaterialConsignado: patch.consumo ?? consumoRowsRef.current,
-          imh: patch.imh ?? imhFormRef.current,
-          imhMedicamento: patch.imhMedicamento ?? {
-            ...imhMedicamentoFormRef.current,
-            finalizedImhIds:
-              storedImh?.finalizedImhIds ?? imhMedicamentoFormRef.current.finalizedImhIds,
-            devolvidosImhIds:
-              storedImh?.devolvidosImhIds ?? imhMedicamentoFormRef.current.devolvidosImhIds,
-          },
-          listaMedicamentos: patch.listaMedicamentos ?? listaMedicamentosFormRef.current,
-          pacientesPme: patch.pacientesPme ?? pacientesPmeRowsRef.current,
-          listaMateriais: stored.listaMateriais ?? EMPTY_LISTA_MATERIAIS_FORM,
-          divMaterialLinhas:
-            patch.divMaterialLinhas ?? divMaterialLinhasRef.current,
-          finalizedDivMaterialIds:
-            patch.finalizedDivMaterialIds ?? [...finalizedDivMaterialIdsRef.current],
-          devolvidosDivMaterialIds:
-            patch.devolvidosDivMaterialIds ?? [...devolvidosDivMaterialIdsRef.current],
-          planilhaFiltros: patch.planilhaFiltros ?? {
-            imh: imhDataFiltroRef.current,
-            divMaterial: divMaterialDataFiltroRef.current,
-          },
-        },
-        modoRef.current,
-        options,
-      )
+
+      if (clinicaId) {
+        writeWithId(clinicaId)
+        return
+      }
+
+      // HNMD sem clinicaId ainda: resolve e grava (senão a importação some no F5).
+      if (!user) return
+      void import('@/services/ensureClinicaLink')
+        .then(({ resolveClinicaForSend }) => resolveClinicaForSend(user))
+        .then((resolved) => {
+          if (!resolved?.clinicaId) return
+          setClinicaIdOverride(resolved.clinicaId)
+          writeWithId(resolved.clinicaId)
+        })
+        .catch(() => {})
     },
-    [clinicaId],
+    [clinicaId, user],
   )
 
   const handleImhDataFiltroChange = useCallback(
@@ -689,29 +733,83 @@ export default function ClinicaNovoPedidoPage() {
         abaAtivaIdRef.current !== IMH_ABA_ID && abaAtivaIdRef.current !== DIV_MATERIAL_ABA_ID
       if (goToImh) setAbaAtivaId(IMH_ABA_ID)
 
-      persist({
-        conmed: nextConmed,
-        consumo: nextConsumo,
-        imh: nextImh,
-        divMaterialLinhas: nextDiv,
-        planilhaFiltros: { imh: filtroTodos, divMaterial: filtroTodos },
-        ...(goToImh ? { abaAtivaId: IMH_ABA_ID } : {}),
-      })
-
-      // Garante nuvem + CSV antes de um reload sobrescrever o rascunho local.
+      // Garante clinicaId + gravação local/nuvem antes do feedback de sucesso.
       void (async () => {
         let syncOk = true
+        let detailErro = ''
+        let id = clinicaId
         try {
-          const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-          await flushSupabaseAppDataSync()
+          // Garante tenant antes do flush (HNMD às vezes entra sem setTenantId).
+          try {
+            const { getTenantId, setTenantId } = await import('@/services/tenantService')
+            if (!getTenantId()) {
+              const { getProfileForCurrentUser } = await import(
+                '@/data/persistence/supabaseTenant'
+              )
+              const profile = await getProfileForCurrentUser()
+              if (profile?.tenant_id) setTenantId(profile.tenant_id)
+            }
+          } catch {
+            /* segue — flush vai reportar se ainda faltar */
+          }
+
+          if (!id && user) {
+            const { resolveClinicaForSend } = await import('@/services/ensureClinicaLink')
+            const resolved = await resolveClinicaForSend(user)
+            if (resolved?.clinicaId) {
+              id = resolved.clinicaId
+              setClinicaIdOverride(resolved.clinicaId)
+            }
+          }
+          if (!id) throw new Error('Clínica não identificada para gravar a planilha.')
+
+          clinicaPlanilhasLivresService.saveState(
+            id,
+            {
+              abas: abasRef.current,
+              abaAtivaId: goToImh ? IMH_ABA_ID : abaAtivaIdRef.current,
+              conmedComrj: nextConmed,
+              consumoMaterialConsignado: nextConsumo,
+              imh: nextImh,
+              imhMedicamento: imhMedicamentoFormRef.current,
+              listaMedicamentos: listaMedicamentosFormRef.current,
+              pacientesPme: pacientesPmeRowsRef.current,
+              listaMateriais: EMPTY_LISTA_MATERIAIS_FORM,
+              divMaterialLinhas: nextDiv,
+              finalizedDivMaterialIds: [...finalizedDivMaterialIdsRef.current],
+              devolvidosDivMaterialIds: [...devolvidosDivMaterialIdsRef.current],
+              planilhaFiltros: { imh: filtroTodos, divMaterial: filtroTodos },
+            },
+            modoRef.current,
+          )
+
+          // 1º: tabela dedicada (fonte do F5). 2º: app_state (pode falhar sem bloquear).
+          const data = (await import('@/mocks/seed')).loadAppData()
+          const { dualWritePlanilhasLivres } = await import(
+            '@/data/persistence/normalized/planilhasLivresSync'
+          )
+          await dualWritePlanilhasLivres(data)
+
+          try {
+            const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
+            await flushSupabaseAppDataSync()
+          } catch (flushError) {
+            // Planilha já foi para planilhas_livres — não tratar como falha total.
+            console.warn(
+              '[AcompOPMS] app_state flush falhou após dual-write da planilha:',
+              flushError,
+            )
+          }
         } catch (error) {
           syncOk = false
+          detailErro = error instanceof Error ? error.message : String(error)
           console.warn('[AcompOPMS] Sync da planilha importada falhou:', error)
           setFeedback({
             open: true,
             severity: 'error',
-            message:
-              'Planilha na tela, mas falhou ao gravar no servidor. Não atualize (F5) até a sincronização funcionar.',
+            message: detailErro
+              ? `Planilha na tela, mas falhou ao gravar no servidor: ${detailErro}`
+              : 'Planilha na tela, mas falhou ao gravar no servidor. Não atualize (F5) até a sincronização funcionar.',
           })
         }
         try {
@@ -1351,8 +1449,7 @@ export default function ClinicaNovoPedidoPage() {
   }
 
   const handleEnviarPlanilhas = async (comentarioEnvio = '') => {
-    const clinicaNome = clinicaLogada?.nome ?? ''
-    if (!clinicaNome || !clinicaId) {
+    if (!user) {
       setFeedback({
         open: true,
         severity: 'error',
@@ -1382,6 +1479,29 @@ export default function ClinicaNovoPedidoPage() {
     const temDiv = divSelecionadas.length > 0
     const fluxo = temImh && temDiv ? 'paralelo' : temImh ? 'auditoria' : 'confeccao'
 
+    // Resolve clínica no clique (sessão HNMD pode estar sem clinicaId/setorNome).
+    let resolvedClinicaId = clinicaId
+    let clinicaNome = clinicaLogada?.nome || user.setorNome || ''
+    try {
+      const { resolveClinicaForSend } = await import('@/services/ensureClinicaLink')
+      const resolved = await resolveClinicaForSend(user)
+      if (resolved?.clinicaId) {
+        resolvedClinicaId = resolved.clinicaId
+        clinicaNome = resolved.clinicaNome || clinicaNome
+        setClinicaIdOverride(resolved.clinicaId)
+      }
+    } catch {
+      // usa o que já houver na sessão
+    }
+    if (!resolvedClinicaId || !clinicaNome) {
+      setFeedback({
+        open: true,
+        severity: 'error',
+        message: 'Clínica não identificada. Faça login novamente.',
+      })
+      return
+    }
+
     setIsEnviando(true)
     try {
       const rowIds = [
@@ -1395,7 +1515,11 @@ export default function ClinicaNovoPedidoPage() {
         if (temImh) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria' })
         if (temDiv) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'confeccao' })
       } else {
-        const pedidoExistente = findPedidoParaMesmasLinhas(pedidos, rowIds, clinicaId)
+        const pedidoExistente = findPedidoParaMesmasLinhas(
+          pedidos,
+          rowIds,
+          resolvedClinicaId,
+        )
         if (pedidoExistente) {
           pedidoId = pedidoExistente.id
           if (temImh) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria' })
@@ -1503,7 +1627,7 @@ export default function ClinicaNovoPedidoPage() {
       if (anexosParaEnviar.length > 0) partes.push(`${anexosParaEnviar.length} anexo(s)`)
       envioAnexosRef.current = []
       setEnvioAnexos([])
-      void clearEnvioAnexosDraft(clinicaId)
+      void clearEnvioAnexosDraft(resolvedClinicaId)
       setFeedback({
         open: true,
         severity: syncAnexosFalhou ? 'error' : 'success',

@@ -55,10 +55,10 @@ function Get-GestorConfig {
   }
 }
 
-function Test-MarinhaEmail([string]$Email) {
-  # Compat: Auth interno HNMD usa *@hnmd.local (nao usa mais @marinha.mil.br).
+function Test-HnmdAuthEmail([string]$Email) {
+  # Identidade Auth sintetica (nao e e-mail institucional).
   $e = $Email.Trim().ToLowerInvariant()
-  return ($e -match '^\d+@hnmd\.local$')
+  return ($e -match '^[^\s@]+@hnmd\.local$')
 }
 
 function Get-GestorSinceMigrationPath {
@@ -89,6 +89,60 @@ function Get-SupabaseMigrationPath([string]$FileName) {
   return $null
 }
 
+# Se o volume do Postgres foi recriado, reaplica schema/migracoes basicas do AcompOPMS.
+function Ensure-AcompCoreSchema {
+  $needsCore = $true
+  try {
+    $hit = @(Invoke-SupabaseSql "SELECT to_regclass('public.tenants') IS NOT NULL AND to_regprocedure('public.lookup_email_access(text)') IS NOT NULL;")
+    if ($hit.Count -gt 0 -and ($hit[0] -match 't')) { $needsCore = $false }
+  } catch {
+    $needsCore = $true
+  }
+  if (-not $needsCore) { return }
+
+  Write-Host '==> Schema AcompOPMS ausente — reaplicando...'
+  $files = @(
+    'schema.sql',
+    'grants.sql',
+    'migration_lookup_email_access_perfis.sql',
+    'migration_lookup_login_email_status.sql',
+    'migration_email_access_upsert_rpc.sql',
+    'migration_fix_app_state_rls_cadastro.sql',
+    'migration_fix_claim_gestor_owner_ambiguous.sql',
+    'migration_gestor_since_transfer.sql',
+    'migration_fase0_app_state_backup.sql',
+    'migration_fase1_strip_anexo_base64.sql',
+    'migration_fase2_pedidos.sql',
+    'migration_fase3_anexos.sql',
+    'migration_fase4_pedido_historico.sql',
+    'migration_fase5_chat_mensagens.sql',
+    'migration_fase6_reversoes_notif_arquivados.sql',
+    'migration_fase7_cadastros.sql',
+    'migration_fase8_config_auxiliares.sql',
+    'migration_fase9_slim_app_state.sql',
+    'migration_fase10_restantes.sql',
+    'migration_ensure_hnmd_member_profile.sql',
+    'migration_app_state_scoped_write.sql'
+  )
+  foreach ($name in $files) {
+    $mig = Get-SupabaseMigrationPath $name
+    if (-not $mig) {
+      Write-Host ("Aviso: arquivo SQL nao encontrado: {0}" -f $name)
+      continue
+    }
+    try {
+      $sql = [System.IO.File]::ReadAllText($mig, [System.Text.UTF8Encoding]::new($false))
+      [void](Invoke-SupabaseSql $sql)
+      Write-Host ("Schema core: aplicado {0}" -f $name)
+    } catch {
+      Write-Host ("Aviso: falha ao aplicar {0}: {1}" -f $name, $_.Exception.Message)
+    }
+  }
+  try {
+    [void](Invoke-SupabaseSql "NOTIFY pgrst, 'reload schema';")
+  } catch { }
+}
+
 # Garante tabela planilhas_livres + RPC de leitura (IMH/Div. Material apos F5).
 function Ensure-PlanilhasLivresSchema {
   foreach ($name in @(
@@ -104,6 +158,49 @@ function Ensure-PlanilhasLivresSchema {
     } catch {
       Write-Host ("Aviso: falha ao aplicar {0}: {1}" -f $name, $_.Exception.Message)
     }
+  }
+}
+
+# Garante merge scoped no save_app_state (setor nao sobrescreve config sensivel).
+function Ensure-AppStateScopedWriteSchema {
+  $mig = Get-SupabaseMigrationPath 'migration_app_state_scoped_write.sql'
+  if (-not $mig) {
+    Write-Host 'Aviso: migration_app_state_scoped_write.sql nao encontrada'
+    return
+  }
+  try {
+    $sql = [System.IO.File]::ReadAllText($mig, [System.Text.UTF8Encoding]::new($false))
+    [void](Invoke-SupabaseSql $sql)
+    Write-Host 'Schema app_state scoped write: aplicado migration_app_state_scoped_write.sql'
+    try { [void](Invoke-SupabaseSql "NOTIFY pgrst, 'reload schema';") } catch { }
+  } catch {
+    Write-Host ("Aviso: falha ao aplicar migration_app_state_scoped_write.sql: {0}" -f $_.Exception.Message)
+  }
+}
+
+# Garante tabelas restantes no servidor (auditoria / precos / consumo / app_kv) para backup.
+function Ensure-RestantesSchema {
+  $needs = $true
+  try {
+    $hit = @(Invoke-SupabaseSql "SELECT to_regclass('public.auditoria') IS NOT NULL AND to_regclass('public.consumo_planilha') IS NOT NULL AND to_regclass('public.app_kv') IS NOT NULL;")
+    if ($hit.Count -gt 0 -and ($hit[0] -match 't')) { $needs = $false }
+  } catch {
+    $needs = $true
+  }
+  if (-not $needs) { return }
+
+  $mig = Get-SupabaseMigrationPath 'migration_fase10_restantes.sql'
+  if (-not $mig) {
+    Write-Host 'Aviso: migration_fase10_restantes.sql nao encontrada'
+    return
+  }
+  try {
+    $sql = [System.IO.File]::ReadAllText($mig, [System.Text.UTF8Encoding]::new($false))
+    [void](Invoke-SupabaseSql $sql)
+    Write-Host 'Schema restantes: aplicado migration_fase10_restantes.sql'
+    try { [void](Invoke-SupabaseSql "NOTIFY pgrst, 'reload schema';") } catch { }
+  } catch {
+    Write-Host ("Aviso: falha ao aplicar migration_fase10_restantes.sql: {0}" -f $_.Exception.Message)
   }
 }
 
@@ -223,7 +320,7 @@ LIMIT 1;
 function Set-GestorConfig([string]$Email) {
   $e = $Email.Trim().ToLowerInvariant()
   if (-not $e) { throw 'Informe o e-mail do gestor.' }
-  if (-not (Test-MarinhaEmail $e)) {
+  if (-not (Test-HnmdAuthEmail $e)) {
     throw 'A identidade do gestor no Auth deve ser no formato N@hnmd.local (codigo HNMD).'
   }
 
@@ -508,8 +605,8 @@ ORDER BY lower(trim(ea.email));
 function Set-GestorTeamUserPassword([string]$Email, [string]$Password) {
   $e = ([string]$Email).Trim().ToLowerInvariant()
   if (-not $e) { throw 'Informe o e-mail.' }
-  if (-not (Test-MarinhaEmail $e)) {
-    throw 'O e-mail deve ser @marinha.mil.br.'
+  if (-not (Test-HnmdAuthEmail $e)) {
+    throw 'A identidade Auth deve ser no formato N@hnmd.local (codigo HNMD).'
   }
   Assert-StrongPassword $Password
 

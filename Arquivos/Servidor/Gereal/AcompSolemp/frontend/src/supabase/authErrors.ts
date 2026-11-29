@@ -172,9 +172,8 @@ export function mapSupabaseAuthError(error: unknown): Error {
   ) {
     return new Error(
       'Falha no envio de e-mail pelo Supabase (SMTP). ' +
-        'No cadastro isso não deveria ocorrer com “Confirm email” desligado. ' +
-        'Se estiver em “Esqueci a senha”, confira Authentication → Emails → SMTP ' +
-        'e se o destino @marinha.mil.br recebe mensagens. Erro original: ' +
+        'Este sistema não usa e-mail institucional; a recuperação deve ser feita pelo Dashboard. ' +
+        'Erro original: ' +
         message,
     )
   }

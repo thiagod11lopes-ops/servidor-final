@@ -17,11 +17,11 @@ const VARIANTES: Record<SetorConclusaoVariante, VarianteConfig> = {
     title: 'Enviar planilha',
     chips: [
       { label: 'Auditoria', color: 'warning' },
-      { label: '→ IMH e Confecção', color: 'primary' },
+      { label: '→ IMH', color: 'primary' },
     ],
     notesHint:
-      'Comentários são opcionais. A planilha será enviada para IMH e Confecção de Solemp.',
-    placeholder: 'Escreva comentários para IMH e Confecção, se necessário…',
+      'Comentários são opcionais. A planilha será enviada para IMH. A Confecção de Solemp segue em paralelo.',
+    placeholder: 'Escreva comentários para IMH, se necessário…',
     submitLabel: 'Enviar planilha',
   },
   contabilidade: {

@@ -14,8 +14,6 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
-const MARINHA_DOMAIN = 'marinha.mil.br'
-
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -23,11 +21,12 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-function isMarinhaEmail(email: string): boolean {
+/** Identidade Auth (ex.: 12.14@hnmd.local). Sem política de domínio institucional. */
+function isAuthIdentity(email: string): boolean {
   const trimmed = email.trim().toLowerCase()
   const at = trimmed.lastIndexOf('@')
-  if (at <= 0) return false
-  return trimmed.slice(at + 1) === MARINHA_DOMAIN
+  if (at <= 0 || at === trimmed.length - 1) return false
+  return !/\s/.test(trimmed)
 }
 
 Deno.serve(async (req) => {
@@ -46,8 +45,8 @@ Deno.serve(async (req) => {
       .toLowerCase()
     const password = String(body.password ?? '')
 
-    if (!isMarinhaEmail(email)) {
-      return json({ error: `Use um e-mail institucional @${MARINHA_DOMAIN}` }, 400)
+    if (!isAuthIdentity(email)) {
+      return json({ error: 'Informe a identificação de acesso (código do setor).' }, 400)
     }
     if (password.length < 6) {
       return json({ error: 'A senha deve ter pelo menos 6 caracteres' }, 400)

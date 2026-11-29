@@ -160,7 +160,7 @@ export const TimelineCard = memo(function TimelineCard({
       {showIndenizarMeta ? (
         <div className="timeline-card-solemp-meta">
           <p className="timeline-card-solemp-numero" style={{ color: timelineTheme.text }}>
-            % a indenizar
+            Valor a indenizar
           </p>
           <p className="timeline-card-solemp-valor" style={{ color: timelineTheme.blue }}>
             {formatCurrency(node.valorIndenizar!)}

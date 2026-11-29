@@ -97,7 +97,7 @@ function assertNotGestorOwnEmail(email: string): void {
   const ownerEmail = data.tenantMeta?.ownerEmail?.trim().toLowerCase()
   if (ownerEmail && ownerEmail === email) {
     throw new Error(
-      'Não é permitido cadastrar o próprio e-mail do gestor. Use outro @marinha.mil.br para a equipe.',
+      'Não é permitido cadastrar a própria identificação do gestor como usuário da equipe.',
     )
   }
 
@@ -109,7 +109,7 @@ function assertNotGestorOwnEmail(email: string): void {
   )
   if (gestorComMesmoEmail) {
     throw new Error(
-      'Não é permitido cadastrar o próprio e-mail do gestor. Use outro @marinha.mil.br para a equipe.',
+      'Não é permitido cadastrar a própria identificação do gestor como usuário da equipe.',
     )
   }
 }
@@ -263,7 +263,7 @@ export const usuarioCadastroService = {
       await flushSupabaseAppDataSync()
     }
 
-    // Demo / acesso sem senha: não grava email_access na nuvem.
+    // Sem sync em nuvem (demo/local): não grava email_access.
     if (useCloudAppDataSync() && tenantId) {
       await upsertEmailAccess({
         email,

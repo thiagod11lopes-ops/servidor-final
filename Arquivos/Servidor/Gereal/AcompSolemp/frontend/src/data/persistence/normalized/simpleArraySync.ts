@@ -29,21 +29,19 @@ export async function mergeSimpleArrayFromNormalized<T extends IdRow>(
   if (!isNormalizedReadEnabled(domain)) return data
   const rows = await readDomainRows<T>(domain, table)
   if (!rows || rows.length === 0) return data
-  // Chat: nunca descartar mensagens só locais (ainda não dual-writadas).
-  if (domain === 'chat') {
-    const existing = (data.chatMensagens as T[] | undefined) ?? []
-    if (existing.length) {
-      const byId = new Map<string, T>()
-      for (const row of rows) {
-        if (row?.id) byId.set(row.id, row)
-      }
-      for (const row of existing) {
-        if (row?.id && !byId.has(row.id)) byId.set(row.id, row)
-      }
-      return {
-        ...data,
-        chatMensagens: [...byId.values()] as unknown as AppData['chatMensagens'],
-      }
+  // Chat / usuários: unir tabela + o que já está no blob (não apagar espelho HNMD local).
+  if (domain === 'chat' || (domain === 'cadastros' && field === 'usuarios')) {
+    const existing = ((data[field] as T[] | undefined) ?? []) as T[]
+    const byId = new Map<string, T>()
+    for (const row of rows) {
+      if (row?.id) byId.set(row.id, row)
+    }
+    for (const row of existing) {
+      if (row?.id && !byId.has(row.id)) byId.set(row.id, row)
+    }
+    return {
+      ...data,
+      [field]: [...byId.values()] as unknown as AppData[typeof field],
     }
   }
   return { ...data, [field]: rows }

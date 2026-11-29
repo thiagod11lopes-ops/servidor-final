@@ -257,7 +257,7 @@ export function buildFictionalDashboardAppData(base: AppData): AppData {
       graduacao: 'CF',
       login: 'gestor-ficticio',
       perfil: 'GESTOR' as const,
-      email: 'ficticio@marinha.mil.br',
+      email: 'ficticio@hnmd.local',
       clinicaId: null,
       ativo: true,
     }

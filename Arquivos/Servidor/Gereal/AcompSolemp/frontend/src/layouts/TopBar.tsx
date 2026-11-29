@@ -16,9 +16,8 @@ import Brightness7Icon from '@mui/icons-material/Brightness7'
 import ScienceIcon from '@mui/icons-material/Science'
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh'
 import LogoutIcon from '@mui/icons-material/Logout'
-import GroupsIcon from '@mui/icons-material/Groups'
 import UndoIcon from '@mui/icons-material/Undo'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth, useGestorAuth } from '@/contexts/AuthContext'
@@ -28,13 +27,11 @@ import { NotificationPanel } from '@/components/notifications/NotificationPanel'
 import { GlobalProcessSearch } from '@/components/common/GlobalProcessSearch'
 import { TopBarTitle } from '@/components/common/TopBarTitle'
 import { DemoCadastrosModal } from '@/components/gestor/DemoCadastrosModal'
-import { SuperAdminGestoresDialog } from '@/components/gestor/SuperAdminGestoresDialog'
 import { ImpersonationBanner } from '@/components/gestor/ImpersonationBanner'
 import { DRAWER_WIDTH } from './Sidebar'
 import { useSidebarRail } from '@/layouts/sidebarRail'
 import { TIPOS_NOTIFICACAO_REVERSAO, notificacaoPertenceAosTipos } from '@/utils/notificacoes'
 import { useNotifications } from '@/hooks/useCadastros'
-import { useIsSuperAdminSession } from '@/hooks/useIsSuperAdminSession'
 import {
   isFictionalDashboardSeedActive,
   toggleFictionalDashboardSeed,
@@ -53,7 +50,6 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   const queryClient = useQueryClient()
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const [demoOpen, setDemoOpen] = useState(false)
-  const [adminOpen, setAdminOpen] = useState(false)
   const [fictionalActive, setFictionalActive] = useState(() => isFictionalDashboardSeedActive())
   const [fictionalBusy, setFictionalBusy] = useState(false)
   const perfilNotif =
@@ -64,12 +60,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
       !n.lida && notificacaoPertenceAosTipos(n, TIPOS_NOTIFICACAO_REVERSAO),
   ).length
 
-  const showSuperAdmin = useIsSuperAdminSession()
   const { width: drawerWidth } = useSidebarRail(DRAWER_WIDTH)
-
-  useEffect(() => {
-    if (!showSuperAdmin) setAdminOpen(false)
-  }, [showSuperAdmin])
 
   const handleLogout = async () => {
     await logout()
@@ -178,17 +169,6 @@ export function TopBar({ onMenuClick }: TopBarProps) {
                 {user?.posto} {user?.nome}
               </Typography>
             </MenuItem>
-            {showSuperAdmin && (
-              <MenuItem
-                onClick={() => {
-                  setAnchorEl(null)
-                  setAdminOpen(true)
-                }}
-              >
-                <GroupsIcon fontSize="small" sx={{ mr: 1 }} />
-                Gestores ativos
-              </MenuItem>
-            )}
             <MenuItem onClick={() => void handleLogout()}>
               <LogoutIcon fontSize="small" sx={{ mr: 1 }} />
               Sair
@@ -197,9 +177,6 @@ export function TopBar({ onMenuClick }: TopBarProps) {
         </Box>
       </Toolbar>
       <DemoCadastrosModal open={demoOpen} onClose={() => setDemoOpen(false)} />
-      {showSuperAdmin && (
-        <SuperAdminGestoresDialog open={adminOpen} onClose={() => setAdminOpen(false)} />
-      )}
     </AppBar>
   )
 }

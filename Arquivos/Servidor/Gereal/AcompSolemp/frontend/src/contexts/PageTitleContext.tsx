@@ -24,7 +24,10 @@ export function PageTitleProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<PageTitleState>({ title: '' })
 
   const setPageTitle = useCallback((title: string, subtitle?: string) => {
-    setState({ title, subtitle: subtitle?.trim() || undefined })
+    setState({
+      title,
+      subtitle: subtitle?.trim() || undefined,
+    })
   }, [])
 
   const clearPageTitle = useCallback(() => {

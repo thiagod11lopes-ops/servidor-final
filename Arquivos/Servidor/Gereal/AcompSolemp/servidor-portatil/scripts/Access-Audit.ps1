@@ -39,7 +39,7 @@ function Add-AccessAuditEvent {
   )
 
   $ev = ([string]$Event).Trim().ToLowerInvariant()
-  $allowed = @('login_ok', 'login_fail', 'logout', 'password_change', 'user_register', 'user_remove')
+  $allowed = @('login_ok', 'login_fail', 'logout', 'password_change', 'user_register', 'user_update', 'user_remove')
   if ($allowed -notcontains $ev) {
     throw "Evento de auditoria invalido: $Event"
   }
@@ -131,7 +131,7 @@ function Get-AccessAuditEvents {
     $where.Add("event = '$e'")
   }
   if ($OnlySwaps) {
-    $where.Add("event IN ('password_change', 'user_register', 'user_remove')")
+    $where.Add("event IN ('password_change', 'user_register', 'user_update', 'user_remove')")
   }
   if ($From) {
     $f = Escape-SqlLiteral $From.Trim()
@@ -189,7 +189,7 @@ LIMIT $lim;
       detail     = [string]$parts[9]
       clientIp   = [string]$parts[10]
       userAgent  = [string]$parts[11]
-      isSwap     = ($ev -in @('password_change', 'user_register', 'user_remove'))
+      isSwap     = ($ev -in @('password_change', 'user_register', 'user_update', 'user_remove'))
     }
   }
 

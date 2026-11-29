@@ -6,7 +6,7 @@ export default function CadastrosPage() {
     <>
       <PageHeader
         title="Cadastros"
-        subtitle="Cadastro de clínicas e setores com e-mail @marinha.mil.br"
+        subtitle="Cadastro de clínicas e setores (Dashboard do servidor)"
       />
       <UsuariosTab />
     </>

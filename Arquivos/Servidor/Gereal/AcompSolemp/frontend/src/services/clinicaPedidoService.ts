@@ -226,17 +226,23 @@ export const clinicaPedidoService = {
     const empresaId = ensureEmpresaByNome(data, input.dadosClinica.empresaConsignada)
     const materialId = ensureMaterialByDescricao(data, input.dadosClinica.materialUtilizado)
     const somenteConfeccao = input.fluxo === 'confeccao'
+    // Clínica: IMH → Auditoria e Div. Material → Confecção de Solemp ao mesmo tempo.
+    const fluxoParalelo = input.fluxo === 'paralelo'
     const observacaoInicial = somenteImh
       ? input.consumoRowIds && input.consumoRowIds.length > 1
         ? `Planilha enviada com ${input.consumoRowIds.length} lançamentos para IMH.`
         : `Lançamento enviado diretamente para IMH — ${input.paciente.nome}.`
-      : input.consumoRowIds && input.consumoRowIds.length > 1
-        ? somenteConfeccao
-          ? `Planilha enviada com ${input.consumoRowIds.length} lançamentos para Confecção de Solemp.`
-          : `Planilha enviada com ${input.consumoRowIds.length} lançamentos para Auditoria.`
-        : somenteConfeccao
-          ? `Lançamento enviado para Confecção de Solemp — ${input.paciente.nome}.`
-          : `Lançamento do paciente ${input.paciente.nome}.`
+      : fluxoParalelo
+        ? input.consumoRowIds && input.consumoRowIds.length > 1
+          ? `Planilha enviada com ${input.consumoRowIds.length} lançamentos em fluxo paralelo — Auditoria e Confecção de Solemp.`
+          : `Lançamento em fluxo paralelo — Auditoria e Confecção de Solemp — ${input.paciente.nome}.`
+        : input.consumoRowIds && input.consumoRowIds.length > 1
+          ? somenteConfeccao
+            ? `Planilha enviada com ${input.consumoRowIds.length} lançamentos para Confecção de Solemp.`
+            : `Planilha enviada com ${input.consumoRowIds.length} lançamentos para Auditoria.`
+          : somenteConfeccao
+            ? `Lançamento enviado para Confecção de Solemp — ${input.paciente.nome}.`
+            : `Lançamento do paciente ${input.paciente.nome}.`
 
     const historicoContabilidade = somenteImh
       ? {
@@ -264,19 +270,20 @@ export const clinicaPedidoService = {
           arquivos: [] as never[],
         }
 
-    // Confecção só inicia quando a Auditoria encaminha (exceto envio direto só-Confecção).
-    const historicoConfeccao = somenteConfeccao
-      ? {
-          etapaId: confeccao!.id,
-          etapaNome: confeccao!.nome,
-          responsavelId: usuario.id,
-          responsavelNome: usuario.nome,
-          dataInicio: agora,
-          dataConclusao: null as string | null,
-          observacao: 'Aguardando recebimento da planilha pela Confecção de Solemp.',
-          arquivos: [] as never[],
-        }
-      : null
+    // Confecção: envio só-Confecção OU paralelo (Div. Material junto com IMH→Auditoria).
+    const historicoConfeccao =
+      somenteConfeccao || fluxoParalelo
+        ? {
+            etapaId: confeccao!.id,
+            etapaNome: confeccao!.nome,
+            responsavelId: usuario.id,
+            responsavelNome: usuario.nome,
+            dataInicio: agora,
+            dataConclusao: null as string | null,
+            observacao: 'Aguardando recebimento da planilha pela Confecção de Solemp.',
+            arquivos: [] as never[],
+          }
+        : null
 
     const pedido = {
       id: pedidoId,
@@ -296,12 +303,16 @@ export const clinicaPedidoService = {
         ? contabilidade!.id
         : somenteConfeccao
           ? confeccao!.id
-          : auditoria!.id,
+          : fluxoParalelo
+            ? confeccao!.id
+            : auditoria!.id,
       etapasAtivasIds: somenteImh
         ? [contabilidade!.id]
         : somenteConfeccao
           ? [confeccao!.id]
-          : [auditoria!.id],
+          : fluxoParalelo
+            ? [confeccao!.id, auditoria!.id]
+            : [auditoria!.id],
       responsavelAtualId: usuario.id,
       concluido: false,
       etapasHistorico: [
@@ -324,9 +335,11 @@ export const clinicaPedidoService = {
     data.pedidos.push(pedido)
     const obsCriacao = somenteImh
       ? `Timeline iniciada — pedido ${numero} enviado diretamente para IMH.`
-      : somenteConfeccao
-        ? `Timeline iniciada — pedido ${numero} enviado para Confecção de Solemp.`
-        : `Timeline iniciada — pedido ${numero} enviado para Auditoria.`
+      : fluxoParalelo
+        ? `Timeline iniciada — pedido ${numero} em fluxo paralelo (Auditoria + Confecção de Solemp).`
+        : somenteConfeccao
+          ? `Timeline iniciada — pedido ${numero} enviado para Confecção de Solemp.`
+          : `Timeline iniciada — pedido ${numero} enviado para Auditoria.`
     data.historico.push({
       id: `hist-${Date.now()}`,
       pedidoId: pedido.id,

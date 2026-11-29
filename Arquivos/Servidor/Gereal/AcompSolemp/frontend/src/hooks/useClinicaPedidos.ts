@@ -29,10 +29,10 @@ export function useClinicaPedidos() {
     queryKey,
     queryFn: () => clinicaPedidoService.listByClinica(clinicaId),
     enabled: Boolean(clinicaId),
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 8_000,
+    staleTime: 15_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: 20_000,
   })
 }
 
@@ -47,10 +47,10 @@ export function useClinicaPedido(id: string) {
     queryKey,
     queryFn: () => clinicaPedidoService.getById(id, clinicaId),
     enabled: Boolean(id && clinicaId),
-    staleTime: 0,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 8_000,
+    staleTime: 15_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchInterval: 20_000,
   })
 }
 
@@ -131,12 +131,25 @@ function invalidateAfterPedidoMutation(
 export function useCreateClinicaPedido() {
   const { user } = useClinicaAuth()
   const queryClient = useQueryClient()
-  const clinicaId = user?.clinicaId ?? ''
 
   return useMutation({
-    mutationFn: (input: CreatePedidoInput) =>
-      clinicaPedidoService.create(input, user!.id, user!.clinicaId!),
+    mutationFn: async (input: CreatePedidoInput) => {
+      if (!user) throw new Error('Usuário não autenticado.')
+      let clinicaId = user.clinicaId || ''
+      let userId = user.id
+      if (!clinicaId) {
+        const { resolveClinicaForSend } = await import('@/services/ensureClinicaLink')
+        const resolved = await resolveClinicaForSend(user)
+        if (!resolved?.clinicaId) {
+          throw new Error('Clínica não identificada. Faça login novamente.')
+        }
+        clinicaId = resolved.clinicaId
+        userId = resolved.user.id
+      }
+      return clinicaPedidoService.create(input, userId, clinicaId)
+    },
     onSuccess: (pedido) => {
+      const clinicaId = pedido.clinicaId || user?.clinicaId || ''
       // Evita "Timeline não encontrada" logo após o envio se o sync remoto atrasar.
       if (clinicaId) {
         queryClient.setQueryData(['clinica-pedido', pedido.id, clinicaId], pedido)
@@ -162,13 +175,26 @@ export function useAdicionarFluxoParalelo() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: (params: { pedidoId: string; fluxo: 'auditoria' | 'confeccao' }) =>
-      clinicaPedidoService.adicionarFluxoParalelo(
+    mutationFn: async (params: { pedidoId: string; fluxo: 'auditoria' | 'confeccao' }) => {
+      if (!user) throw new Error('Usuário não autenticado.')
+      let clinicaId = user.clinicaId || ''
+      let userId = user.id
+      if (!clinicaId) {
+        const { resolveClinicaForSend } = await import('@/services/ensureClinicaLink')
+        const resolved = await resolveClinicaForSend(user)
+        if (!resolved?.clinicaId) {
+          throw new Error('Clínica não identificada. Faça login novamente.')
+        }
+        clinicaId = resolved.clinicaId
+        userId = resolved.user.id
+      }
+      return clinicaPedidoService.adicionarFluxoParalelo(
         params.pedidoId,
         params.fluxo,
-        user!.id,
-        user!.clinicaId!,
-      ),
+        userId,
+        clinicaId,
+      )
+    },
     onSuccess: (pedido) => {
       invalidateAfterPedidoMutation(queryClient, pedido.id)
     },

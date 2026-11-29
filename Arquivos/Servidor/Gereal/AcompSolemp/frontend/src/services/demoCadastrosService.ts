@@ -373,7 +373,7 @@ function ensureRefsPedidoExemplo(data: AppData): {
       cnpj: '00.000.000/0001-91',
       contato: 'Farmácia',
       telefone: '(21) 0000-0000',
-      email: 'farmacia.exemplo@marinha.mil.br',
+      email: 'farmacia.exemplo@hnmd.local',
     })
   }
   if (data.materiais.length === 0) {

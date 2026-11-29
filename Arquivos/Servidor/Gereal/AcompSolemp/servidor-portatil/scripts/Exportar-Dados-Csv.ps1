@@ -473,7 +473,16 @@ try {
   }
 
   $utf8Bom = New-Object System.Text.UTF8Encoding $true
+  $utf8 = New-Object System.Text.UTF8Encoding $false
   $lineArr = $lines.ToArray()
+  $stampFile = Get-Date -Format 'yyyyMMdd-HHmmss'
+  $snapshot = [ordered]@{
+    exportedAt = (Get-Date).ToString('o')
+    product    = 'AcompOPMS'
+    format     = 'app_state.payload'
+    data       = $data
+  }
+  $snapshotJson = $snapshot | ConvertTo-Json -Depth 60
   $readme = @"
 AcompOPMS — pasta Dados
 =======================
@@ -482,13 +491,21 @@ ou ao importar planilha na aba Enviar):
 
   DadosOMPS (dd-MM-yyyy HH-mm-ss).csv
 
-Abra no Excel (separador ;). A coluna Secao identifica o tipo de registro
+Snapshot para recarga no Dashboard (Carregar dados):
+
+  AcompOPMS-Snapshot-atual.json
+
+Abra o CSV no Excel (separador ;). A coluna Secao identifica o tipo de registro
 (inclui Secao=Planilhas com CONMED/IMH/envios).
 "@
   $written = @()
   foreach ($dadosDir in $dadosDirs) {
     $csvPath = Join-Path $dadosDir $fileName
     [IO.File]::WriteAllLines($csvPath, $lineArr, $utf8Bom)
+    $jsonPath = Join-Path $dadosDir ("AcompOPMS-Snapshot-{0}.json" -f $stampFile)
+    $jsonAtual = Join-Path $dadosDir 'AcompOPMS-Snapshot-atual.json'
+    [IO.File]::WriteAllText($jsonPath, $snapshotJson, $utf8)
+    [IO.File]::WriteAllText($jsonAtual, $snapshotJson, $utf8)
     Set-Content -Path (Join-Path $dadosDir 'LEIA-ME-Dados.txt') -Value $readme -Encoding UTF8
     $written += $csvPath
   }

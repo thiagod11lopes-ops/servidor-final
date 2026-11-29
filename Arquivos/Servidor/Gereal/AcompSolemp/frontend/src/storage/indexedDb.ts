@@ -13,6 +13,7 @@ export const STORAGE_KEYS = {
   AUTH_ORDENADOR: 'acomp_opms_auth_ordenador',
   AUTH_FINANCEIRO: 'acomp_opms_auth_financeiro',
   AUTH_DEMO_MODE: 'acomp_opms_auth_demo_mode',
+  /** Legado — só limpeza; modo aberto foi removido. */
   AUTH_OPEN_ACCESS: 'acomp_opms_auth_open_access',
   AUTH_IMPERSONATION: 'acomp_opms_auth_impersonation',
   /** 1 = manter sessão após fechar o navegador; 0 = só nesta sessão */
@@ -30,6 +31,16 @@ export const STORAGE_KEYS = {
   FICTIONAL_ACTIVE: 'acomp_opms_fictional_active',
   /** Rascunho de anexos do modal Enviar planilha (sobrevive a F5) */
   ENVIO_ANEXOS_DRAFT: 'acomp_opms_envio_anexos_draft',
+  /**
+   * Cache read-through do AppData em modo nuvem (NÃO é fonte de verdade).
+   * Acelera troca de aba / F5; o Supabase continua mandando.
+   */
+  CLOUD_APP_CACHE: 'acomp_opms_cloud_cache',
+  /**
+   * Espelho do diretório HNMD (Dashboard) para o bate-papo.
+   * Sobrevive a Dashboard offline/travado após pelo menos um fetch ok.
+   */
+  HNMD_DIRECTORY_CACHE: 'acomp_opms_hnmd_directory',
 } as const
 
 const ALL_KEYS = Object.values(STORAGE_KEYS)

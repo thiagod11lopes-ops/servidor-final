@@ -10,10 +10,10 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261127g" />
+    <link rel="stylesheet" href="/styles.css?v=20261129a" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
-    <script src="/setores-hnmd.js?v=20261127g" defer></script>
-    <script src="/app.js?v=20261127g" defer></script>
+    <script src="/setores-hnmd.js?v=20261128d" defer></script>
+    <script src="/app.js?v=20261129a" defer></script>
   </head>
   <body class="shell is-loading">
     <div class="bg-glow" aria-hidden="true"></div>
@@ -94,6 +94,9 @@
         <button type="button" class="btn-refresh" id="btn-refresh" title="Atualizar agora">
           Atualizar
         </button>
+        <button type="button" class="btn-refresh" id="btn-logout" title="Sair do Dashboard">
+          Sair
+        </button>
       </div>
       <div id="stack-checks" class="detail-store stack" hidden></div>
     </header>
@@ -103,6 +106,35 @@
         <article class="stat stat-address">
           <div class="stat-label-row">
             <span class="stat-label">Endereço na rede</span>
+            <button
+              type="button"
+              class="btn-icon-edit btn-copy-network-ip"
+              id="btn-copy-network-ip"
+              title="Copiar IP"
+              aria-label="Copiar IP da rede"
+              disabled
+            >
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.75" />
+                <path
+                  d="M6.5 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                <path
+                  d="M5 12.5 9.5 17 19 7.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
           </div>
           <div class="alias-display" id="alias-display">
             <strong class="stat-value stat-value-address" id="stat-alias">—</strong>
@@ -124,6 +156,11 @@
           <strong class="stat-value" id="stat-uptime">—</strong>
           <span class="stat-sub" id="stat-host">—</span>
         </article>
+        <button type="button" class="stat stat-action-card" id="stat-backup" title="Gerenciar backup: excluir ou carregar dados">
+          <span class="stat-label">Backup</span>
+          <strong class="stat-value">Gerenciar</strong>
+          <span class="stat-sub">excluir · carregar ZIP</span>
+        </button>
       </section>
 
       <section class="mid-grid">
@@ -162,77 +199,96 @@
       </section>
 
       <section class="bottom-grid">
-        <article class="panel panel-gestor">
-          <div class="panel-head compact">
-            <h2>Usuários do servidor</h2>
-          </div>
-          <div class="gestor-form">
-            <p class="gestor-summary" id="gestor-summary">Nenhum usuário HNMD cadastrado.</p>
-            <div class="gestor-row">
-              <button type="button" class="btn-refresh" id="btn-open-cadastro">Cadastro</button>
+        <div class="bottom-pair">
+          <article class="panel panel-gestor panel-bottom">
+            <div class="panel-head compact">
+              <h2>Usuários do servidor</h2>
             </div>
-            <p class="gestor-hint" id="gestor-status" hidden></p>
-          </div>
+            <div class="gestor-form">
+              <p class="gestor-summary" id="gestor-summary">Nenhum usuário HNMD cadastrado.</p>
+              <p class="gestor-hint" id="gestor-status" hidden></p>
+              <div class="gestor-row gestor-row-end">
+                <button type="button" class="btn-refresh" id="btn-open-cadastro">Cadastro</button>
+              </div>
+            </div>
+          </article>
+
+          <button
+            type="button"
+            class="panel panel-bottom panel-action-card"
+            id="btn-open-setores-hnmd"
+            title="Configuração de setores"
+            aria-label="Configuração de setores"
+          >
+            <span class="panel-action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22">
+                <path
+                  fill="currentColor"
+                  d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.92 2h-3.84a.48.48 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.48a.49.49 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.83 14.7a.49.49 0 0 0-.12.61l1.92 3.32c.13.22.4.3.59.22l2.39-.96c.49.39 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.62-.94l2.39.96c.22.08.46 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"
+                />
+              </svg>
+            </span>
+            <strong class="panel-action-title">Configuração de setores</strong>
+            <span class="panel-desc">Catálogo HNMD</span>
+          </button>
+        </div>
+
+        <article class="panel panel-collapse panel-packs panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="packs"
+            data-detail-title="Pastas do pacote"
+            data-detail-sub="Tamanho no disco"
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Pastas do pacote</h2>
+              <p class="panel-desc">Tamanho no disco</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="packs" class="detail-store stack" hidden></div>
         </article>
 
-        <div class="collapse-rail">
-          <article class="panel panel-collapse">
-            <button
-              type="button"
-              class="panel-head panel-head-toggle"
-              data-detail-open
-              data-detail-target="packs"
-              data-detail-title="Pastas do pacote"
-              data-detail-sub="Tamanho no disco"
-              aria-haspopup="dialog"
-            >
-              <div>
-                <h2>Pastas do pacote</h2>
-                <p class="panel-desc">Tamanho no disco</p>
-              </div>
-              <span class="collapse-arrow" aria-hidden="true"></span>
-            </button>
-            <div id="packs" class="detail-store stack" hidden></div>
-          </article>
+        <article class="panel panel-collapse panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="services"
+            data-detail-title="Serviços"
+            data-detail-sub="Saúde HTTP"
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Serviços</h2>
+              <p class="panel-desc">Saúde HTTP</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="services" class="detail-store stack" hidden></div>
+        </article>
 
-          <article class="panel panel-collapse">
-            <button
-              type="button"
-              class="panel-head panel-head-toggle"
-              data-detail-open
-              data-detail-target="services"
-              data-detail-title="Serviços"
-              data-detail-sub="Saúde HTTP"
-              aria-haspopup="dialog"
-            >
-              <div>
-                <h2>Serviços</h2>
-                <p class="panel-desc">Saúde HTTP</p>
-              </div>
-              <span class="collapse-arrow" aria-hidden="true"></span>
-            </button>
-            <div id="services" class="detail-store stack" hidden></div>
-          </article>
-
-          <article class="panel panel-collapse">
-            <button
-              type="button"
-              class="panel-head panel-head-toggle"
-              data-detail-open
-              data-detail-target="containers"
-              data-detail-title="Containers Docker"
-              data-detail-sub=""
-              aria-haspopup="dialog"
-            >
-              <div>
-                <h2>Containers Docker</h2>
-                <p class="panel-desc" id="docker-summary">—</p>
-              </div>
-              <span class="collapse-arrow" aria-hidden="true"></span>
-            </button>
-            <div id="containers" class="detail-store stack" hidden></div>
-          </article>
-        </div>
+        <article class="panel panel-collapse panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="containers"
+            data-detail-title="Containers Docker"
+            data-detail-sub=""
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Containers Docker</h2>
+              <p class="panel-desc" id="docker-summary">—</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="containers" class="detail-store stack" hidden></div>
+        </article>
       </section>
     </main>
 
@@ -248,6 +304,152 @@
         </header>
         <div class="modal-body">
           <div id="modal-detail-body" class="stack detail-modal-stack"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-backup" class="modal" hidden>
+      <div class="modal-backdrop" data-close-backup></div>
+      <div class="modal-card modal-card-backup" role="dialog" aria-modal="true" aria-labelledby="modal-backup-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-backup-title">Backup</h2>
+            <p class="panel-desc">Excluir ou carregar dados do sistema</p>
+          </div>
+          <button type="button" class="modal-close" data-close-backup aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="panel-desc" id="backup-hub-hint">
+            Faça backup do servidor em ZIP (Downloads), recarregue quando quiser ou exclua todos os dados.
+          </p>
+          <div class="backup-hub-actions">
+            <button type="button" class="btn-action-block" id="btn-backup-fazer">
+              <strong>Fazer Backup</strong>
+              <span>Salva todo o servidor em ZIP na pasta Downloads</span>
+            </button>
+            <button type="button" class="btn-action-block" id="btn-backup-carregar-zip">
+              <strong>Carregar dados ZIP</strong>
+              <span>Escolhe um arquivo ZIP neste computador</span>
+            </button>
+            <input id="input-carregar-zip" type="file" accept=".zip,application/zip" hidden />
+            <button type="button" class="btn-danger-block" id="btn-backup-excluir">
+              <strong>Excluir dados</strong>
+              <span>Zera o servidor e os dados de todos os usuários</span>
+            </button>
+          </div>
+          <div id="backup-progress" class="backup-progress" hidden>
+            <div class="backup-progress-head">
+              <span id="backup-progress-label">Processando…</span>
+              <strong id="backup-progress-pct">0%</strong>
+            </div>
+            <div class="backup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="backup-progress-bar">
+              <div class="backup-progress-fill" id="backup-progress-fill"></div>
+            </div>
+          </div>
+          <p class="modal-error" id="backup-hub-error" hidden></p>
+          <p class="modal-ok" id="backup-hub-ok" hidden></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-carregar-dados" class="modal" hidden>
+      <div class="modal-backdrop" data-close-carregar-dados></div>
+      <div class="modal-card modal-card-carregar" role="dialog" aria-modal="true" aria-labelledby="modal-carregar-dados-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-carregar-dados-title">Carregar dados</h2>
+            <p class="panel-desc">ZIPs salvos na pasta Dados ou em Downloads</p>
+          </div>
+          <button type="button" class="modal-close" data-close-carregar-dados aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="panel-desc" id="carregar-dados-hint">
+            Selecione um ZIP listado. A restauração substitui os dados atuais do servidor.
+          </p>
+          <div class="carregar-dados-toolbar">
+            <button type="button" class="btn-ghost" id="btn-carregar-refresh">Atualizar lista</button>
+          </div>
+          <ul id="list-carregar-dados" class="carregar-dados-list"></ul>
+          <p class="modal-error" id="carregar-dados-error" hidden></p>
+          <p class="modal-ok" id="carregar-dados-ok" hidden></p>
+          <div class="carregar-dados-actions">
+            <button type="button" class="btn-ghost" data-close-carregar-dados>Cancelar</button>
+            <button type="button" class="btn-refresh" id="btn-carregar-confirm" disabled>Restaurar selecionado</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-restore-ok" class="modal" hidden>
+      <div class="modal-backdrop" data-close-restore-ok></div>
+      <div class="modal-card modal-card-restore-ok" role="dialog" aria-modal="true" aria-labelledby="modal-restore-ok-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-restore-ok-title">Restauração</h2>
+          </div>
+          <button type="button" class="modal-close" data-close-restore-ok aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="restore-ok-message" id="modal-restore-ok-text">Sistema restaurado com sucesso</p>
+          <div class="carregar-dados-actions">
+            <button type="button" class="btn-refresh" id="btn-restore-ok" data-close-restore-ok>OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-setores-hnmd" class="modal" hidden>
+      <div class="modal-backdrop" data-close-setores-hnmd></div>
+      <div
+        class="modal-card modal-card-setores"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-setores-hnmd-title"
+      >
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-setores-hnmd-title">Setores HNMD</h2>
+            <p class="panel-desc">Catálogo usado no cadastro de usuários do servidor</p>
+          </div>
+          <button type="button" class="modal-close" data-close-setores-hnmd aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="cadastrados-hint">
+            Inclua, edite ou exclua setores. Ao mudar o código de um setor já cadastrado, os usuários
+            desse código são atualizados automaticamente.
+          </p>
+          <form id="form-setor-hnmd-novo" class="setor-novo-row">
+            <input
+              id="input-setor-novo-codigo"
+              type="text"
+              placeholder="HNMD-12.14"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <input
+              id="input-setor-novo-nome"
+              type="text"
+              placeholder="Nome do setor"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn-refresh" id="btn-setor-novo">Incluir</button>
+          </form>
+          <div class="setores-table-wrap">
+            <table class="setores-table" aria-label="Catálogo de setores HNMD">
+              <thead>
+                <tr>
+                  <th scope="col">Código</th>
+                  <th scope="col">Nome</th>
+                  <th scope="col">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-setores-hnmd"></tbody>
+            </table>
+          </div>
+          <p class="modal-error" id="setores-hnmd-error" hidden></p>
+          <p class="modal-ok" id="setores-hnmd-ok" hidden></p>
         </div>
       </div>
     </div>
@@ -332,7 +534,6 @@
             <h2 id="modal-cadastro-title">Cadastro</h2>
           </div>
           <div class="workspace-head-actions">
-            <button type="button" class="btn-ghost" data-close-cadastro>Fechar</button>
             <button type="button" class="modal-close" data-close-cadastro aria-label="Fechar">×</button>
           </div>
         </header>
@@ -373,8 +574,8 @@
                 data-side-panel="novo-cadastro"
                 aria-labelledby="tab-novo-cadastro"
               >
-                <p class="workspace-side-tab-hint">Setor do Regimento Interno · token para primeiro acesso</p>
-                <form id="form-cadastrar-usuario" class="cadastrar-usuario-form" autocomplete="off">
+                <p class="workspace-side-tab-hint" id="cadastro-form-hint">Setor do Regimento Interno · token para primeiro acesso</p>
+                <form id="form-cadastrar-usuario" class="cadastrar-usuario-form" autocomplete="off" data-edit-codigo="">
                   <div class="field-block">
                     <label class="field-label" for="input-user-nome">Nome da pessoa</label>
                     <input id="input-user-nome" class="gestor-input" type="text" required placeholder="Nome completo" />
@@ -511,6 +712,9 @@
                       </button>
                       <button type="submit" class="btn-refresh access-code-save" id="btn-salvar-usuario">
                         Salvar no servidor
+                      </button>
+                      <button type="button" class="btn-ghost" id="btn-cancelar-edicao" hidden>
+                        Cancelar edição
                       </button>
                     </div>
                   </div>

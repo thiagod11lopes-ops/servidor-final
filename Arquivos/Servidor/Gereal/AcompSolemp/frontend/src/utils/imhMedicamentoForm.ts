@@ -12,7 +12,7 @@ import {
   parseValorBrasileiro,
 } from '@/utils/consumoMaterialOds'
 import type { ImhPlanilha } from '@/utils/imhPlanilhaTemplate'
-import { parsePctIndenizar } from '@/utils/pctIndenizarVinculo'
+import { parsePctIndenizar, pctIndenizarFromVinculo } from '@/utils/pctIndenizarVinculo'
 
 export {
   isPctIndenizarManualPorVinculo,
@@ -126,14 +126,23 @@ export function withRecalculatedImhMedicamentoLinha(
   const unit = parseValorBrasileiro(unitario)
   const total = qtd > 0 && unit > 0 ? unit * qtd : parseValorBrasileiro(linha.total)
   const totalFmt = total > 0 ? formatValorBrasileiro(total) : linha.total.trim()
-  const pct = parsePctIndenizar(linha.pctIndenizar)
+  const autoPct = pctIndenizarFromVinculo(linha.vinculo)
+  const pctIndenizar = autoPct !== null ? autoPct : linha.pctIndenizar.trim()
+  const pct = parsePctIndenizar(pctIndenizar)
   const valorIndenizar = total > 0 && pct > 0 ? formatValorBrasileiro(total * pct) : ''
   return {
     ...linha,
     valorUnitario: precoRef || linha.valorUnitario,
     total: totalFmt,
+    pctIndenizar,
     valorIndenizar,
   }
+}
+
+/** Valor monetário a indenizar = TOTAL × % (após regra de vínculo). */
+export function linhaImhMedicamentoValorIndenizarNumerico(linha: ImhMedicamentoLinha): number {
+  const recalc = withRecalculatedImhMedicamentoLinha(linha)
+  return parseValorBrasileiro(recalc.valorIndenizar)
 }
 
 export function linhaImhMedicamentoHasContent(linha: ImhMedicamentoLinha): boolean {

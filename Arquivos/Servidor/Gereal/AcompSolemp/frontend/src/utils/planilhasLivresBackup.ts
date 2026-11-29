@@ -1,3 +1,4 @@
+import { useCloudAppDataSync } from '@/config/dataSource'
 import type { ClinicaPlanilhasLivresState } from '@/types'
 
 const LS_PREFIX = 'acompopms:planilhas-livres:'
@@ -38,13 +39,17 @@ export function planilhasLivresContentScore(
   )
 }
 
-/** Backup local que sobrevive ao F5 (init cloud apaga APP_DATA do IndexedDB). */
+/**
+ * Backup local — desativado com servidor na rede (fonte de verdade = Supabase).
+ * Mantido só para instalação local sem nuvem / demo.
+ */
 export function writePlanilhasLivresBackup(
   clinicaId: string,
   state: ClinicaPlanilhasLivresState,
   options?: { allowEmptyOverwrite?: boolean },
 ): void {
   if (!clinicaId) return
+  if (useCloudAppDataSync()) return
   // Nunca apaga backup rico com rascunho vazio (race do mount / F5).
   // Redução com conteúdo > 0 (apagar mês) continua permitida.
   if (planilhasLivresContentScore(state) <= 0 && !options?.allowEmptyOverwrite) {
@@ -54,6 +59,20 @@ export function writePlanilhasLivresBackup(
     localStorage.setItem(`${LS_PREFIX}${clinicaId}`, JSON.stringify(state))
   } catch (error) {
     console.warn('[AcompOPMS] Falha ao gravar backup local da planilha:', error)
+  }
+}
+
+/** Remove todos os backups de planilha do localStorage (modo servidor). */
+export function clearAllPlanilhasLivresBackups(): void {
+  try {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key?.startsWith(LS_PREFIX)) keys.push(key)
+    }
+    for (const key of keys) localStorage.removeItem(key)
+  } catch {
+    /* private mode */
   }
 }
 

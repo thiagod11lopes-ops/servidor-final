@@ -16,7 +16,7 @@ import ContentPasteRounded from '@mui/icons-material/ContentPasteRounded'
 import KeyRounded from '@mui/icons-material/KeyRounded'
 import Visibility from '@mui/icons-material/Visibility'
 import VisibilityOff from '@mui/icons-material/VisibilityOff'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type FocusEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { ForgotPasswordButton } from '@/components/auth/ForgotPasswordLink'
@@ -41,16 +41,28 @@ import {
   getRememberedLogin,
   isTrustedDevicePreferred,
 } from '@/utils/trustedDevice'
+import { isHnmdCodigo } from '@/utils/hnmdCodigo'
 
 type AuthMode = 'entrar' | 'primeiro-acesso'
 type FirstAccessStep = 'token' | 'definir-senha'
+
+/** Aceita digitação parcial de HNMD-…; rejeita lixo de autofill (ex.: CLINICA-CUSTOM-…). */
+function isPlausibleHnmdLoginInput(raw: string): boolean {
+  const t = raw.trim().toUpperCase()
+  if (!t) return true
+  if (isHnmdCodigo(t)) return true
+  if (t.startsWith('HNMD')) return true
+  if (/^\d/.test(t)) return true
+  if ('HNMD'.startsWith(t)) return true
+  return false
+}
 
 /**
  * Entrar com login/senha, ou primeiro acesso com token do servidor
  * (o modal inteiro troca de modo — sem abas).
  */
 export default function LoginGestorPage() {
-  const { loginSemSenha, logout } = useGestorAuth()
+  const { logout } = useGestorAuth()
   const { loginHnmdWithPassword, claimHnmdAccessAndLogin } = useAuth()
   const isSupabase = useSupabaseDataSource()
   const navigate = useNavigate()
@@ -72,12 +84,24 @@ export default function LoginGestorPage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [verifyingCode, setVerifyingCode] = useState(false)
-  const [openAccessLoading, setOpenAccessLoading] = useState(false)
   const [pasteHint, setPasteHint] = useState(false)
   const [loginOptions, setLoginOptions] = useState<UsuarioHnmdPublico[]>([])
+  /** readonly até o foco: impede autofill do Chrome preencher CLINICA-CUSTOM. */
+  const [loginEditable, setLoginEditable] = useState(false)
   const verifySeq = useRef(0)
   const nomeGuerraInputRef = useRef<HTMLInputElement>(null)
   const codeInputRef = useRef<HTMLInputElement>(null)
+  const loginInputRef = useRef<HTMLInputElement | null>(null)
+  const senhaInputRef = useRef<HTMLInputElement | null>(null)
+  /** Só aceita senha digitada/colada pelo usuário — ignora autofill “exemplo”. */
+  const senhaTypedByUser = useRef(false)
+
+  const clearSenhaField = () => {
+    senhaTypedByUser.current = false
+    setSenha('')
+    setSenhaConfirm('')
+    if (senhaInputRef.current) senhaInputRef.current.value = ''
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -92,6 +116,65 @@ export default function LoginGestorPage() {
       cancelled = true
     }
   }, [])
+
+  // Chrome/Edge preenchem senha no DOM sem passar pelo React; mantém vazio até digitar.
+  useEffect(() => {
+    if (authMode !== 'entrar') return
+
+    const clearSenhaDom = () => {
+      if (senhaTypedByUser.current) return
+      setSenha((prev) => (prev ? '' : prev))
+      const el = senhaInputRef.current
+      if (el && el.value) el.value = ''
+    }
+    const scrubLogin = () => {
+      setLogin((prev) => (isPlausibleHnmdLoginInput(prev) ? prev : ''))
+      if (loginInputRef.current && !isPlausibleHnmdLoginInput(loginInputRef.current.value)) {
+        loginInputRef.current.value = ''
+      }
+    }
+    const scrub = () => {
+      scrubLogin()
+      clearSenhaDom()
+    }
+    scrub()
+
+    const onAutoFillAnim = (e: AnimationEvent) => {
+      const name = e.animationName || ''
+      if (name.includes('auto-fill') || name.includes('AutoFill') || name.includes('onAutoFill')) {
+        clearSenhaDom()
+      }
+    }
+    const onInputCapture = (e: Event) => {
+      if (senhaTypedByUser.current) return
+      const t = e.target
+      if (!(t instanceof HTMLInputElement)) return
+      if (t.name !== 'hnmd-senha-acesso') return
+      const native = e as InputEvent
+      const typed =
+        native.inputType?.startsWith('insert') === true ||
+        native.inputType === 'deleteContentBackward' ||
+        native.inputType === 'deleteContentForward' ||
+        native.inputType === 'deleteByCut'
+      if (typed) {
+        senhaTypedByUser.current = true
+        return
+      }
+      // Autofill / preenchimento sem inputType de digitação
+      e.stopPropagation()
+      clearSenhaDom()
+    }
+
+    document.addEventListener('animationstart', onAutoFillAnim, true)
+    document.addEventListener('input', onInputCapture, true)
+    const poll = window.setInterval(clearSenhaDom, 300)
+
+    return () => {
+      document.removeEventListener('animationstart', onAutoFillAnim, true)
+      document.removeEventListener('input', onInputCapture, true)
+      window.clearInterval(poll)
+    }
+  }, [authMode])
 
   const commitTrustPreference = (loginHint: string) => {
     applyTrustThisComputer(trustComputer, loginHint)
@@ -115,8 +198,7 @@ export default function LoginGestorPage() {
     verifySeq.current += 1
     setAccessCode('')
     setNomeGuerra('')
-    setSenha('')
-    setSenhaConfirm('')
+    clearSenhaField()
     setSetorNome('')
     setPessoaNome('')
     setFirstAccessStep('token')
@@ -131,7 +213,7 @@ export default function LoginGestorPage() {
 
   const goToPrimeiroAcesso = () => {
     resetFirstAccessFields()
-    setSenha('')
+    clearSenhaField()
     setAuthMode('primeiro-acesso')
     window.setTimeout(() => nomeGuerraInputRef.current?.focus(), 180)
   }
@@ -144,8 +226,7 @@ export default function LoginGestorPage() {
     if (verified.codigo) setLogin(verified.codigo)
     setPessoaNome(verified.nome || '')
     setSetorNome(verified.setorNome || '')
-    setSenha('')
-    setSenhaConfirm('')
+    clearSenhaField()
     setFirstAccessStep('definir-senha')
     setError('')
   }
@@ -278,27 +359,7 @@ export default function LoginGestorPage() {
     }
   }
 
-  const onEntrarSemSenha = async () => {
-    try {
-      setError('')
-      setOpenAccessLoading(true)
-      await loginSemSenha()
-      const authUser = authService.getGestorUser()
-      if (!authUser || !canAccessGestorRoute(authUser.perfil)) {
-        await logout()
-        setError('Não foi possível iniciar o acesso sem senha.')
-        return
-      }
-      commitTrustPreference(login.trim() || authUser.email || '')
-      navigate(redirectTo && redirectTo.startsWith('/gestor') ? redirectTo : '/gestor/dashboard')
-    } catch (e) {
-      setError(mapSupabaseAuthError(e).message)
-    } finally {
-      setOpenAccessLoading(false)
-    }
-  }
-
-  const submitting = busy || openAccessLoading || verifyingCode
+  const submitting = busy || verifyingCode
   const setorResumo = [nomeGuerra.trim() || pessoaNome, setorNome || login]
     .filter(Boolean)
     .join(' · ')
@@ -353,21 +414,11 @@ export default function LoginGestorPage() {
       )}
 
       {!isSupabase ? (
-        <>
-          <Alert severity="info" sx={{ mb: 2 }}>
-            Modo local: use Entrar sem senha ou configure o Supabase do servidor.
-          </Alert>
-          <Button
-            fullWidth
-            variant="outlined"
-            size="large"
-            sx={{ mt: 0.5, py: 1.2, borderRadius: 2, fontWeight: 600 }}
-            disabled={submitting}
-            onClick={() => void onEntrarSemSenha()}
-          >
-            {openAccessLoading ? 'Entrando...' : 'Entrar sem senha'}
-          </Button>
-        </>
+        <Alert severity="error" sx={{ mb: 2 }}>
+          <strong>Modo local — não produtivo.</strong> Sem Supabase não há login real nem dados
+          seguros na rede. Configure o servidor com <code>dataSource: supabase</code> (URL e chave)
+          e reinicie. Em ambiente real o sistema bloqueia este modo.
+        </Alert>
       ) : authMode === 'entrar' ? (
         <Fade in appear timeout={220} key="entrar">
           <Box>
@@ -393,12 +444,20 @@ export default function LoginGestorPage() {
               inputValue={login}
               onInputChange={(_e, value, reason) => {
                 if (reason === 'reset') return
-                setLogin(String(value || '').trim().toUpperCase())
+                const next = String(value || '').trim().toUpperCase()
+                if (!isPlausibleHnmdLoginInput(next)) {
+                  setLogin('')
+                  clearSenhaField()
+                  setError('')
+                  return
+                }
+                setLogin(next)
                 setError('')
               }}
               onChange={(_e, value) => {
                 if (typeof value === 'string') {
-                  setLogin(value.trim().toUpperCase())
+                  const next = value.trim().toUpperCase()
+                  setLogin(isPlausibleHnmdLoginInput(next) ? next : '')
                 } else if (value && typeof value === 'object') {
                   setLogin(value.codigo)
                 } else {
@@ -449,21 +508,45 @@ export default function LoginGestorPage() {
                   </Box>
                 )
               }}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Login"
-                  margin="normal"
-                  placeholder="Digite a identificação (ex.: HNMD-12.14)"
-                  spellCheck={false}
-                  autoCapitalize="characters"
-                  helperText={
-                    loginOptions.length
-                      ? 'Sugestões dos setores já cadastrados no servidor.'
-                      : undefined
-                  }
-                />
-              )}
+              renderInput={(params) => {
+                const prevHtml = (params.slotProps?.htmlInput ?? params.inputProps ?? {}) as Record<
+                  string,
+                  unknown
+                >
+                return (
+                  <TextField
+                    {...params}
+                    label="Login"
+                    margin="normal"
+                    placeholder="HNMD-01"
+                    spellCheck={false}
+                    autoCapitalize="characters"
+                    autoComplete="off"
+                    helperText={
+                      loginOptions.length
+                        ? 'Sugestões dos setores já cadastrados no servidor.'
+                        : undefined
+                    }
+                    slotProps={{
+                      ...params.slotProps,
+                      htmlInput: {
+                        ...prevHtml,
+                        name: 'hnmd-identificacao',
+                        autoComplete: 'off',
+                        readOnly: !loginEditable,
+                        onFocus: (e: FocusEvent<HTMLInputElement>) => {
+                          loginInputRef.current = e.currentTarget
+                          setLoginEditable(true)
+                          const prev = prevHtml.onFocus as
+                            | ((ev: FocusEvent<HTMLInputElement>) => void)
+                            | undefined
+                          prev?.(e)
+                        },
+                      },
+                    }}
+                  />
+                )
+              }}
             />
             <TextField
               fullWidth
@@ -471,10 +554,51 @@ export default function LoginGestorPage() {
               type={showPassword ? 'text' : 'password'}
               margin="normal"
               value={senha}
-              onChange={(e) => setSenha(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value
+                const native = e.nativeEvent as InputEvent
+                const fromUser =
+                  senhaTypedByUser.current ||
+                  native.inputType?.startsWith('insert') === true ||
+                  native.inputType === 'deleteContentBackward' ||
+                  native.inputType === 'deleteContentForward' ||
+                  native.inputType === 'deleteByCut'
+                if (!fromUser) {
+                  setSenha('')
+                  if (senhaInputRef.current) senhaInputRef.current.value = ''
+                  return
+                }
+                senhaTypedByUser.current = true
+                setSenha(next)
+              }}
               disabled={submitting}
+              autoComplete="off"
+              inputRef={senhaInputRef}
+              onFocus={() => {
+                if (!senhaTypedByUser.current) {
+                  setSenha('')
+                  window.requestAnimationFrame(() => {
+                    if (!senhaTypedByUser.current && senhaInputRef.current) {
+                      senhaInputRef.current.value = ''
+                    }
+                  })
+                }
+              }}
               slotProps={{
                 input: { endAdornment: passwordToggle },
+                htmlInput: {
+                  name: 'hnmd-senha-acesso',
+                  autoComplete: 'off',
+                  autoCorrect: 'off',
+                  autoCapitalize: 'off',
+                  spellCheck: false,
+                  'data-lpignore': 'true',
+                  'data-1p-ignore': 'true',
+                  'data-form-type': 'other',
+                  onKeyDown: () => {
+                    senhaTypedByUser.current = true
+                  },
+                },
               }}
             />
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', mt: 0.5, mb: 0.5 }}>
@@ -507,16 +631,6 @@ export default function LoginGestorPage() {
               onClick={goToPrimeiroAcesso}
             >
               Primeiro acesso
-            </Button>
-            <Button
-              fullWidth
-              variant="outlined"
-              size="large"
-              sx={{ mt: 1, py: 1.2, borderRadius: 2, fontWeight: 600 }}
-              disabled={submitting}
-              onClick={() => void onEntrarSemSenha()}
-            >
-              {openAccessLoading ? 'Entrando...' : 'Entrar sem senha'}
             </Button>
           </Box>
         </Fade>
@@ -798,14 +912,13 @@ export default function LoginGestorPage() {
                   disabled={submitting}
                   onClick={() => {
                     verifySeq.current += 1
-                      setFirstAccessStep('token')
-                      setSenha('')
-                      setSenhaConfirm('')
-                      setSetorNome('')
-                      setPessoaNome('')
-                      setError('')
-                    }}
-                  >
+                    setFirstAccessStep('token')
+                    clearSenhaField()
+                    setSetorNome('')
+                    setPessoaNome('')
+                    setError('')
+                  }}
+                >
                     Voltar
                   </Button>
               </>

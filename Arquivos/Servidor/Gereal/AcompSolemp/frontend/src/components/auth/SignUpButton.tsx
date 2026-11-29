@@ -33,7 +33,7 @@ export function SignUpButton({
   emailHint = '',
   fullWidth = true,
   disabled = false,
-  helperText = 'Use o e-mail institucional @marinha.mil.br. O link de recuperação de senha será enviado para este mesmo e-mail.',
+  helperText = 'Use a identificação do setor cadastrada pelo gestor (ex.: HNMD-12.14). E-mail institucional não é utilizado.',
   openSignal = 0,
   buttonLabel = 'Cadastrar senha',
   onSubmit,
@@ -105,8 +105,7 @@ export function SignUpButton({
             </Typography>
             <TextField
               fullWidth
-              type="email"
-              label="E-mail institucional"
+              label="Identificação do setor"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               helperText={MARINHA_EMAIL_HINT}

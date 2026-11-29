@@ -1,3 +1,4 @@
+import { useCloudAppDataSync } from '@/config/dataSource'
 import { STORAGE_KEYS, storageGet, storageRemove, storageSetAndWait } from '@/storage/indexedDb'
 
 export interface EnvioAnexoDraftItem {
@@ -53,9 +54,10 @@ function base64ToFile(item: EnvioAnexoDraftItem): File {
   })
 }
 
-/** Persiste anexos do modal Enviar (por clínica) — sobrevive a F5. */
+/** Persiste anexos do modal Enviar — desativado com servidor (SoT = rede). */
 export async function saveEnvioAnexosDraft(clinicaId: string, files: File[]): Promise<void> {
   if (!clinicaId) return
+  if (useCloudAppDataSync()) return
   const map = readMap()
   if (files.length === 0) {
     delete map[clinicaId]
@@ -77,6 +79,7 @@ export async function saveEnvioAnexosDraft(clinicaId: string, files: File[]): Pr
 
 export async function loadEnvioAnexosDraft(clinicaId: string): Promise<File[]> {
   if (!clinicaId) return []
+  if (useCloudAppDataSync()) return []
   // Garante leitura do IndexedDB após F5 (memória pode estar vazia até hydrate).
   try {
     const { storageReloadKey } = await import('@/storage/indexedDb')

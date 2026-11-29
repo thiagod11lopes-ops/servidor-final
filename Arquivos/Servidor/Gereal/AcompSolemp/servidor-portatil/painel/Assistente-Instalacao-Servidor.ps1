@@ -587,6 +587,60 @@ function Get-LastLogSnippet([string]$Path, [int]$Lines = 8) {
   } catch { return '' }
 }
 
+function Wait-WizardProcess {
+  param(
+    [System.Diagnostics.Process]$Process,
+    [int]$TimeoutSec = 900,
+    [scriptblock]$EarlySuccess = $null,
+    [int]$EarlyGraceSec = 20
+  )
+  if (-not $Process) { return @{ ExitCode = -1; Early = $false } }
+  $sw = [System.Diagnostics.Stopwatch]::StartNew()
+  $readySince = $null
+  while (-not $Process.HasExited) {
+    [Windows.Forms.Application]::DoEvents()
+    if ($EarlySuccess) {
+      $ok = $false
+      try { $ok = [bool](& $EarlySuccess) } catch { $ok = $false }
+      if ($ok) {
+        if (-not $readySince) { $readySince = [System.Diagnostics.Stopwatch]::StartNew() }
+        # App ja no ar: nao fica preso se o processo filho herdou handles e nao encerra o -Wait.
+        if ($readySince.Elapsed.TotalSeconds -ge $EarlyGraceSec) {
+          return @{ ExitCode = 0; Early = $true }
+        }
+      } else {
+        $readySince = $null
+      }
+    }
+    if ($sw.Elapsed.TotalSeconds -ge $TimeoutSec) {
+      return @{ ExitCode = -1; Early = $false; TimedOut = $true }
+    }
+    Start-Sleep -Milliseconds 400
+  }
+  try { return @{ ExitCode = [int]$Process.ExitCode; Early = $false } }
+  catch { return @{ ExitCode = 0; Early = $false } }
+}
+
+function Start-WizardPs1NoRedirectHang {
+  # Evita Start-Process -Wait -RedirectStandard*: no Windows o Vite/node pode herdar o handle
+  # do log e o instalador fica eternamente na etapa 9/12 mesmo com o servidor ja no ar.
+  param(
+    [string]$ScriptPath,
+    [string]$LogPath,
+    [int]$TimeoutSec = 900,
+    [scriptblock]$EarlySuccess = $null,
+    [int]$EarlyGraceSec = 20
+  )
+  if ($LogPath) {
+    Set-Content -LiteralPath $LogPath -Value ("[{0}] inicio (sem redirect herdavel)" -f (Get-Date -Format 'o')) -Encoding UTF8
+  }
+  $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+    '-NoProfile', '-ExecutionPolicy', 'Bypass',
+    '-File', (Quote-ProcessArg $ScriptPath)
+  ) -PassThru -WindowStyle Minimized
+  return (Wait-WizardProcess -Process $p -TimeoutSec $TimeoutSec -EarlySuccess $EarlySuccess -EarlyGraceSec $EarlyGraceSec)
+}
+
 function Invoke-StepServidor {
   if (-not (Test-DockerApp)) {
     Set-StepUi 'servidor' 'error' 'Docker Desktop precisa estar em execucao (Ready)'
@@ -610,20 +664,18 @@ function Invoke-StepServidor {
   $logDir = Join-Path (Split-Path $script:ScriptsDir -Parent) 'logs'
   New-Item -ItemType Directory -Force -Path $logDir | Out-Null
   $stepLog = Join-Path $logDir 'assistente-passo-servidor.log'
-  $stepErr = Join-Path $logDir 'assistente-passo-servidor.err.log'
-  Set-Content -LiteralPath $stepLog -Value ("[{0}] inicio" -f (Get-Date -Format 'o')) -Encoding UTF8
 
   Set-StepUi 'servidor' 'running' 'Subindo Supabase + app (Iniciar-Servidor.ps1)…'
   try {
-    $p1 = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
-      '-NoProfile', '-ExecutionPolicy', 'Bypass',
-      '-File', (Quote-ProcessArg $iniciar)
-    ) -Wait -PassThru -WindowStyle Minimized -RedirectStandardOutput $stepLog -RedirectStandardError $stepErr
-    # Mesmo com exit != 0, tentamos recuperar o Vite abaixo (caso tipico da etapa 9/12).
-    if ($null -ne $p1.ExitCode -and $p1.ExitCode -ne 0) {
-      $snip = Get-LastLogSnippet $stepLog
-      if (-not $snip) { $snip = Get-LastLogSnippet $stepErr }
-      Set-StepUi 'servidor' 'running' ("Iniciar-Servidor codigo {0}; tentando Vite… {1}" -f $p1.ExitCode, $snip)
+    $r1 = Start-WizardPs1NoRedirectHang -ScriptPath $iniciar -LogPath $stepLog -TimeoutSec 900 `
+      -EarlySuccess { Test-LocalAppReady } -EarlyGraceSec 25
+    if ($r1.TimedOut -and -not (Test-LocalAppReady)) {
+      Set-StepUi 'servidor' 'error' 'Timeout ao subir o servidor. Veja logs em servidor-portatil\logs.'
+      return $false
+    }
+    if (-not $r1.Early -and $null -ne $r1.ExitCode -and $r1.ExitCode -ne 0 -and -not (Test-LocalAppReady)) {
+      $snip = Get-LastLogSnippet (Join-Path $logDir 'vite.status.txt') 12
+      Set-StepUi 'servidor' 'running' ("Iniciar-Servidor codigo {0}; tentando Vite… {1}" -f $r1.ExitCode, $snip)
     }
   } catch {
     Set-StepUi 'servidor' 'running' ('Iniciar-Servidor falhou; tentando Vite… ' + $_.Exception.Message)
@@ -632,17 +684,13 @@ function Invoke-StepServidor {
   if (-not (Test-LocalAppReady) -and (Test-Path -LiteralPath $startVite)) {
     Set-StepUi 'servidor' 'running' 'Subindo Frontend (Vite) na porta 5173…'
     try {
-      $viteOut = Join-Path $logDir 'assistente-passo-vite.log'
-      $viteErr = Join-Path $logDir 'assistente-passo-vite.err.log'
-      $pv = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', (Quote-ProcessArg $startVite)
-      ) -Wait -PassThru -WindowStyle Minimized -RedirectStandardOutput $viteOut -RedirectStandardError $viteErr
-      if ($null -ne $pv.ExitCode -and $pv.ExitCode -ne 0 -and -not (Test-LocalAppReady)) {
-        $snip = Get-LastLogSnippet $viteErr 12
-        if (-not $snip) { $snip = Get-LastLogSnippet $viteOut 12 }
-        if (-not $snip) { $snip = Get-LastLogSnippet (Join-Path $logDir 'vite.err.log') 12 }
-        Set-StepUi 'servidor' 'error' ("Vite nao subiu (codigo {0}). {1}" -f $pv.ExitCode, $snip)
+      $viteMark = Join-Path $logDir 'assistente-passo-vite.log'
+      $rv = Start-WizardPs1NoRedirectHang -ScriptPath $startVite -LogPath $viteMark -TimeoutSec 180 `
+        -EarlySuccess { Test-LocalAppReady } -EarlyGraceSec 8
+      if (-not (Test-LocalAppReady)) {
+        $snip = Get-LastLogSnippet (Join-Path $logDir 'vite.err.log') 12
+        if (-not $snip) { $snip = Get-LastLogSnippet (Join-Path $logDir 'vite.status.txt') 12 }
+        Set-StepUi 'servidor' 'error' ("Vite nao subiu (codigo {0}). {1}" -f $rv.ExitCode, $snip)
         return $false
       }
     } catch {
@@ -653,18 +701,14 @@ function Invoke-StepServidor {
     }
   }
 
-  if (Test-Path -LiteralPath $gateway) {
+  if ((Test-Path -LiteralPath $gateway) -and -not (Test-HttpsGatewayReady '127.0.0.1')) {
     Set-StepUi 'servidor' 'running' 'Subindo gateway HTTPS…'
     try {
       $gwOut = Join-Path $logDir 'assistente-passo-gateway.log'
-      $p2 = Start-Process -FilePath 'powershell.exe' -ArgumentList @(
-        '-NoProfile', '-ExecutionPolicy', 'Bypass',
-        '-File', (Quote-ProcessArg $gateway)
-      ) -Wait -PassThru -WindowStyle Minimized -RedirectStandardOutput $gwOut -RedirectStandardError (Join-Path $logDir 'assistente-passo-gateway.err.log')
-      if ($null -ne $p2.ExitCode -and $p2.ExitCode -ne 0) {
-        # Gateway pode falhar se ja estiver no ar; so falha se o app local tambem nao subiu.
+      $rg = Start-WizardPs1NoRedirectHang -ScriptPath $gateway -LogPath $gwOut -TimeoutSec 180
+      if ($null -ne $rg.ExitCode -and $rg.ExitCode -ne 0) {
         if (-not (Test-LocalAppReady)) {
-          Set-StepUi 'servidor' 'error' ("Gateway codigo {0}. {1}" -f $p2.ExitCode, (Get-LastLogSnippet $gwOut))
+          Set-StepUi 'servidor' 'error' ("Gateway codigo {0}. {1}" -f $rg.ExitCode, (Get-LastLogSnippet $gwOut))
           return $false
         }
       }
@@ -680,7 +724,7 @@ function Invoke-StepServidor {
     Set-StepUi 'servidor' 'ok' 'Servidor no ar (Vite/app local OK)'
     return $true
   }
-  Set-StepUi 'servidor' 'error' ('App local nao respondeu em :5173. Veja logs em {0} (vite.err.log / assistente-passo-vite.err.log)' -f $logDir)
+  Set-StepUi 'servidor' 'error' ('App local nao respondeu em :5173. Veja logs em {0} (vite.err.log / vite.status.txt)' -f $logDir)
   return $false
 }
 

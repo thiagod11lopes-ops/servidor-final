@@ -60,7 +60,7 @@ export interface User {
   posto: string
   graduacao: string
   login: string
-  /** E-mail institucional @marinha.mil.br autorizado para login */
+  /** Identidade Auth sintética (ex.: 12.14@hnmd.local) — não é e-mail institucional */
   email?: string | null
   /** Perfil ativo da sessão / principal do cadastro */
   perfil: UserRole
@@ -882,6 +882,15 @@ export interface AppData {
   chatMensagens?: ChatMessage[]
   /** Metadados da organização (multi-tenant) */
   tenantMeta?: TenantMeta
+  /**
+   * Marcadores de exclusão/restauração global no Dashboard.
+   * Quando presentes e ainda não aplicados no browser, o cliente substitui
+   * o cache local (não mescla) — evita ressuscitar wipe ou manter vazio pós-restore.
+   */
+  systemWipeId?: string
+  systemWipeAt?: string
+  systemRestoreId?: string
+  systemRestoreAt?: string
 }
 
 export type ChatThreadKind = 'grupo' | 'dm'

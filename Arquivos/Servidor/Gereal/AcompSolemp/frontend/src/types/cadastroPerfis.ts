@@ -32,7 +32,7 @@ export function resolveClinicaEntidadeTipo(opcao: CadastroPerfilOpcao): ClinicaE
   return 'clinica'
 }
 
-/** Opções de cadastro da aba Cadastros (nome + e-mail @marinha.mil.br) */
+/** Opções de cadastro da aba Cadastros (nome + identificação do setor) */
 export const CADASTRO_PERFIS: CadastroPerfilOpcao[] = [
   {
     id: 'clinica',

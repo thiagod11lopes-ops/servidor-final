@@ -2,6 +2,33 @@
 
 const $ = (id) => document.getElementById(id)
 
+function redirectToDashboardLogin() {
+  if (location.pathname === '/login.html') return
+  location.replace('/login.html')
+}
+
+/** Garante cookie de sessao e redireciona se a API exigir login admin. */
+;(function patchDashboardFetch() {
+  const nativeFetch = window.fetch.bind(window)
+  window.fetch = async (input, init) => {
+    const nextInit = { credentials: 'same-origin', ...(init || {}) }
+    const res = await nativeFetch(input, nextInit)
+    if (res.status === 401) {
+      let authRequired = true
+      try {
+        const data = await res.clone().json()
+        if (data && data.code && data.code !== 'dashboard_auth_required') {
+          authRequired = false
+        }
+      } catch (_) {
+        /* 401 sem JSON → trata como sessao */
+      }
+      if (authRequired) redirectToDashboardLogin()
+    }
+    return res
+  }
+})()
+
 let usageChart = null
 let diskChart = null
 let userUsageChart = null
@@ -823,8 +850,20 @@ function renderServerPowerButton() {
     if (label) label.textContent = 'Parar servidor'
     if (kicker) kicker.textContent = 'Em execução'
     btn.title = 'Parar Servidor OMPS'
-    if (serverControl.status === 'error') setPowerHint(serverControl.message || 'Falha na última operação.', 'bad')
-    else setPowerHint('', null)
+    // Servidor no ar: não insistir em erro antigo de início cancelado/interrompido.
+    if (
+      serverControl.status === 'error' &&
+      serverControl.action === 'start' &&
+      /interrompido|cancelado/i.test(String(serverControl.message || ''))
+    ) {
+      serverControl.status = 'idle'
+      serverControl.message = ''
+      setPowerHint('', null)
+    } else if (serverControl.status === 'error') {
+      setPowerHint(serverControl.message || 'Falha na última operação.', 'bad')
+    } else {
+      setPowerHint('', null)
+    }
   } else {
     if (label) label.textContent = 'Iniciar servidor'
     if (kicker) kicker.textContent = 'Servidor parado'
@@ -1067,6 +1106,7 @@ function applyMetrics(raw) {
 
   $('updated-at').textContent = fmtTime(m.generatedAt)
   syncAddressDisplay(m.host?.publicUrl || '', m.host?.ip || '', m.host?.protocol || '')
+  setNetworkIpForCopy(m.host?.ip || '')
   const ipEl = $('stat-ip')
   if (ipEl) {
     const proto = (m.host?.protocol || (String(m.host?.publicUrl || '').startsWith('http://') ? 'http' : 'https')).toUpperCase()
@@ -1322,6 +1362,49 @@ function syncAddressDisplay(publicUrl, ip, protocol) {
   })
 }
 
+function setNetworkIpForCopy(ip) {
+  const btn = $('btn-copy-network-ip')
+  if (!btn) return
+  const value = String(ip || '').trim()
+  btn.dataset.ip = value
+  btn.disabled = !value
+  btn.classList.remove('is-copied')
+  btn.title = value ? 'Copiar IP' : 'IP indisponível'
+  btn.setAttribute('aria-label', value ? 'Copiar IP da rede' : 'IP indisponível')
+  const copiedIcon = btn.querySelector('.icon-copied')
+  if (copiedIcon) copiedIcon.hidden = true
+}
+
+async function copyNetworkIp() {
+  const btn = $('btn-copy-network-ip')
+  if (!btn || btn.disabled) return
+  const ip = String(btn.dataset.ip || '').trim()
+  if (!ip) return
+  const ok = await copyTextToClipboard(ip)
+  if (!ok) return
+  btn.classList.add('is-copied')
+  btn.title = 'IP copiado'
+  btn.setAttribute('aria-label', 'IP copiado')
+  const copiedIcon = btn.querySelector('.icon-copied')
+  if (copiedIcon) copiedIcon.hidden = false
+  window.setTimeout(() => {
+    if (!btn.isConnected) return
+    btn.classList.remove('is-copied')
+    btn.title = 'Copiar IP'
+    btn.setAttribute('aria-label', 'Copiar IP da rede')
+    if (copiedIcon) copiedIcon.hidden = true
+  }, 1600)
+}
+
+function wireNetworkIpCopy() {
+  const btn = $('btn-copy-network-ip')
+  if (!btn || btn.dataset.wired === '1') return
+  btn.dataset.wired = '1'
+  btn.addEventListener('click', () => {
+    void copyNetworkIp()
+  })
+}
+
 function renderEmailList(ul, items, emptyText) {
   ul.innerHTML = ''
   if (!items || !items.length) {
@@ -1418,6 +1501,7 @@ function renderCadastradosList(ul, items, emptyText) {
       (Boolean(item.userId) && !accessCode && item.hasPassword !== false && item.hasAccessCode !== true)
     const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
     li.dataset.isGestor = isGestor ? '1' : '0'
+    li.dataset.hasPassword = hasPassword ? '1' : '0'
     if (postoGraduacao) li.dataset.posto = postoGraduacao
     else delete li.dataset.posto
     if (accessCode) li.dataset.accessCode = accessCode
@@ -1461,6 +1545,20 @@ function renderCadastradosList(ul, items, emptyText) {
             ${copyAccessBtn}
           </div>
           <div class="cadastrado-action-btns">
+            <button
+              type="button"
+              class="btn-editar-usuario"
+              data-editar-usuario
+              title="Editar cadastro"
+              aria-label="Editar cadastro"
+            >
+              <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm14.06-9.31.94-.94a1.13 1.13 0 0 0 0-1.6l-2.4-2.4a1.13 1.13 0 0 0-1.6 0l-.94.94 3.75 3.75z"
+                />
+              </svg>
+            </button>
             <button
               type="button"
               class="btn-alterar-senha"
@@ -1557,6 +1655,7 @@ function closeCadastroModal() {
   hideSetorSuggest($('list-audit-nomes'))
   hideSetorSuggest($('list-audit-event'))
   setAuditExampleMode(false)
+  clearCadastroEditMode()
   const err = $('cadastrar-usuario-error')
   if (err) {
     err.hidden = true
@@ -1770,6 +1869,120 @@ function clearSelectedUserTipos() {
   })
 }
 
+function applySelectedUserTipos(tipos) {
+  clearSelectedUserTipos()
+  const list = Array.isArray(tipos) ? tipos : String(tipos || '').split(',')
+  list.forEach((raw) => {
+    const value = normalizeUserTipoValue(raw)
+    if (!value) return
+    selectedUserTiposState.add(value)
+  })
+  getTipoCheckboxNodes().forEach((el) => {
+    const value = normalizeUserTipoValue(el.value || el.getAttribute('data-user-tipo'))
+    el.checked = Boolean(value && selectedUserTiposState.has(value))
+  })
+}
+
+let editingUsuarioCodigo = ''
+let editingUsuarioHasPassword = false
+
+function getEditingUsuarioCodigo() {
+  const form = $('form-cadastrar-usuario')
+  const fromForm = form ? String(form.dataset.editCodigo || '').trim() : ''
+  return fromForm || editingUsuarioCodigo || ''
+}
+
+function isEditingUsuario() {
+  return Boolean(getEditingUsuarioCodigo())
+}
+
+function setCadastroEditMode({ codigo = '', hasPassword = false } = {}) {
+  editingUsuarioCodigo = String(codigo || '').trim()
+  editingUsuarioHasPassword = Boolean(hasPassword)
+  const form = $('form-cadastrar-usuario')
+  if (form) {
+    if (editingUsuarioCodigo) form.dataset.editCodigo = editingUsuarioCodigo
+    else delete form.dataset.editCodigo
+    form.classList.toggle('is-editing', Boolean(editingUsuarioCodigo))
+  }
+  const hint = $('cadastro-form-hint')
+  if (hint) {
+    hint.textContent = editingUsuarioCodigo
+      ? `Editando ${editingUsuarioCodigo} · ajuste posto, setor e demais dados`
+      : 'Setor do Regimento Interno · token para primeiro acesso'
+  }
+  const saveBtn = $('btn-salvar-usuario')
+  if (saveBtn) {
+    saveBtn.textContent = editingUsuarioCodigo ? 'Salvar alterações' : 'Salvar no servidor'
+  }
+  const cancelBtn = $('btn-cancelar-edicao')
+  if (cancelBtn) {
+    cancelBtn.hidden = !editingUsuarioCodigo
+    if (editingUsuarioCodigo) cancelBtn.removeAttribute('hidden')
+    else cancelBtn.setAttribute('hidden', '')
+  }
+  const tokenWrap = $('input-user-access-code')?.closest('.field-block')
+  if (tokenWrap) {
+    const hideToken = Boolean(editingUsuarioCodigo && editingUsuarioHasPassword)
+    tokenWrap.hidden = hideToken
+    if (hideToken) tokenWrap.setAttribute('hidden', '')
+    else tokenWrap.removeAttribute('hidden')
+  }
+  syncAccessCodeButtons()
+}
+
+function clearCadastroEditMode() {
+  setCadastroEditMode({ codigo: '', hasPassword: false })
+}
+
+async function startEditUsuarioFromRow(li) {
+  if (!li) return
+  const codigo = String(li.dataset.codigo || '').trim()
+  if (!codigo) return
+  const nome = String(li.dataset.nome || '').trim()
+  const setor = String(li.dataset.setor || '').trim()
+  const posto = String(li.dataset.posto || '').trim()
+  const funcoes = String(li.dataset.funcoes || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const isGestor = li.dataset.isGestor === '1'
+  const hasPassword = li.dataset.hasPassword === '1'
+  const accessCode = String(li.dataset.accessCode || '').trim().toUpperCase()
+
+  await openCadastroModal({ resetForm: true, focusNome: false, expandHistorico: false })
+
+  const nomeEl = $('input-user-nome')
+  if (nomeEl) nomeEl.value = nome
+  setPostoGraduacaoValue(posto)
+
+  const setorEl = $('input-user-setor')
+  if (setorEl) setorEl.value = setor
+  const codigoEl = $('input-user-codigo')
+  if (codigoEl) codigoEl.value = codigo
+
+  const check = $('input-user-is-gestor')
+  if (check) {
+    check.checked = isGestor
+    check.dataset.userTouched = '1'
+  }
+
+  const tokenEl = $('input-user-access-code')
+  if (tokenEl) tokenEl.value = hasPassword ? '' : accessCode
+
+  setCadastroEditMode({ codigo, hasPassword })
+  syncUserTiposVisibility()
+  if (!isGestor) applySelectedUserTipos(funcoes)
+  else clearSelectedUserTipos()
+  syncUserTipoAvailability()
+  setCadastroSideTab('novo-cadastro')
+  window.setTimeout(() => {
+    const postoEl = $('input-user-posto-display')
+    if (postoEl) postoEl.focus()
+    else if (nomeEl) nomeEl.focus()
+  }, 80)
+}
+
 function enableUserTipoInputs() {
   const wrap = $('wrap-user-tipos')
   if (wrap) {
@@ -1828,6 +2041,8 @@ function isGestorCadastroChecked() {
 }
 
 function getIgnoreCodigoForTipoConflict() {
+  const editing = getEditingUsuarioCodigo()
+  if (editing) return normalizeHnmdCodigoClient(editing)
   return normalizeHnmdCodigoClient(($('input-user-codigo') && $('input-user-codigo').value) || '')
 }
 
@@ -2009,6 +2224,7 @@ async function openCadastroModal({
   resetForm = true,
   focusNome = true,
   expandHistorico = false,
+  keepEditMode = false,
 } = {}) {
   const modal = $('modal-cadastro')
   if (!modal) return
@@ -2024,6 +2240,7 @@ async function openCadastroModal({
       err.hidden = true
       err.textContent = ''
     }
+    if (!keepEditMode) clearCadastroEditMode()
   }
   hideSetorSuggest($('list-setor-nome'))
   hideSetorSuggest($('list-setor-codigo'))
@@ -2454,6 +2671,16 @@ async function postUsuarioHnmd(payload, { confirmMultiSetor = false } = {}) {
   return { res, data }
 }
 
+async function putUsuarioHnmd(payload, { confirmMultiSetor = false } = {}) {
+  const res = await fetch('/api/usuarios-hnmd', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, confirmMultiSetor }),
+  })
+  const data = await res.json().catch(() => ({}))
+  return { res, data }
+}
+
 function generateAccessCodeClient() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
   let out = ''
@@ -2475,6 +2702,7 @@ function getAccessCodeFieldValue() {
 
 /** Formulário completo (exceto token) para liberar "Gerar token". */
 function isCadastroFormReadyForToken() {
+  if (isEditingUsuario() && editingUsuarioHasPassword) return false
   const nome = (($('input-user-nome') && $('input-user-nome').value) || '').trim()
   if (!nome) return false
   if (!getSelectedPostoGraduacao()) return false
@@ -2716,6 +2944,8 @@ async function saveUsuarioHnmd(event) {
   const nome = ($('input-user-nome').value || '').trim()
   const postoGraduacao = getSelectedPostoGraduacao()
   const isGestor = isGestorCadastroChecked()
+  const editingCodigo = getEditingUsuarioCodigo()
+  const isEdit = Boolean(editingCodigo)
   // Antes de ler: garante fieldset visível e inputs habilitados; espelha marcações no Set.
   if (!isGestor) {
     enableUserTipoInputs()
@@ -2776,22 +3006,24 @@ async function saveUsuarioHnmd(event) {
   }
   if (!isGestor) {
     for (const tipo of funcoes) {
-      const holders = findHoldersForTipo(tipo, setor.codigo)
+      const holders = findHoldersForTipo(tipo, isEdit ? editingCodigo : setor.codigo)
       if (holders.length) {
         openTipoEmUsoModal(tipo, holders)
         return
       }
     }
   }
-  if (!accessCode) {
-    fillGeneratedAccessCode()
-    accessCode = (($('input-user-access-code') && $('input-user-access-code').value) || '')
-      .trim()
-      .toUpperCase()
-  }
-  if (accessCode.length < 6) {
-    showError('Clique em Gerar token antes de salvar.')
-    return
+  if (!(isEdit && editingUsuarioHasPassword)) {
+    if (!accessCode) {
+      fillGeneratedAccessCode()
+      accessCode = (($('input-user-access-code') && $('input-user-access-code').value) || '')
+        .trim()
+        .toUpperCase()
+    }
+    if (accessCode.length < 6) {
+      showError('Clique em Gerar token antes de salvar.')
+      return
+    }
   }
 
   const payload = {
@@ -2801,9 +3033,13 @@ async function saveUsuarioHnmd(event) {
     codigo: setor.codigo,
     setorNome: setor.nome,
     // Fallback: servidores Dashboard antigos ignoram postoGraduacao — a sigla vai no token e o PS extrai.
-    accessCode: `${accessCode}__POSTO__${postoGraduacao}`,
+    accessCode: accessCode ? `${accessCode}__POSTO__${postoGraduacao}` : '',
     isGestor,
     funcoes,
+  }
+  if (isEdit) {
+    payload.originalCodigo = editingCodigo
+    payload.editCodigo = editingCodigo
   }
 
   if (btn) btn.disabled = true
@@ -2812,7 +3048,9 @@ async function saveUsuarioHnmd(event) {
     err.textContent = ''
   }
   try {
-    const { res, data } = await postUsuarioHnmd(payload, { confirmMultiSetor: false })
+    const { res, data } = isEdit
+      ? await putUsuarioHnmd(payload, { confirmMultiSetor: false })
+      : await postUsuarioHnmd(payload, { confirmMultiSetor: false })
     if (res.status === 409 && (data.error === 'multi_setor' || Array.isArray(data.matches))) {
       openMultiSetorModal(payload, data.matches || [])
       return
@@ -2822,26 +3060,30 @@ async function saveUsuarioHnmd(event) {
     if (form) form.reset()
     setPostoGraduacaoValue('')
     clearSelectedUserTipos()
+    clearCadastroEditMode()
     syncAccessCodeButtons()
-    const codeShown = String(data.accessCode || accessCode || '').trim().toUpperCase()
+    const codeShown = String(data.accessCode || (isEdit ? '' : accessCode) || '')
+      .trim()
+      .toUpperCase()
+    const actionLabel = isEdit ? 'atualizado' : 'salvo'
     setGestorStatus(
       codeShown
-        ? `Usuário ${setor.codigo} salvo. Token: ${codeShown}`
-        : `Usuário ${setor.codigo} (${setor.nome}) salvo no servidor.`,
+        ? `Usuário ${setor.codigo} ${actionLabel}. Token: ${codeShown}`
+        : `Usuário ${setor.codigo} (${setor.nome}) ${actionLabel} no servidor.`,
       'ok',
     )
     const okBanner = $('modal-emails-ok')
     if (okBanner) {
       okBanner.hidden = false
       okBanner.textContent = codeShown
-        ? `Usuário ${setor.codigo} salvo. Entregue o token ${codeShown} para definir a senha no AcompOPMS.`
-        : `Usuário ${setor.codigo} salvo.`
+        ? `Usuário ${setor.codigo} ${actionLabel}. Entregue o token ${codeShown} para definir a senha no AcompOPMS.`
+        : `Usuário ${setor.codigo} ${actionLabel}.`
     }
     void loadGestorConfig()
     void loadUserUsage()
     await refreshCadastradosList()
   } catch (e) {
-    showError(e instanceof Error ? e.message : 'Falha ao cadastrar')
+    showError(e instanceof Error ? e.message : isEdit ? 'Falha ao atualizar' : 'Falha ao cadastrar')
   } finally {
     if (btn) btn.disabled = false
   }
@@ -2857,7 +3099,10 @@ async function confirmMultiSetorCadastro() {
     err.textContent = ''
   }
   try {
-    const { res, data } = await postUsuarioHnmd(pendingUsuarioPayload, { confirmMultiSetor: true })
+    const isEdit = Boolean(pendingUsuarioPayload.originalCodigo || pendingUsuarioPayload.editCodigo)
+    const { res, data } = isEdit
+      ? await putUsuarioHnmd(pendingUsuarioPayload, { confirmMultiSetor: true })
+      : await postUsuarioHnmd(pendingUsuarioPayload, { confirmMultiSetor: true })
     if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`)
     const codigo = pendingUsuarioPayload.codigo
     const setorNome = pendingUsuarioPayload.setorNome
@@ -2866,12 +3111,16 @@ async function confirmMultiSetorCadastro() {
     if (form) form.reset()
     setPostoGraduacaoValue('')
     clearSelectedUserTipos()
+    clearCadastroEditMode()
     syncAccessCodeButtons()
-    setGestorStatus(`Usuário ${codigo} (${setorNome}) salvo com multi-setor confirmado.`, 'ok')
+    setGestorStatus(
+      `Usuário ${codigo} (${setorNome}) ${isEdit ? 'atualizado' : 'salvo'} com multi-setor confirmado.`,
+      'ok',
+    )
     const okBanner = $('modal-emails-ok')
     if (okBanner) {
       okBanner.hidden = false
-      okBanner.textContent = `Usuário ${codigo} salvo (multi-setor).`
+      okBanner.textContent = `Usuário ${codigo} ${isEdit ? 'atualizado' : 'salvo'} (multi-setor).`
     }
     void loadGestorConfig()
     void loadUserUsage()
@@ -2984,6 +3233,13 @@ function wireCadastradosModal() {
       return
     }
 
+    const editBtn = target.closest('[data-editar-usuario]')
+    if (editBtn) {
+      const li = editBtn.closest('li')
+      if (li) void startEditUsuarioFromRow(li)
+      return
+    }
+
     const alterBtn = target.closest('[data-alterar-senha]')
     if (!alterBtn || alterBtn.disabled) return
     const li = alterBtn.closest('li')
@@ -3030,6 +3286,7 @@ const AUDIT_EVENT_LABELS = {
   logout: 'Logout',
   password_change: 'Troca de senha',
   user_register: 'Inclusão de cadastro',
+  user_update: 'Edição de cadastro',
   user_remove: 'Exclusão de cadastro',
 }
 
@@ -3088,7 +3345,7 @@ function applyAuditFiltersLocal(items, filters) {
   const onlySwaps = f.onlySwaps
   const from = f.from
   const to = f.to
-  const swapEvents = new Set(['password_change', 'user_register', 'user_remove'])
+  const swapEvents = new Set(['password_change', 'user_register', 'user_update', 'user_remove'])
 
   return normalizeAuditItems(items).filter((item) => {
     if (!item || typeof item !== 'object') return false
@@ -3127,6 +3384,7 @@ const AUDIT_EVENT_OPTIONS = [
   { value: 'logout', label: 'Logout' },
   { value: 'password_change', label: 'Troca de senha' },
   { value: 'user_register', label: 'Inclusão de cadastro' },
+  { value: 'user_update', label: 'Edição de cadastro' },
   { value: 'user_remove', label: 'Exclusão de cadastro' },
 ]
 
@@ -3539,6 +3797,194 @@ function closeAnyModal() {
   closeAuditModal()
   closeDetailModal()
   closeServerErrorModal()
+  closeBackupModal()
+  closeCarregarDadosModal()
+  closeRestoreOkModal()
+  closeSetoresHnmdModal()
+}
+
+function setSetoresHnmdMessage(kind, text) {
+  const err = $('setores-hnmd-error')
+  const ok = $('setores-hnmd-ok')
+  if (err) {
+    err.hidden = kind !== 'error'
+    err.textContent = kind === 'error' ? text || '' : ''
+  }
+  if (ok) {
+    ok.hidden = kind !== 'ok'
+    ok.textContent = kind === 'ok' ? text || '' : ''
+  }
+}
+
+function applyHnmdSetoresCatalog(setores) {
+  if (!Array.isArray(setores)) return
+  window.__HNMD_SETORES__ = setores.map((s) => ({
+    codigo: String(s.codigo || '').trim(),
+    nome: String(s.nome || '').trim(),
+  }))
+  // Reconstrói combos do cadastro com a lista oficial do servidor.
+  try {
+    wireSetorCombos()
+  } catch {
+    /* combos podem ainda nao estar no DOM */
+  }
+}
+
+async function refreshHnmdSetoresCatalog() {
+  const res = await fetch('/api/setores-hnmd', { cache: 'no-store' })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`)
+  }
+  applyHnmdSetoresCatalog(data.setores || [])
+  return data
+}
+
+function renderSetoresHnmdTable(setores) {
+  const tbody = $('tbody-setores-hnmd')
+  if (!tbody) return
+  const rows = Array.isArray(setores) ? setores : []
+  if (!rows.length) {
+    tbody.innerHTML =
+      '<tr><td colspan="3" class="muted">Nenhum setor no catálogo. Inclua o primeiro acima.</td></tr>'
+    return
+  }
+  tbody.innerHTML = rows
+    .map((s) => {
+      const codigo = String(s.codigo || '').replace(/"/g, '&quot;')
+      const nome = String(s.nome || '').replace(/"/g, '&quot;')
+      return `<tr data-original-codigo="${codigo}">
+        <td><input class="setor-codigo" type="text" value="${codigo}" spellcheck="false" autocomplete="off" /></td>
+        <td><input class="setor-nome" type="text" value="${nome}" autocomplete="off" /></td>
+        <td class="setor-actions">
+          <button type="button" class="btn-refresh" data-setor-save>Salvar</button>
+          <button type="button" class="btn-ghost" data-setor-delete>Excluir</button>
+        </td>
+      </tr>`
+    })
+    .join('')
+}
+
+async function openSetoresHnmdModal() {
+  const modal = $('modal-setores-hnmd')
+  if (!modal) return
+  setSetoresHnmdMessage('', '')
+  modal.hidden = false
+  try {
+    const data = await refreshHnmdSetoresCatalog()
+    renderSetoresHnmdTable(data.setores || [])
+  } catch (err) {
+    renderSetoresHnmdTable(getHnmdSetores())
+    setSetoresHnmdMessage(
+      'error',
+      err instanceof Error ? err.message : 'Não foi possível carregar os setores.',
+    )
+  }
+}
+
+function closeSetoresHnmdModal() {
+  const modal = $('modal-setores-hnmd')
+  if (modal) modal.hidden = true
+  setSetoresHnmdMessage('', '')
+}
+
+async function saveSetorHnmdRow(tr) {
+  if (!tr) return
+  const previousCodigo = String(tr.dataset.originalCodigo || '').trim()
+  const codigo = String(tr.querySelector('.setor-codigo')?.value || '').trim()
+  const nome = String(tr.querySelector('.setor-nome')?.value || '').trim()
+  setSetoresHnmdMessage('', '')
+  const res = await fetch('/api/setores-hnmd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo, nome, previousCodigo }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`)
+  }
+  applyHnmdSetoresCatalog(data.setores || [])
+  renderSetoresHnmdTable(data.setores || [])
+  setSetoresHnmdMessage('ok', data.message || 'Setor salvo.')
+  void loadGestorConfig()
+}
+
+async function deleteSetorHnmdRow(tr) {
+  if (!tr) return
+  const codigo = String(tr.dataset.originalCodigo || tr.querySelector('.setor-codigo')?.value || '').trim()
+  if (!codigo) return
+  if (!window.confirm(`Excluir o setor ${codigo} do catálogo?`)) return
+  setSetoresHnmdMessage('', '')
+  const res = await fetch('/api/setores-hnmd', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`)
+  }
+  applyHnmdSetoresCatalog(data.setores || [])
+  renderSetoresHnmdTable(data.setores || [])
+  setSetoresHnmdMessage('ok', data.message || 'Setor excluído.')
+}
+
+async function includeSetorHnmdNovo(ev) {
+  ev.preventDefault()
+  const codigo = String($('input-setor-novo-codigo')?.value || '').trim()
+  const nome = String($('input-setor-novo-nome')?.value || '').trim()
+  setSetoresHnmdMessage('', '')
+  const res = await fetch('/api/setores-hnmd', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ codigo, nome }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `HTTP ${res.status}`)
+  }
+  applyHnmdSetoresCatalog(data.setores || [])
+  renderSetoresHnmdTable(data.setores || [])
+  setSetoresHnmdMessage('ok', data.message || 'Setor incluído.')
+  const form = $('form-setor-hnmd-novo')
+  if (form) form.reset()
+  const codigoEl = $('input-setor-novo-codigo')
+  if (codigoEl) codigoEl.focus()
+}
+
+function wireSetoresHnmdModal() {
+  const openBtn = $('btn-open-setores-hnmd')
+  if (openBtn) openBtn.addEventListener('click', () => void openSetoresHnmdModal())
+  document.querySelectorAll('[data-close-setores-hnmd]').forEach((el) => {
+    el.addEventListener('click', closeSetoresHnmdModal)
+  })
+  const formNovo = $('form-setor-hnmd-novo')
+  if (formNovo) {
+    formNovo.addEventListener('submit', (ev) => {
+      void includeSetorHnmdNovo(ev).catch((err) => {
+        setSetoresHnmdMessage('error', err instanceof Error ? err.message : 'Falha ao incluir.')
+      })
+    })
+  }
+  const tbody = $('tbody-setores-hnmd')
+  if (tbody) {
+    tbody.addEventListener('click', (ev) => {
+      const target = ev.target
+      if (!(target instanceof Element)) return
+      const tr = target.closest('tr')
+      if (!tr) return
+      if (target.closest('[data-setor-save]')) {
+        void saveSetorHnmdRow(tr).catch((err) => {
+          setSetoresHnmdMessage('error', err instanceof Error ? err.message : 'Falha ao salvar.')
+        })
+      }
+      if (target.closest('[data-setor-delete]')) {
+        void deleteSetorHnmdRow(tr).catch((err) => {
+          setSetoresHnmdMessage('error', err instanceof Error ? err.message : 'Falha ao excluir.')
+        })
+      }
+    })
+  }
 }
 
 function wireServerErrorModal() {
@@ -3580,6 +4026,7 @@ function hideBootLoader() {
 async function bootLoad() {
   const steps = [
     { label: 'Coletando métricas do servidor…', run: () => loadMetrics({ light: true }) },
+    { label: 'Carregando catálogo de setores HNMD…', run: () => refreshHnmdSetoresCatalog() },
     { label: 'Lendo configuração do gestor…', run: () => loadGestorConfig() },
     { label: 'Verificando controle do servidor…', run: () => loadServerControl() },
   ]
@@ -3613,15 +4060,529 @@ async function bootLoad() {
   }, 80)
 }
 
+let carregarDadosSelection = null
+let carregarDadosBusy = false
+let backupHubBusy = false
+let backupProgressTimer = null
+let backupProgressValue = 0
+
+function closeBackupModal() {
+  if (backupHubBusy) return
+  const modal = $('modal-backup')
+  if (modal) modal.hidden = true
+  setBackupHubMessage(null, '')
+  hideBackupProgress()
+}
+
+function openBackupModal() {
+  const modal = $('modal-backup')
+  if (!modal) return
+  setBackupHubMessage(null, '')
+  hideBackupProgress()
+  modal.hidden = false
+}
+
+function setBackupProgress(pct, label, { danger = false } = {}) {
+  const wrap = $('backup-progress')
+  const fill = $('backup-progress-fill')
+  const pctEl = $('backup-progress-pct')
+  const labelEl = $('backup-progress-label')
+  const bar = $('backup-progress-bar')
+  const value = Math.max(0, Math.min(100, Math.round(pct)))
+  backupProgressValue = value
+  if (wrap) {
+    wrap.hidden = false
+    wrap.classList.toggle('is-danger', Boolean(danger))
+  }
+  if (fill) fill.style.width = `${value}%`
+  if (pctEl) pctEl.textContent = `${value}%`
+  if (labelEl && label) labelEl.textContent = label
+  if (bar) bar.setAttribute('aria-valuenow', String(value))
+}
+
+function hideBackupProgress() {
+  if (backupProgressTimer) {
+    window.clearInterval(backupProgressTimer)
+    backupProgressTimer = null
+  }
+  backupProgressValue = 0
+  const wrap = $('backup-progress')
+  const fill = $('backup-progress-fill')
+  const pctEl = $('backup-progress-pct')
+  const labelEl = $('backup-progress-label')
+  const bar = $('backup-progress-bar')
+  if (wrap) {
+    wrap.hidden = true
+    wrap.classList.remove('is-danger')
+  }
+  if (fill) fill.style.width = '0%'
+  if (pctEl) pctEl.textContent = '0%'
+  if (labelEl) labelEl.textContent = 'Processando…'
+  if (bar) bar.setAttribute('aria-valuenow', '0')
+}
+
+/**
+ * Anima 0→~92% enquanto a API roda; ao terminar sobe a 100%.
+ * stages: [{ at: number, label: string }, ...]
+ */
+function startBackupProgress(stages, { danger = false } = {}) {
+  hideBackupProgress()
+  const list = Array.isArray(stages) && stages.length ? stages : [{ at: 15, label: 'Processando…' }]
+  let stageIdx = 0
+  setBackupProgress(list[0].at || 5, list[0].label || 'Iniciando…', { danger })
+  backupProgressTimer = window.setInterval(() => {
+    if (backupProgressValue >= 92) return
+    const nextStage = list[Math.min(stageIdx + 1, list.length - 1)]
+    if (backupProgressValue >= (list[stageIdx]?.at ?? 0) && stageIdx < list.length - 1) {
+      stageIdx += 1
+    }
+    const target = Math.min(92, (nextStage?.at ?? 90) + 2)
+    const step = backupProgressValue < 40 ? 3 : backupProgressValue < 70 ? 2 : 1
+    const next = Math.min(target, backupProgressValue + step)
+    setBackupProgress(next, list[stageIdx]?.label || nextStage?.label || 'Processando…', { danger })
+  }, 280)
+}
+
+async function finishBackupProgress(okLabel) {
+  if (backupProgressTimer) {
+    window.clearInterval(backupProgressTimer)
+    backupProgressTimer = null
+  }
+  setBackupProgress(100, okLabel || 'Concluído')
+  await new Promise((resolve) => window.setTimeout(resolve, 350))
+}
+
+function setBackupHubMessage(kind, text) {
+  const err = $('backup-hub-error')
+  const ok = $('backup-hub-ok')
+  if (err) {
+    err.hidden = kind !== 'error'
+    err.textContent = kind === 'error' ? text || '' : ''
+  }
+  if (ok) {
+    ok.hidden = kind !== 'ok'
+    ok.textContent = kind === 'ok' ? text || '' : ''
+  }
+}
+
+function closeCarregarDadosModal() {
+  const modal = $('modal-carregar-dados')
+  if (modal) modal.hidden = true
+  carregarDadosSelection = null
+  carregarDadosBusy = false
+  const confirmBtn = $('btn-carregar-confirm')
+  if (confirmBtn) confirmBtn.disabled = true
+}
+
+function closeRestoreOkModal() {
+  const modal = $('modal-restore-ok')
+  if (modal) modal.hidden = true
+}
+
+function openRestoreOkModal(message) {
+  const text = $('modal-restore-ok-text')
+  if (text) text.textContent = message || 'Sistema restaurado com sucesso'
+  const modal = $('modal-restore-ok')
+  if (modal) modal.hidden = false
+}
+
+function setCarregarDadosMessage(kind, text) {
+  const err = $('carregar-dados-error')
+  const ok = $('carregar-dados-ok')
+  if (err) {
+    err.hidden = kind !== 'error'
+    err.textContent = kind === 'error' ? text || '' : ''
+  }
+  if (ok) {
+    ok.hidden = kind !== 'ok'
+    ok.textContent = kind === 'ok' ? text || '' : ''
+  }
+}
+
+function fmtCarregarModified(iso) {
+  try {
+    return new Date(iso).toLocaleString('pt-BR', { hour12: false })
+  } catch {
+    return iso || '—'
+  }
+}
+
+function isZipRestorable(file) {
+  const ext = String(file?.extension || '').toLowerCase()
+  const name = String(file?.name || '').toLowerCase()
+  return ext === '.zip' || name.endsWith('.zip')
+}
+
+function renderCarregarDadosList(files) {
+  const list = $('list-carregar-dados')
+  if (!list) return
+  list.innerHTML = ''
+  const zipFiles = (files || []).filter(isZipRestorable)
+  if (!zipFiles.length) {
+    list.innerHTML =
+      '<li><p class="carregar-dados-empty">Nenhum ZIP encontrado na pasta Dados nem em Downloads. Use “Carregar dados ZIP” para escolher um arquivo.</p></li>'
+    return
+  }
+  zipFiles.forEach((file, index) => {
+    const li = document.createElement('li')
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'carregar-dados-item'
+    btn.dataset.index = String(index)
+    const checked = carregarDadosSelection && carregarDadosSelection.path === file.path
+    if (checked) btn.classList.add('is-selected')
+    btn.innerHTML = `
+      <input type="radio" name="carregar-dados-file" ${checked ? 'checked' : ''} />
+      <span>
+        <strong>${escapeHtml(file.name)}</strong>
+        <span>${escapeHtml(file.source)} · ${escapeHtml(file.sizeLabel || '')} · ${escapeHtml(fmtCarregarModified(file.modifiedAt))}</span>
+      </span>
+    `
+    btn.addEventListener('click', () => {
+      carregarDadosSelection = {
+        path: file.path,
+        name: file.name,
+        contentBase64: null,
+      }
+      renderCarregarDadosList(zipFiles)
+      const confirmBtn = $('btn-carregar-confirm')
+      if (confirmBtn) confirmBtn.disabled = false
+      setCarregarDadosMessage(null, '')
+    })
+    li.appendChild(btn)
+    list.appendChild(li)
+  })
+}
+
+async function loadCarregarDadosList() {
+  setCarregarDadosMessage(null, '')
+  try {
+    const res = await fetch('/api/dados-files')
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP ${res.status}`)
+    }
+    renderCarregarDadosList(data.files || [])
+  } catch (err) {
+    renderCarregarDadosList([])
+    setCarregarDadosMessage('error', err instanceof Error ? err.message : 'Falha ao listar arquivos.')
+  }
+}
+
+async function openCarregarDadosModal() {
+  closeBackupModal()
+  const modal = $('modal-carregar-dados')
+  if (!modal) return
+  carregarDadosSelection = null
+  const confirmBtn = $('btn-carregar-confirm')
+  if (confirmBtn) confirmBtn.disabled = true
+  setCarregarDadosMessage(null, '')
+  modal.hidden = false
+  await loadCarregarDadosList()
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result || '')
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.onerror = () => reject(reader.error || new Error('Falha ao ler o arquivo.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+async function restoreDadosSelection(selection, { onError, onBusy, withProgress = false } = {}) {
+  if (!selection) return false
+  const label = selection.name || 'arquivo'
+  if (
+    !window.confirm(
+      `Restaurar "${label}"?\n\nIsso substitui os dados atuais do servidor. Atualize o AcompOPMS (F5) depois.`,
+    )
+  ) {
+    return false
+  }
+  if (typeof onBusy === 'function') onBusy(true)
+  if (withProgress) {
+    setBackupHubMessage(null, '')
+    setBackupHubButtonsDisabled(true)
+    startBackupProgress([
+      { at: 8, label: 'Lendo arquivo ZIP…' },
+      { at: 28, label: 'Enviando para o servidor…' },
+      { at: 55, label: 'Gravando dados restaurados…' },
+      { at: 78, label: 'Recriando tabelas…' },
+      { at: 90, label: 'Finalizando restauração…' },
+    ])
+  }
+  try {
+    const body = selection.contentBase64
+      ? {
+          fileName: selection.name,
+          contentBase64: selection.contentBase64,
+        }
+      : { path: selection.path }
+    const res = await fetch('/api/restore-dados', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP ${res.status}`)
+    }
+    if (withProgress) await finishBackupProgress('Restauração concluída (100%)')
+    closeCarregarDadosModal()
+    backupHubBusy = false
+    closeBackupModal()
+    openRestoreOkModal('Sistema restaurado com sucesso')
+    return true
+  } catch (err) {
+    if (withProgress) hideBackupProgress()
+    const msg = err instanceof Error ? err.message : 'Falha ao restaurar.'
+    if (typeof onError === 'function') onError(msg)
+    else window.alert(msg)
+    return false
+  } finally {
+    if (typeof onBusy === 'function') onBusy(false)
+    if (withProgress) setBackupHubButtonsDisabled(false)
+  }
+}
+
+async function confirmCarregarDados() {
+  if (carregarDadosBusy || !carregarDadosSelection) return
+  const confirmBtn = $('btn-carregar-confirm')
+  await restoreDadosSelection(carregarDadosSelection, {
+    onError: (msg) => setCarregarDadosMessage('error', msg),
+    onBusy: (busy) => {
+      carregarDadosBusy = busy
+      if (confirmBtn) {
+        confirmBtn.disabled = busy || !carregarDadosSelection
+        confirmBtn.textContent = busy ? 'Restaurando…' : 'Restaurar selecionado'
+      }
+    },
+  })
+}
+
+async function onCarregarZipPicked(ev) {
+  const input = ev.target
+  const file = input?.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (backupHubBusy) return
+  const name = String(file.name || '').toLowerCase()
+  if (!name.endsWith('.zip')) {
+    setBackupHubMessage('error', 'Selecione um arquivo .zip de backup.')
+    return
+  }
+  try {
+    setBackupHubMessage(null, '')
+    setBackupProgress(5, 'Lendo arquivo ZIP…')
+    setBackupHubButtonsDisabled(true)
+    backupHubBusy = true
+    const contentBase64 = await fileToBase64(file)
+    setBackupProgress(18, 'Arquivo lido — confirme a restauração…')
+    const ok = await restoreDadosSelection(
+      {
+        path: null,
+        name: file.name,
+        contentBase64,
+      },
+      {
+        onError: (msg) => setBackupHubMessage('error', msg),
+        onBusy: (busy) => {
+          backupHubBusy = busy
+        },
+        withProgress: true,
+      },
+    )
+    if (!ok) {
+      hideBackupProgress()
+      backupHubBusy = false
+      setBackupHubButtonsDisabled(false)
+    }
+  } catch (err) {
+    hideBackupProgress()
+    setBackupHubMessage('error', err instanceof Error ? err.message : 'Falha ao ler o ZIP.')
+    backupHubBusy = false
+    setBackupHubButtonsDisabled(false)
+  }
+}
+
+function setBackupHubButtonsDisabled(disabled) {
+  ;['btn-backup-fazer', 'btn-backup-carregar-zip', 'btn-backup-excluir'].forEach((id) => {
+    const btn = $(id)
+    if (btn) btn.disabled = disabled
+  })
+  const closeBtns = document.querySelectorAll('[data-close-backup]')
+  closeBtns.forEach((el) => {
+    if ('disabled' in el) el.disabled = disabled
+  })
+}
+
+async function fazerBackupSistema() {
+  if (backupHubBusy) return
+  backupHubBusy = true
+  setBackupHubMessage(null, '')
+  setBackupHubButtonsDisabled(true)
+  const fazerBtn = $('btn-backup-fazer')
+  const strong = fazerBtn?.querySelector('strong')
+  if (strong) strong.textContent = 'Gerando backup…'
+  startBackupProgress([
+    { at: 10, label: 'Lendo dados do servidor…' },
+    { at: 35, label: 'Montando appdata.json…' },
+    { at: 60, label: 'Compactando ZIP…' },
+    { at: 82, label: 'Salvando em Downloads…' },
+  ])
+  try {
+    const res = await fetch('/api/backup-dados', { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      if (res.status === 404) {
+        throw new Error(
+          'API de backup não encontrada. Feche e abra o Dashboard de novo, depois atualize a página (Ctrl+F5).',
+        )
+      }
+      throw new Error(data.error || `Falha no backup (HTTP ${res.status}).`)
+    }
+    await finishBackupProgress('Backup concluído (100%)')
+    const name = data.fileName || 'Backup AcompOPMS.zip'
+    setBackupHubMessage('ok', data.message || `Backup salvo em Downloads: ${name}`)
+  } catch (err) {
+    hideBackupProgress()
+    setBackupHubMessage('error', err instanceof Error ? err.message : 'Falha ao gerar backup.')
+  } finally {
+    backupHubBusy = false
+    setBackupHubButtonsDisabled(false)
+    if (strong) strong.textContent = 'Fazer Backup'
+  }
+}
+
+async function excluirDadosSistema() {
+  if (backupHubBusy) return
+  if (
+    !window.confirm(
+      'EXCLUIR TODOS OS DADOS?\n\nIsso zera o servidor e remove os dados de todos os usuários do sistema. Esta ação não pode ser desfeita.\n\nDeseja continuar?',
+    )
+  ) {
+    return
+  }
+  if (
+    !window.confirm(
+      'Confirmação final: excluir definitivamente pedidos, clínicas, planilhas, chat e demais dados do AcompOPMS?',
+    )
+  ) {
+    return
+  }
+  backupHubBusy = true
+  setBackupHubMessage(null, '')
+  setBackupHubButtonsDisabled(true)
+  const excluirBtn = $('btn-backup-excluir')
+  const strong = excluirBtn?.querySelector('strong')
+  if (strong) strong.textContent = 'Excluindo…'
+  startBackupProgress(
+    [
+      { at: 12, label: 'Preparando exclusão…' },
+      { at: 40, label: 'Limpando tabelas do servidor…' },
+      { at: 68, label: 'Zerando dados dos usuários…' },
+      { at: 88, label: 'Finalizando…' },
+    ],
+    { danger: true },
+  )
+  try {
+    const res = await fetch('/api/wipe-dados', { method: 'POST' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP ${res.status}`)
+    }
+    await finishBackupProgress('Exclusão concluída (100%)')
+    backupHubBusy = false
+    closeBackupModal()
+    openRestoreOkModal('Dados do sistema excluídos com sucesso. Atualize o AcompOPMS (F5) em cada estação.')
+  } catch (err) {
+    hideBackupProgress()
+    setBackupHubMessage('error', err instanceof Error ? err.message : 'Falha ao excluir dados.')
+  } finally {
+    backupHubBusy = false
+    setBackupHubButtonsDisabled(false)
+    if (strong) strong.textContent = 'Excluir dados'
+  }
+}
+
+function wireBackupCard() {
+  const backupBtn = $('stat-backup')
+  if (backupBtn) backupBtn.addEventListener('click', openBackupModal)
+
+  document.querySelectorAll('[data-close-backup]').forEach((el) => {
+    el.addEventListener('click', closeBackupModal)
+  })
+  document.querySelectorAll('[data-close-carregar-dados]').forEach((el) => {
+    el.addEventListener('click', closeCarregarDadosModal)
+  })
+  document.querySelectorAll('[data-close-restore-ok]').forEach((el) => {
+    el.addEventListener('click', closeRestoreOkModal)
+  })
+
+  const fazerBtn = $('btn-backup-fazer')
+  if (fazerBtn) fazerBtn.addEventListener('click', () => void fazerBackupSistema())
+
+  const excluirBtn = $('btn-backup-excluir')
+  if (excluirBtn) excluirBtn.addEventListener('click', () => void excluirDadosSistema())
+
+  const zipBtn = $('btn-backup-carregar-zip')
+  const zipInput = $('input-carregar-zip')
+  if (zipBtn && zipInput) {
+    zipBtn.addEventListener('click', () => zipInput.click())
+    zipInput.addEventListener('change', (ev) => void onCarregarZipPicked(ev))
+  }
+
+  const refreshBtn = $('btn-carregar-refresh')
+  if (refreshBtn) refreshBtn.addEventListener('click', () => void loadCarregarDadosList())
+  const confirmBtn = $('btn-carregar-confirm')
+  if (confirmBtn) confirmBtn.addEventListener('click', () => void confirmCarregarDados())
+}
+
+async function logoutDashboard() {
+  try {
+    await fetch('/api/dashboard-logout', { method: 'POST', credentials: 'same-origin' })
+  } catch (_) {
+    /* segue para login mesmo se a API falhar */
+  }
+  redirectToDashboardLogin()
+}
+
 function boot() {
   $('btn-refresh').addEventListener('click', () => void loadMetrics())
+  const logoutBtn = $('btn-logout')
+  if (logoutBtn) logoutBtn.addEventListener('click', () => void logoutDashboard())
+  wireBackupCard()
+  wireSetoresHnmdModal()
   const powerBtn = $('btn-server-power')
   if (powerBtn) powerBtn.addEventListener('click', () => void toggleServerPower())
   window.addEventListener('resize', () => fitAddressFont($('stat-alias')))
+  wireNetworkIpCopy()
   const btnCadastro = $('btn-open-cadastro')
   if (btnCadastro) btnCadastro.addEventListener('click', () => void openCadastroModal())
   const formCadastrar = $('form-cadastrar-usuario')
   if (formCadastrar) formCadastrar.addEventListener('submit', (ev) => void saveUsuarioHnmd(ev))
+  const btnCancelEdit = $('btn-cancelar-edicao')
+  if (btnCancelEdit) {
+    btnCancelEdit.addEventListener('click', () => {
+      const form = $('form-cadastrar-usuario')
+      if (form) form.reset()
+      setPostoGraduacaoValue('')
+      clearSelectedUserTipos()
+      clearCadastroEditMode()
+      syncUserTiposVisibility()
+      syncAccessCodeButtons()
+      const err = $('cadastrar-usuario-error')
+      if (err) {
+        err.hidden = true
+        err.textContent = ''
+      }
+    })
+  }
   const checkGestor = $('input-user-is-gestor')
   if (checkGestor) {
     checkGestor.addEventListener('change', () => {

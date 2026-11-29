@@ -52,8 +52,8 @@ export function TopBarTitle({
           noWrap
           sx={{
             display: 'block',
-            letterSpacing: '-0.01em',
             mt: 0.1,
+            letterSpacing: '-0.01em',
             lineHeight: 1.2,
           }}
         >

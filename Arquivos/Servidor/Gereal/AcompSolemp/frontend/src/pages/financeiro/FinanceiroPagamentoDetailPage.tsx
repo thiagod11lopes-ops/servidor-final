@@ -11,6 +11,8 @@ import { FinanceiroInteractiveTimeline } from '@/components/workflow/FinanceiroI
 import { PedidoDetalheTabs } from '@/components/pedido/PedidoDetalheTabs'
 import { FinanceiroPagamentoModal } from '@/components/financeiro/FinanceiroPagamentoModal'
 import { AuditoriaPlanilhaModal } from '@/components/ordenador/AuditoriaPlanilhaModal'
+import { EnvioProgressModal } from '@/components/common/EnvioProgressModal'
+import { useEnvioProgress } from '@/hooks/useEnvioProgress'
 import {
   useFinanceiroPedido,
   useMarcarAguardandoEmpenho,
@@ -29,6 +31,7 @@ export default function FinanceiroPagamentoDetailPage() {
   const { data: etapas = [] } = useWorkflowEtapas()
   const registrar = useRegistrarPagamento()
   const marcarAguardando = useMarcarAguardandoEmpenho()
+  const envioProgress = useEnvioProgress()
   const [modalOpen, setModalOpen] = useState(false)
   const [planilhaOpen, setPlanilhaOpen] = useState(false)
   const [erro, setErro] = useState('')
@@ -92,6 +95,7 @@ export default function FinanceiroPagamentoDetailPage() {
       return
     }
 
+    envioProgress.start()
     registrar.mutate(
       {
         pedidoId: pedido.id,
@@ -102,11 +106,15 @@ export default function FinanceiroPagamentoDetailPage() {
         observacoes,
       },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
           setModalOpen(false)
+          await envioProgress.finish()
           setFluxoEncerrado(true)
         },
-        onError: (e) => setErro(e instanceof Error ? e.message : 'Erro ao registrar pagamento'),
+        onError: (e) => {
+          envioProgress.fail()
+          setErro(e instanceof Error ? e.message : 'Erro ao registrar pagamento')
+        },
       },
     )
   }
@@ -408,7 +416,7 @@ export default function FinanceiroPagamentoDetailPage() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         onRegistrar={handleRegistrar}
-        loading={registrar.isPending}
+        loading={registrar.isPending || envioProgress.open}
         pedidoNumero={pedido.numero}
         solempNumero={pedido.solemp?.numero ?? 'Não informada'}
         empresaSugerida={pedido.empresa.nomeFantasia}
@@ -424,6 +432,8 @@ export default function FinanceiroPagamentoDetailPage() {
         title={`Aguardando NE — Div. de Material ${pedido.numero}`}
         onClose={() => setPlanilhaOpen(false)}
       />
+
+      <EnvioProgressModal open={envioProgress.open} percent={envioProgress.percent} />
     </>
   )
 }

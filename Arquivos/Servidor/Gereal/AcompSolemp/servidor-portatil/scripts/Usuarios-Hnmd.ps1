@@ -9,6 +9,91 @@ function Get-UsuariosHnmdPath {
   return (Join-Path $dir 'usuarios-hnmd.json')
 }
 
+function Get-UsuariosHnmdSecretsPath {
+  $dir = Join-Path (Get-ServidorRoot) 'state'
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  return (Join-Path $dir 'usuarios-hnmd-secrets.json')
+}
+
+function Protect-HnmdSecret([string]$Plain) {
+  Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+  $bytes = [System.Text.Encoding]::UTF8.GetBytes([string]$Plain)
+  $protected = [System.Security.Cryptography.ProtectedData]::Protect(
+    $bytes,
+    $null,
+    [System.Security.Cryptography.DataProtectionScope]::LocalMachine
+  )
+  return [Convert]::ToBase64String($protected)
+}
+
+function Unprotect-HnmdSecret([string]$Blob) {
+  if (-not $Blob) { return '' }
+  Add-Type -AssemblyName System.Security -ErrorAction SilentlyContinue
+  try {
+    $bytes = [Convert]::FromBase64String([string]$Blob)
+    $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+      $bytes,
+      $null,
+      [System.Security.Cryptography.DataProtectionScope]::LocalMachine
+    )
+    return [System.Text.Encoding]::UTF8.GetString($plain)
+  } catch {
+    return ''
+  }
+}
+
+function Read-UsuariosHnmdSecrets {
+  $path = Get-UsuariosHnmdSecretsPath
+  if (-not (Test-Path $path)) { return @{} }
+  try {
+    $raw = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    $map = @{}
+    foreach ($p in @($raw.PSObject.Properties)) {
+      if ($p.Name -eq 'updatedAt') { continue }
+      $map[$p.Name] = [string]$p.Value
+    }
+    return $map
+  } catch {
+    return @{}
+  }
+}
+
+function Write-UsuariosHnmdSecrets($Map) {
+  $path = Get-UsuariosHnmdSecretsPath
+  $obj = [ordered]@{ updatedAt = (Get-Date).ToString('o') }
+  foreach ($k in @($Map.Keys)) {
+    if (-not $k) { continue }
+    $obj[$k] = [string]$Map[$k]
+  }
+  Write-Utf8File $path ($obj | ConvertTo-Json -Depth 4)
+}
+
+function Save-UsuarioHnmdPasswordSecret([string]$Codigo, [string]$Password) {
+  $codigo = Normalize-HnmdCodigo $Codigo
+  if (-not $codigo -or -not $Password) { return }
+  $map = Read-UsuariosHnmdSecrets
+  $map[$codigo] = Protect-HnmdSecret $Password
+  Write-UsuariosHnmdSecrets $map
+}
+
+function Get-UsuarioHnmdPasswordSecret([string]$Codigo) {
+  $codigo = Normalize-HnmdCodigo $Codigo
+  if (-not $codigo) { return '' }
+  $map = Read-UsuariosHnmdSecrets
+  if (-not $map.ContainsKey($codigo)) { return '' }
+  return (Unprotect-HnmdSecret ([string]$map[$codigo]))
+}
+
+function Remove-UsuarioHnmdPasswordSecret([string]$Codigo) {
+  $codigo = Normalize-HnmdCodigo $Codigo
+  if (-not $codigo) { return }
+  $map = Read-UsuariosHnmdSecrets
+  if ($map.ContainsKey($codigo)) {
+    $map.Remove($codigo)
+    Write-UsuariosHnmdSecrets $map
+  }
+}
+
 function Normalize-HnmdCodigo([string]$Raw) {
   $t = ([string]$Raw).Trim().ToUpperInvariant()
   $t = $t -replace '\s+', ''
@@ -262,6 +347,35 @@ function Invoke-AuthAdminUpdatePassword([string]$UserId, [string]$Password, [has
   }
 }
 
+function Invoke-AuthAdminUpdateUser([string]$UserId, [hashtable]$BodyObj) {
+  if (-not $UserId) { return }
+  if ($null -eq $BodyObj -or $BodyObj.Count -lt 1) { return }
+  $cfg = Import-ServidorConfig
+  $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
+  $port = [string]$cfg.SUPABASE_PORT
+  if (-not $port) { $port = '8000' }
+  $serviceKey = Get-ServiceRoleKeyFromSupabase $dockerDir
+  $bodyJson = $BodyObj | ConvertTo-Json -Depth 6 -Compress
+  $tmpBody = Join-Path $env:TEMP ("acomp-hnmd-upd-" + [guid]::NewGuid().ToString('N') + '.json')
+  $tmpOut = Join-Path $env:TEMP ("acomp-hnmd-upd-out-" + [guid]::NewGuid().ToString('N') + '.txt')
+  $tmpErr = Join-Path $env:TEMP ("acomp-hnmd-upd-err-" + [guid]::NewGuid().ToString('N') + '.txt')
+  try {
+    [System.IO.File]::WriteAllText($tmpBody, $bodyJson, [System.Text.UTF8Encoding]::new($false))
+    $url = "http://127.0.0.1:$port/auth/v1/admin/users/$UserId"
+    $code = & curl.exe -sS -o $tmpOut -w '%{http_code}' -X PUT $url `
+      -H "apikey: $serviceKey" `
+      -H "Authorization: Bearer $serviceKey" `
+      -H 'Content-Type: application/json' `
+      --data-binary "@$tmpBody" 2>$tmpErr
+    if ("$code" -ne '200') {
+      $outText = if (Test-Path $tmpOut) { [System.IO.File]::ReadAllText($tmpOut) } else { '' }
+      throw "Falha ao atualizar usuario no Auth: HTTP $code $outText"
+    }
+  } finally {
+    Remove-Item $tmpBody, $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function Normalize-UsuarioHnmdFuncoes($Raw) {
   $allowed = @(
     'CLINICA',
@@ -482,6 +596,7 @@ function Add-UsuarioHnmd {
   if ($createAuthNow) {
     $userId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $password -Metadata $meta
     $hasPassword = $true
+    Save-UsuarioHnmdPasswordSecret -Codigo $codigo -Password $password
   } else {
     $storedAccess = $accessCode
   }
@@ -565,6 +680,198 @@ function Register-UsuarioHnmdFromBody {
     -AccessCode $accessCode)
 }
 
+function Update-UsuarioHnmd {
+  param(
+    [string]$OriginalCodigo,
+    [string]$Nome,
+    [Alias('PostoGraduacao', 'posto')]
+    [string]$PostoSigla = '',
+    [string]$Codigo,
+    [bool]$IsGestor = $false,
+    [string]$SetorNome = '',
+    $Funcoes = @(),
+    [string]$AccessCode = ''
+  )
+
+  $orig = Normalize-HnmdCodigo $OriginalCodigo
+  if (-not $orig) { throw 'Informe o cadastro a editar (codigo original).' }
+
+  $nome = (Repair-Utf8Mojibake ([string]$Nome)).Trim()
+  if (-not $nome) { throw 'Informe o nome.' }
+
+  $splitAccess = Split-HnmdAccessCodeAndPosto $AccessCode
+  $accessRaw = [string]$splitAccess.accessCode
+  $postoRecebido = [string]$PostoSigla
+  if (-not $postoRecebido) { $postoRecebido = [string]$splitAccess.posto }
+  $postoNorm = Normalize-PostoGraduacao $postoRecebido
+  if (-not $postoNorm) { throw 'Selecione o Posto/Graduacao.' }
+
+  $codigo = Normalize-HnmdCodigo $Codigo
+  if (-not $codigo) {
+    throw 'Use a identificacao do setor no formato do Regimento (ex.: HNMD-12.14).'
+  }
+  $setorNome = (Repair-Utf8Mojibake ([string]$SetorNome)).Trim()
+
+  $funcoesRecebidas = @($Funcoes)
+  $tiposMarcados = @()
+  if (-not $IsGestor) {
+    $tiposMarcados = @(Normalize-UsuarioHnmdFuncoes $funcoesRecebidas)
+    if ($tiposMarcados.Count -lt 1) {
+      throw 'Marque ao menos um Tipo de cadastro (Clinica, Medicamento, Auditoria, IMH, Confeccao, Aguardando NE).'
+    }
+  }
+
+  $store = Read-UsuariosHnmdStore
+  $users = @($store.users)
+  $idx = -1
+  for ($i = 0; $i -lt $users.Count; $i++) {
+    if ((Normalize-HnmdCodigo ([string]$users[$i].codigo)) -eq $orig) {
+      $idx = $i
+      break
+    }
+  }
+  if ($idx -lt 0) { throw "Cadastro $orig nao encontrado." }
+
+  $row = $users[$idx]
+  $wasGestor = [bool]$row.isGestor
+  $hasPassword = $false
+  if ($null -ne $row.hasPassword) { $hasPassword = [bool]$row.hasPassword }
+  elseif ([string]$row.userId) { $hasPassword = $true }
+
+  if ($codigo -ne $orig) {
+    foreach ($u in $users) {
+      if ((Normalize-HnmdCodigo ([string]$u.codigo)) -eq $codigo) {
+        throw "O codigo $codigo ja esta cadastrado."
+      }
+    }
+  }
+
+  $outroGestor = @($users | Where-Object {
+      [bool]$_.isGestor -and ((Normalize-HnmdCodigo ([string]$_.codigo)) -ne $orig)
+    }).Count -gt 0
+  if ($IsGestor -and -not $wasGestor -and $outroGestor) {
+    throw 'Ja existe um gestor cadastrado. O gestor fica unico no topo da lista.'
+  }
+  if (-not $IsGestor -and $wasGestor -and -not $outroGestor) {
+    # Demote do unico gestor: so permite se ainda restar ao menos um setor? Bloqueia para manter regra "gestor primeiro".
+    $outros = @($users | Where-Object { (Normalize-HnmdCodigo ([string]$_.codigo)) -ne $orig }).Count
+    if ($outros -gt 0) {
+      throw 'Nao e possivel remover o papel de gestor enquanto houver outros setores cadastrados. Exclua os demais ou transfira o gestor.'
+    }
+  }
+
+  $newAccess = Normalize-HnmdAccessCode $accessRaw
+  $storedAccess = [string]$row.accessCode
+  if (-not $hasPassword) {
+    if ($newAccess) { $storedAccess = $newAccess }
+    elseif (-not $storedAccess) {
+      $storedAccess = New-HnmdAccessCode
+    }
+  } else {
+    $storedAccess = ''
+  }
+
+  $authEmail = Get-HnmdAuthEmail $codigo
+  $userId = [string]$row.userId
+  $nomeGuerra = (Repair-Utf8Mojibake ([string]$row.nomeGuerra)).Trim()
+
+  $row | Add-Member -NotePropertyName nome -NotePropertyValue $nome -Force
+  $row | Add-Member -NotePropertyName postoGraduacao -NotePropertyValue $postoNorm -Force
+  $row | Add-Member -NotePropertyName codigo -NotePropertyValue $codigo -Force
+  $row | Add-Member -NotePropertyName setorNome -NotePropertyValue $setorNome -Force
+  $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
+  $row | Add-Member -NotePropertyName isGestor -NotePropertyValue $IsGestor -Force
+  $row | Add-Member -NotePropertyName funcoes -NotePropertyValue $tiposMarcados -Force
+  $row | Add-Member -NotePropertyName accessCode -NotePropertyValue $storedAccess -Force
+  $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $hasPassword -Force
+  $row | Add-Member -NotePropertyName updatedAt -NotePropertyValue ((Get-Date).ToString('o')) -Force
+  $users[$idx] = $row
+  Write-UsuariosHnmdStore @{ users = $users }
+
+  if ($userId -and (Test-AuthAdminUserExists $userId)) {
+    $meta = Get-UsuarioHnmdAuthMetadata $row
+    $authBody = @{
+      user_metadata = $meta
+      email_confirm = $true
+    }
+    if ($codigo -ne $orig) {
+      $authBody.email = $authEmail
+    }
+    try {
+      Invoke-AuthAdminUpdateUser -UserId $userId -BodyObj $authBody
+    } catch {
+      # Cadastro local ja salvo; Auth pode falhar se e-mail novo colidir.
+      Write-Host ("Aviso: falha ao sincronizar Auth apos edicao: {0}" -f $_.Exception.Message)
+    }
+  }
+
+  if ($IsGestor) {
+    try { [void](Set-GestorConfig $authEmail) } catch { }
+    Update-ServerConfigGestorCodigo -Codigo $codigo -AuthEmail $authEmail -Nome $(if ($nomeGuerra) { $nomeGuerra } else { $nome })
+    $path = Get-GestorConfigPath
+    $cfgObj = @{
+      gestorEmail  = $authEmail
+      gestorCodigo = $codigo
+      gestorNome   = $(if ($nomeGuerra) { $nomeGuerra } else { $nome })
+      updatedAt    = (Get-Date).ToString('o')
+      transferred  = $false
+      gestorSince  = $null
+    }
+    Write-Utf8File $path ($cfgObj | ConvertTo-Json -Compress)
+  } elseif ($wasGestor -and -not $IsGestor) {
+    Update-ServerConfigGestorCodigo -Codigo '' -AuthEmail '' -Nome ''
+  }
+
+  $lists = Get-UsuariosHnmdLists
+  $lists['accessCode'] = $storedAccess
+  $lists['updatedCodigo'] = $codigo
+  $lists['originalCodigo'] = $orig
+  return $lists
+}
+
+function Update-UsuarioHnmdFromBody {
+  param(
+    $Body,
+    [bool]$ConfirmMultiSetor = $false
+  )
+  if ($null -eq $Body) { throw 'Corpo da requisicao invalido.' }
+  $original = Get-HnmdBodyProperty $Body @('originalCodigo', 'editCodigo', 'OriginalCodigo')
+  $nome = Get-HnmdBodyProperty $Body @('nome', 'Nome')
+  $posto = Get-HnmdBodyProperty $Body @('postoGraduacao', 'posto', 'PostoSigla', 'PostoGraduacao')
+  $codigo = Get-HnmdBodyProperty $Body @('codigo', 'Codigo')
+  $setorNome = Get-HnmdBodyProperty $Body @('setorNome', 'SetorNome')
+  $accessCode = Get-HnmdBodyProperty $Body @('accessCode', 'AccessCode')
+  if (-not $original) { $original = $codigo }
+  $isGestor = $false
+  try {
+    if ($null -ne $Body.isGestor) { $isGestor = [bool]$Body.isGestor }
+  } catch { }
+  $funcoes = @()
+  if ($null -ne $Body.funcoes) { $funcoes = @($Body.funcoes) }
+  elseif ($null -ne $Body.tipos) { $funcoes = @($Body.tipos) }
+
+  $ignore = Normalize-HnmdCodigo $original
+  $existing = @(Find-UsuariosHnmdByNome -Nome $nome -IgnoreCodigo $ignore)
+  if ($existing.Count -gt 0 -and -not $ConfirmMultiSetor) {
+    return @{
+      _httpStatus    = 409
+      error          = 'multi_setor'
+      message        = 'Esta pessoa ja esta cadastrada em outro setor.'
+      matches        = @($existing)
+    }
+  }
+
+  return (Update-UsuarioHnmd `
+    -OriginalCodigo $original `
+    -Nome $nome `
+    -PostoSigla $posto `
+    -Codigo $codigo `
+    -IsGestor $isGestor `
+    -SetorNome $setorNome `
+    -Funcoes $funcoes `
+    -AccessCode $accessCode)
+}
+
 function Claim-UsuarioHnmdPassword {
   param(
     [string]$Codigo,
@@ -625,7 +932,7 @@ function Claim-UsuarioHnmdPassword {
   }
 
   $userId = [string]$row.userId
-  if ($userId) {
+  if ($userId -and (Test-AuthAdminUserExists $userId)) {
     Invoke-AuthAdminUpdatePassword -UserId $userId -Password $Password -Metadata $meta
   } else {
     $userId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $Password -Metadata $meta
@@ -638,6 +945,7 @@ function Claim-UsuarioHnmdPassword {
   $row | Add-Member -NotePropertyName nomeGuerra -NotePropertyValue $nomeGuerra -Force
   $users[$idx] = $row
   Write-UsuariosHnmdStore @{ users = $users }
+  Save-UsuarioHnmdPasswordSecret -Codigo $codigo -Password $Password
 
   return @{
     ok              = $true
@@ -733,6 +1041,200 @@ function Invoke-AuthAdminDeleteUser([string]$UserId) {
   }
 }
 
+function Test-AuthAdminReady {
+  $cfg = Import-ServidorConfig
+  $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
+  $port = [string]$cfg.SUPABASE_PORT
+  if (-not $port) { $port = '8000' }
+  try {
+    $anon = Get-AnonKeyFromSupabase $dockerDir
+    $code = & curl.exe -sS -o NUL -w '%{http_code}' --max-time 5 `
+      "http://127.0.0.1:$port/auth/v1/health" -H "apikey: $anon" 2>$null
+    return ("$code" -eq '200')
+  } catch {
+    return $false
+  }
+}
+
+function Test-AuthAdminUserExists([string]$UserId) {
+  if (-not $UserId) { return $false }
+  $cfg = Import-ServidorConfig
+  $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
+  $port = [string]$cfg.SUPABASE_PORT
+  if (-not $port) { $port = '8000' }
+  $serviceKey = Get-ServiceRoleKeyFromSupabase $dockerDir
+  $tmpOut = Join-Path $env:TEMP ("acomp-hnmd-get-out-" + [guid]::NewGuid().ToString('N') + '.txt')
+  $tmpErr = Join-Path $env:TEMP ("acomp-hnmd-get-err-" + [guid]::NewGuid().ToString('N') + '.txt')
+  try {
+    $url = "http://127.0.0.1:$port/auth/v1/admin/users/$UserId"
+    $code = & curl.exe -sS -o $tmpOut -w '%{http_code}' --max-time 8 -X GET $url `
+      -H "apikey: $serviceKey" `
+      -H "Authorization: Bearer $serviceKey" 2>$tmpErr
+    return ("$code" -eq '200')
+  } catch {
+    return $false
+  } finally {
+    Remove-Item $tmpOut, $tmpErr -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Find-AuthAdminUserIdByEmail([string]$AuthEmail) {
+  $email = ([string]$AuthEmail).Trim().ToLowerInvariant()
+  if (-not $email) { return '' }
+  $emailEsc = $email.Replace("'", "''")
+  try {
+    $lines = docker exec -e PGCLIENTENCODING=UTF8 supabase-db `
+      psql -U postgres -d postgres -t -A -c `
+      "SELECT id::text FROM auth.users WHERE lower(email) = '$emailEsc' LIMIT 1;" 2>$null
+    $id = (@($lines) | Where-Object { $_ -and $_.Trim() } | Select-Object -First 1)
+    if ($id) { return $id.Trim() }
+  } catch { }
+  return ''
+}
+
+function Get-UsuarioHnmdAuthMetadata($Row) {
+  $codigo = Normalize-HnmdCodigo ([string]$Row.codigo)
+  $nomeGuerra = (Repair-Utf8Mojibake ([string]$Row.nomeGuerra)).Trim()
+  if (-not $nomeGuerra) {
+    $nomeGuerra = (Repair-Utf8Mojibake ([string]$Row.nome)).Trim()
+  }
+  $pessoaNome = Repair-Utf8Mojibake ([string]$Row.nome)
+  $postoGraduacao = [string]$Row.postoGraduacao
+  $funcoes = @(Normalize-UsuarioHnmdFuncoes $Row.funcoes)
+  return @{
+    nome           = $nomeGuerra
+    full_name      = $nomeGuerra
+    nomeGuerra     = $nomeGuerra
+    pessoaNome     = $pessoaNome
+    posto          = $postoGraduacao
+    postoGraduacao = $postoGraduacao
+    codigo         = $codigo
+    setorNome      = (Repair-Utf8Mojibake ([string]$Row.setorNome))
+    empresa        = 'HNMD'
+    isGestor       = [bool]$Row.isGestor
+    funcoes        = $funcoes
+  }
+}
+
+function Repair-UsuariosHnmdAuthOrphans {
+  # Compat: chama o ensure completo (nao zera senha se Auth so estiver lento).
+  return (Ensure-UsuariosHnmdAuthAccounts)
+}
+
+function Ensure-UsuariosHnmdAuthAccounts {
+  if (-not (Test-AuthAdminReady)) {
+    return [pscustomobject]@{
+      ok       = $false
+      skipped  = $true
+      reason   = 'auth_not_ready'
+      repaired = @()
+      restored = @()
+      count    = 0
+    }
+  }
+
+  $store = Read-UsuariosHnmdStore
+  $users = @($store.users)
+  $changed = $false
+  $repaired = @()
+  $restored = @()
+
+  for ($i = 0; $i -lt $users.Count; $i++) {
+    $row = $users[$i]
+    if (-not $row) { continue }
+
+    $codigo = Normalize-HnmdCodigo ([string]$row.codigo)
+    if (-not $codigo) { continue }
+    $authEmail = [string]$row.authEmail
+    if (-not $authEmail) { $authEmail = Get-HnmdAuthEmail $codigo }
+
+    $userId = [string]$row.userId
+    $exists = $false
+    if ($userId) { $exists = Test-AuthAdminUserExists $userId }
+    if (-not $exists) {
+      $byEmail = Find-AuthAdminUserIdByEmail $authEmail
+      if ($byEmail) {
+        $userId = $byEmail
+        $exists = $true
+        $row | Add-Member -NotePropertyName userId -NotePropertyValue $userId -Force
+        $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
+        $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $true -Force
+        $row | Add-Member -NotePropertyName accessCode -NotePropertyValue '' -Force
+        $users[$i] = $row
+        $changed = $true
+      }
+    }
+    if ($exists) { continue }
+
+    $secret = Get-UsuarioHnmdPasswordSecret $codigo
+    $meta = Get-UsuarioHnmdAuthMetadata $row
+    if ($secret) {
+      try {
+        $newId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $secret -Metadata $meta
+        $row | Add-Member -NotePropertyName userId -NotePropertyValue $newId -Force
+        $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
+        $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $true -Force
+        $row | Add-Member -NotePropertyName accessCode -NotePropertyValue '' -Force
+        $users[$i] = $row
+        $changed = $true
+        $restored += [pscustomobject]@{
+          codigo    = $codigo
+          authEmail = $authEmail
+          userId    = $newId
+        }
+        continue
+      } catch {
+        # E-mail pode ja existir: tenta localizar e atualizar senha.
+        $byEmail = Find-AuthAdminUserIdByEmail $authEmail
+        if ($byEmail) {
+          try {
+            Invoke-AuthAdminUpdatePassword -UserId $byEmail -Password $secret -Metadata $meta
+            $row | Add-Member -NotePropertyName userId -NotePropertyValue $byEmail -Force
+            $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
+            $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $true -Force
+            $row | Add-Member -NotePropertyName accessCode -NotePropertyValue '' -Force
+            $users[$i] = $row
+            $changed = $true
+            $restored += [pscustomobject]@{
+              codigo    = $codigo
+              authEmail = $authEmail
+              userId    = $byEmail
+            }
+            continue
+          } catch { }
+        }
+      }
+    }
+
+    # Sem segredo local: libera primeiro acesso (token), sem apagar se ja havia token.
+    $access = Normalize-HnmdAccessCode ([string]$row.accessCode)
+    if (-not $access) { $access = New-HnmdAccessCode }
+    $row | Add-Member -NotePropertyName userId -NotePropertyValue '' -Force
+    $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $false -Force
+    $row | Add-Member -NotePropertyName accessCode -NotePropertyValue $access -Force
+    $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
+    $users[$i] = $row
+    $changed = $true
+    $repaired += [pscustomobject]@{
+      codigo     = $codigo
+      authEmail  = $authEmail
+      accessCode = $access
+      nome       = [string]$row.nome
+    }
+  }
+
+  if ($changed) {
+    Write-UsuariosHnmdStore @{ users = $users }
+  }
+  return [pscustomobject]@{
+    ok       = $true
+    skipped  = $false
+    repaired = @($repaired)
+    restored = @($restored)
+    count    = @($repaired).Count + @($restored).Count
+  }
+}
+
 function Normalize-PessoaNomeKey([string]$Nome) {
   $t = ([string]$Nome).Trim().ToLowerInvariant()
   $t = $t -replace '\s+', ' '
@@ -781,6 +1283,7 @@ function Remove-UsuarioHnmd([string]$Codigo) {
       (Normalize-HnmdCodigo ([string]$_.codigo)) -ne $codigo
     })
   Write-UsuariosHnmdStore @{ users = $kept }
+  Remove-UsuarioHnmdPasswordSecret -Codigo $codigo
 
   if ($wasGestor) {
     try {
@@ -820,8 +1323,19 @@ function Set-UsuarioHnmdPassword([string]$Codigo, [string]$Password) {
     (Normalize-HnmdCodigo ([string]$_.codigo)) -eq $codigo
   } | Select-Object -First 1
   if (-not $row) { throw 'Usuario nao encontrado nos cadastrados do servidor.' }
-  if (-not $row.userId) { throw 'Usuario sem conta Auth no servidor. Peça o primeiro acesso com o codigo.' }
-  Invoke-AuthAdminUpdatePassword -UserId ([string]$row.userId) -Password $Password
+
+  $authEmail = [string]$row.authEmail
+  if (-not $authEmail) { $authEmail = Get-HnmdAuthEmail $codigo }
+  $meta = Get-UsuarioHnmdAuthMetadata $row
+  $userId = [string]$row.userId
+  if ($userId -and (Test-AuthAdminUserExists $userId)) {
+    Invoke-AuthAdminUpdatePassword -UserId $userId -Password $Password -Metadata $meta
+  } else {
+    $userId = Invoke-AuthAdminCreateUser -AuthEmail $authEmail -Password $Password -Metadata $meta
+  }
+
+  $row | Add-Member -NotePropertyName userId -NotePropertyValue $userId -Force
+  $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
   $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $true -Force
   $row | Add-Member -NotePropertyName accessCode -NotePropertyValue '' -Force
   $users = @($store.users)
@@ -832,8 +1346,10 @@ function Set-UsuarioHnmdPassword([string]$Codigo, [string]$Password) {
     }
   }
   Write-UsuariosHnmdStore @{ users = $users }
+  Save-UsuarioHnmdPasswordSecret -Codigo $codigo -Password $Password
   return @{
     ok     = $true
     codigo = $codigo
+    userId = $userId
   }
 }

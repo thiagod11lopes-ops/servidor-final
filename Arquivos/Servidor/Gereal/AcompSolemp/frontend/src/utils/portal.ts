@@ -75,7 +75,7 @@ export const ORDENADOR_ETAPA_ACOES: Record<
   DIV_MAT_AUDITORIA: {
     label: 'Enviar Planilha',
     descricao:
-      'Clique em Receber Planilha para liberar o envio. Depois envie para IMH e Confecção de Solemp.',
+      'Clique em Receber Planilha para liberar o envio. Depois envie para IMH. A Confecção de Solemp segue em paralelo e não depende desta etapa.',
   },
   DIV_MAT_CONTABILIDADE_IMH: {
     label: 'Enviar Planilha',
@@ -90,7 +90,7 @@ export const ORDENADOR_ETAPA_ACOES: Record<
   DIV_MAT_FINANCAS: {
     label: 'Enviar Planilha',
     descricao:
-      'Clique em Receber Planilha para liberar o envio. Ao enviar, Empenhado fica concluído automaticamente (fim do fluxo).',
+      'Clique em Receber Planilha para liberar o envio. Informe a nota fiscal; o empenho já consta no número da SOLEMP. Empenhado fica concluído automaticamente.',
   },
 }
 

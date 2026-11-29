@@ -124,7 +124,7 @@ export function EmAndamentoCard({ total, porEtapa, onClick }: EmAndamentoCardPro
                         fontVariantNumeric: 'tabular-nums',
                       }}
                     >
-                      % a indenizar {formatCurrency(item.valor)}
+                      Valor a indenizar {formatCurrency(item.valor)}
                     </Typography>
                   ) : null}
                 </Box>

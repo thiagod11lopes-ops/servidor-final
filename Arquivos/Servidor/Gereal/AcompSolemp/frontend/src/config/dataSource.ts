@@ -1,5 +1,5 @@
 import { env, isSupabaseConfigured } from '@/config/env'
-import { STORAGE_KEYS, storageGet, storageRemove, storageSet } from '@/storage/indexedDb'
+import { STORAGE_KEYS, storageRemove } from '@/storage/indexedDb'
 import { getAppRoutePath, isDemoRoutePath } from '@/utils/portalPaths'
 
 /** Sessão de demonstração (/gestor/demo/*) — dados locais isolados da nuvem */
@@ -8,15 +8,13 @@ export function isDemoDataSession(): boolean {
   return isDemoRoutePath(getAppRoutePath())
 }
 
-/** Acesso direto sem senha — usa IndexedDB local, sem Auth/Supabase */
-export function isOpenAccessSession(): boolean {
-  if (typeof window === 'undefined') return false
-  return storageGet(STORAGE_KEYS.AUTH_OPEN_ACCESS) === '1'
-}
-
-export function setOpenAccessSession(enabled: boolean): void {
-  if (enabled) storageSet(STORAGE_KEYS.AUTH_OPEN_ACCESS, '1')
-  else storageRemove(STORAGE_KEYS.AUTH_OPEN_ACCESS)
+/**
+ * Remove flag legado de "acesso sem senha" (AUTH_OPEN_ACCESS).
+ * O modo aberto foi desligado de vez — não há mais API para reativá-lo.
+ */
+export function clearLegacyOpenAccessFlag(): void {
+  if (typeof window === 'undefined') return
+  storageRemove(STORAGE_KEYS.AUTH_OPEN_ACCESS)
 }
 
 /** Super-admin personificando outro e-mail */
@@ -29,22 +27,25 @@ export function useSupabaseDataSource(): boolean {
   return env.isSupabase && isSupabaseConfigured()
 }
 
-/** AppData na nuvem (Supabase) — desativado no modo demonstração e no acesso sem senha */
+/**
+ * AppData no servidor (Supabase).
+ * Com servidor configurado, IndexedDB NÃO é fonte de verdade —
+ * pode existir só como cache read-through (CLOUD_APP_CACHE).
+ * Demonstração isolada (/gestor/demo) usa store local próprio.
+ */
 export function useCloudAppDataSync(): boolean {
-  return (
-    useSupabaseDataSource() &&
-    !isDemoDataSession() &&
-    !isOpenAccessSession()
-  )
+  return useSupabaseDataSource() && !isDemoDataSession()
 }
 
-/** AppData persistido no IndexedDB (produção local, demonstração ou acesso sem senha) */
+/** AppData durável no IndexedDB como SoT — apenas demo ou instalação sem Supabase. */
 export function usesIndexedDbAppData(): boolean {
-  return !useSupabaseDataSource() || isDemoDataSession() || isOpenAccessSession()
+  if (isDemoDataSession()) return true
+  if (useSupabaseDataSource()) return false
+  return true
 }
 
 export function getActiveDataSourceLabel(): string {
   if (isDemoDataSession()) return 'Demonstração (IndexedDB)'
-  if (isOpenAccessSession()) return 'Acesso sem senha (IndexedDB)'
-  return useSupabaseDataSource() ? 'Supabase' : 'Local (IndexedDB)'
+  if (useSupabaseDataSource()) return 'Servidor (Supabase)'
+  return 'Local (IndexedDB)'
 }

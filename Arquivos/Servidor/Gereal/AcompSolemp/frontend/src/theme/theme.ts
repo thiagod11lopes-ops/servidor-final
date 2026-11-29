@@ -119,12 +119,19 @@ function buildComponentOverrides(mode: 'light' | 'dark') {
           margin: '2px 10px',
           minHeight: 40,
           '&.active, &.Mui-selected': {
-            backgroundColor: isDark ? alpha(primary, 0.16) : alpha(primary, 0.1),
-            color: isDark ? premiumTokens.text : premiumTokens.primaryDark,
-            borderRight: 'none',
+            backgroundColor: isDark ? alpha(primary, 0.28) : alpha(primary, 0.16),
+            color: isDark ? premiumTokens.primaryLight : premiumTokens.primaryDark,
+            borderRight: `4px solid ${primary}`,
+            fontWeight: 800,
             '& .MuiListItemIcon-root': {
-              color: primary,
+              color: isDark ? premiumTokens.primaryLight : premiumTokens.primaryDark,
             },
+            '& .MuiTypography-root': {
+              fontWeight: 800,
+            },
+          },
+          '&.active:hover, &.Mui-selected:hover': {
+            backgroundColor: isDark ? alpha(primary, 0.36) : alpha(primary, 0.24),
           },
           '&:hover': {
             backgroundColor: isDark ? alpha('#FFFFFF', 0.05) : alpha('#000', 0.04),

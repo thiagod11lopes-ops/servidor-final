@@ -151,7 +151,7 @@ export function ConfeccaoSolempModal({
           -
         </Typography>
         <TextField
-          label="Sequencial"
+          label="Empenho"
           value={sequencial}
           onChange={(e) => {
             setSequencial(e.target.value.replace(/\D/g, '').slice(0, 4))

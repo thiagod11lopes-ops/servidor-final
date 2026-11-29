@@ -1,4 +1,5 @@
 import { STORAGE_KEYS, storageGet, storageRemove, storageSet } from '@/storage/indexedDb'
+import { normalizeHnmdCodigo } from '@/utils/hnmdCodigo'
 
 const SESSION_GUARD_KEY = 'acomp_opms_session_guard'
 
@@ -7,8 +8,16 @@ export function isTrustedDevicePreferred(): boolean {
   return storageGet(STORAGE_KEYS.AUTH_TRUSTED_DEVICE) === '1'
 }
 
+/** Só devolve identificação HNMD válida; limpa lixo legado (ex.: clinica-custom-…). */
 export function getRememberedLogin(): string {
-  return (storageGet(STORAGE_KEYS.AUTH_REMEMBER_LOGIN) || '').trim()
+  const raw = (storageGet(STORAGE_KEYS.AUTH_REMEMBER_LOGIN) || '').trim()
+  if (!raw) return ''
+  const hnmd = normalizeHnmdCodigo(raw)
+  if (!hnmd) {
+    storageRemove(STORAGE_KEYS.AUTH_REMEMBER_LOGIN)
+    return ''
+  }
+  return hnmd
 }
 
 /**
@@ -18,7 +27,7 @@ export function getRememberedLogin(): string {
  */
 export function applyTrustThisComputer(trust: boolean, loginHint = ''): void {
   storageSet(STORAGE_KEYS.AUTH_TRUSTED_DEVICE, trust ? '1' : '0')
-  const hint = loginHint.trim().toUpperCase()
+  const hint = normalizeHnmdCodigo(loginHint)
   if (trust && hint) {
     storageSet(STORAGE_KEYS.AUTH_REMEMBER_LOGIN, hint)
   } else if (!trust) {

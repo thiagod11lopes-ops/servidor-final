@@ -105,7 +105,7 @@ export interface DashboardPageProps {
 export default function DashboardPage({
   clinicaId = null,
   title = 'Dashboard do Gestor',
-  subtitle = 'Visão executiva dos processos de materiais consignados e SOLEMP',
+  subtitle,
   metricsEnabled = true,
 }: DashboardPageProps = {}) {
   const { user: ordenadorUser } = useOrdenadorAuth()

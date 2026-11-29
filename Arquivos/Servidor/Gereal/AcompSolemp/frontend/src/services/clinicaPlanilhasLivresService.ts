@@ -126,6 +126,9 @@ export const clinicaPlanilhasLivresService = {
   ): ClinicaPlanilhasLivresState {
     const data = loadAppData()
     const fromApp = normalizeState(data.planilhasLivres?.[clinicaId], modo)
+
+    // Sempre considera sticky + backup local: evita perder import se o sync
+    // na nuvem atrasar ou se o clinicaId HNMD acabou de ser vinculado.
     const fromBackupRaw = readPlanilhasLivresBackup(clinicaId)
     const fromBackup = fromBackupRaw ? normalizeState(fromBackupRaw, modo) : undefined
     const fromStickyRaw = stickyPlanilhasByClinica.get(clinicaId)
@@ -140,7 +143,6 @@ export const clinicaPlanilhasLivresService = {
     if (planilhasLivresContentScore(richer) > 0) {
       stickyPlanilhasByClinica.set(clinicaId, richer)
       writePlanilhasLivresBackup(clinicaId, richer)
-      // Reinjeta no AppData se o blob/cache estiver oco (após F5).
       if (planilhasLivresContentScore(fromApp) < planilhasLivresContentScore(richer)) {
         injectIntoAppData(clinicaId, richer)
         syncPlanilhasToServer()

@@ -9,10 +9,10 @@ export function useOrdenadorPedidos() {
     queryKey: ['ordenador-pedidos', user?.id],
     queryFn: () => ordenadorService.listTimelines(user!.id),
     enabled: Boolean(user?.id),
-    staleTime: 0,
+    staleTime: 5_000,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
-    refetchInterval: 8_000,
+    refetchInterval: 12_000,
   })
 }
 
@@ -22,10 +22,10 @@ export function useOrdenadorPedido(id: string) {
     queryKey: ['ordenador-pedido', id, user?.id],
     queryFn: () => ordenadorService.getById(id, user!.id),
     enabled: Boolean(id && user?.id),
-    staleTime: 0,
+    staleTime: 5_000,
     refetchOnMount: 'always',
     refetchOnWindowFocus: true,
-    refetchInterval: 8_000,
+    refetchInterval: 12_000,
   })
 }
 
@@ -70,6 +70,7 @@ export function useAssinarSolemp() {
       solempNumero,
       solempValor,
       assinanteNome,
+      notaFiscalNumero,
       empenhoNumero,
       observacoes,
     }: {
@@ -78,6 +79,7 @@ export function useAssinarSolemp() {
       solempNumero?: string
       solempValor?: number
       assinanteNome?: string
+      notaFiscalNumero?: string
       empenhoNumero?: string
       observacoes?: string
     }) =>
@@ -86,6 +88,7 @@ export function useAssinarSolemp() {
         solempNumero,
         solempValor,
         assinanteNome,
+        notaFiscalNumero,
         empenhoNumero,
         observacoes,
       }),
