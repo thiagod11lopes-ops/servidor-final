@@ -27,17 +27,20 @@ export const dashboardCardShellSx = {
 export const dashboardLookCardShellSx = {
   ...shellBase,
   border: '1px solid rgba(255, 255, 255, 0.34)',
-  background: 'transparent',
-  backgroundImage: 'none',
+  background: 'transparent !important',
+  backgroundColor: 'transparent !important',
+  backgroundImage: 'none !important',
   boxShadow: 'none',
   color: '#FFFFFF',
-  backdropFilter: 'blur(10px)',
-  WebkitBackdropFilter: 'blur(10px)',
+  backdropFilter: 'none',
+  WebkitBackdropFilter: 'none',
+  bgcolor: 'transparent',
   '&:hover': {
     transform: 'translateY(-4px)',
-    boxShadow: '0 10px 28px rgba(0, 0, 0, 0.28)',
+    boxShadow: 'none',
     borderColor: 'rgba(255, 255, 255, 0.48)',
-    background: 'rgba(255, 255, 255, 0.06)',
+    background: 'rgba(255, 255, 255, 0.06) !important',
+    backgroundColor: 'rgba(255, 255, 255, 0.06) !important',
   },
 } as const
 

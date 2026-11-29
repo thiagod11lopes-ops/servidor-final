@@ -71,26 +71,40 @@
   -webkit-font-smoothing: antialiased;
 }
 
-/* Cards do Dashboard / Balanço: transparentes com tipografia branca */
+/* Cards do Dashboard / Balanço: transparentes de verdade + tipografia branca */
+[data-dashboard-look='on'] .MuiCard-root,
 [data-dashboard-look='on'] .dash-look-card,
 [data-dashboard-look='on'] .dash-look-card.MuiCard-root,
-[data-dashboard-look='on'] .dash-look-card .MuiPaper-root {
+[data-dashboard-look='on'] .dash-look-card.MuiPaper-root {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
   color: #ffffff !important;
   border-color: rgba(255, 255, 255, 0.34) !important;
   box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }
 
+[data-dashboard-look='on'] .MuiCard-root .MuiTypography-root,
 [data-dashboard-look='on'] .dash-look-card .MuiTypography-root,
 [data-dashboard-look='on'] .dash-look-card .MuiCardContent-root,
 [data-dashboard-look='on'] .dash-look-card .MuiFormHelperText-root {
   color: #ffffff !important;
 }
 
-[data-dashboard-look='on'] .dash-look-card svg text {
+[data-dashboard-look='on'] .dash-look-card svg text,
+[data-dashboard-look='on'] .MuiCard-root svg text {
   fill: #ffffff !important;
+}
+
+/* Dialogs/menus continuam legíveis (não transparentes) */
+[data-dashboard-look='on'] .MuiDialog-paper,
+[data-dashboard-look='on'] .MuiMenu-paper,
+[data-dashboard-look='on'] .MuiPopover-paper {
+  background: rgba(10, 24, 18, 0.94) !important;
+  background-color: rgba(10, 24, 18, 0.94) !important;
+  backdrop-filter: blur(16px) !important;
 }
 
 body {

@@ -47,28 +47,29 @@ export const premiumLightTokens = {
 } as const
 
 /**
- * Aparência do Dashboard no AcompOPMS — superfícies foscas opacas o bastante
- * para manter contraste alto e tipografia sempre legível sobre o fundo floresta.
+ * Aparência do Dashboard no AcompOPMS — cards transparentes sobre o fundo floresta,
+ * com tipografia branca legível.
  */
 export const dashboardLookTokens = {
   bg: '#07110e',
-  bgElevated: 'rgba(12, 28, 22, 0.94)',
-  card: 'rgba(10, 24, 18, 0.94)',
-  cardHover: 'rgba(16, 34, 26, 0.96)',
-  border: 'rgba(168, 210, 188, 0.32)',
-  borderStrong: 'rgba(188, 224, 204, 0.48)',
-  /** Quase branco esverdeado — contraste AA+ sobre o card escuro */
-  text: '#F2F8F4',
-  /** Secundário ainda claro o suficiente para leitura contínua */
-  textSecondary: '#C8DCCF',
-  line: 'rgba(168, 210, 188, 0.28)',
+  bgElevated: 'rgba(8, 20, 15, 0.55)',
+  /** Cards de conteúdo: totalmente transparentes */
+  card: 'transparent',
+  cardHover: 'rgba(255, 255, 255, 0.06)',
+  border: 'rgba(255, 255, 255, 0.34)',
+  borderStrong: 'rgba(255, 255, 255, 0.48)',
+  text: '#FFFFFF',
+  textSecondary: '#F2F8F4',
+  line: 'rgba(255, 255, 255, 0.28)',
   primary: '#6FA88A',
   primaryLight: '#9BC7AE',
   primaryDark: '#4A7A62',
-  glass: 'rgba(8, 20, 15, 0.88)',
-  shadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
-  shadowSm: '0 6px 18px rgba(0, 0, 0, 0.32)',
-  authCard: 'rgba(10, 24, 18, 0.94)',
+  /** Barra / drawer ainda precisam de um pouco de contraste */
+  glass: 'rgba(8, 20, 15, 0.72)',
+  shadow: 'none',
+  shadowSm: 'none',
+  /** Login permanece legível */
+  authCard: 'rgba(10, 24, 18, 0.88)',
 } as const
 
 /** Fundo floresta com overlay — respeita o base path (ex.: GitHub Pages). */

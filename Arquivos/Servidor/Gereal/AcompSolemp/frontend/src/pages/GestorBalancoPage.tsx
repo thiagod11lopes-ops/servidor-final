@@ -92,10 +92,11 @@ function ChartCard({
         background: dashboardLook
           ? 'transparent'
           : `linear-gradient(165deg, ${alpha(premiumTokens.primary, 0.04)} 0%, ${theme.palette.background.paper} 42%)`,
+        backgroundColor: dashboardLook ? 'transparent' : undefined,
         backgroundImage: dashboardLook ? 'none' : undefined,
         boxShadow: 'none',
         color: dashboardLook ? '#FFFFFF' : undefined,
-        backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
+        backdropFilter: dashboardLook ? 'none' : undefined,
         overflow: 'hidden',
       }}
     >
@@ -154,9 +155,10 @@ function KpiTile({
           background: dashboardLook
             ? 'transparent'
             : `linear-gradient(145deg, ${alpha(accent, 0.12)} 0%, ${alpha('#fff', 0.9)} 55%)`,
+          backgroundColor: dashboardLook ? 'transparent' : undefined,
           backgroundImage: dashboardLook ? 'none' : undefined,
           color: dashboardLook ? '#FFFFFF' : undefined,
-          backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
+          backdropFilter: dashboardLook ? 'none' : undefined,
           position: 'relative',
           overflow: 'hidden',
         }}
@@ -328,9 +330,10 @@ export default function GestorBalancoPage({
           background: dashboardLook
             ? 'transparent'
             : `linear-gradient(120deg, ${alpha(premiumTokens.primary, 0.06)}, transparent 50%)`,
+          backgroundColor: dashboardLook ? 'transparent' : undefined,
           backgroundImage: dashboardLook ? 'none' : undefined,
           color: dashboardLook ? '#FFFFFF' : undefined,
-          backdropFilter: dashboardLook ? 'blur(10px)' : undefined,
+          backdropFilter: dashboardLook ? 'none' : undefined,
         }}
       >
         <CardContent>

@@ -481,12 +481,14 @@ export const dashboardTheme = createTheme({
       styleOverrides: {
         root: {
           backgroundImage: 'none',
-          backgroundColor: dashboardLookTokens.card,
+          backgroundColor: 'transparent',
+          background: 'transparent',
           color: dashboardLookTokens.text,
           borderRadius: premiumTokens.radius,
           border: `1px solid ${dashboardLookTokens.border}`,
-          boxShadow: dashboardLookTokens.shadowSm,
-          backdropFilter: 'blur(14px) saturate(140%)',
+          boxShadow: 'none',
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
         },
         elevation0: {
           boxShadow: 'none',
@@ -496,16 +498,19 @@ export const dashboardTheme = createTheme({
     MuiCard: {
       styleOverrides: {
         root: {
-          backgroundImage: 'none',
-          backgroundColor: dashboardLookTokens.card,
-          color: dashboardLookTokens.text,
+          backgroundImage: 'none !important',
+          backgroundColor: 'transparent !important',
+          background: 'transparent !important',
+          color: '#FFFFFF',
           borderRadius: premiumTokens.radius,
           border: `1px solid ${dashboardLookTokens.border}`,
-          boxShadow: dashboardLookTokens.shadowSm,
-          backdropFilter: 'blur(14px) saturate(140%)',
+          boxShadow: 'none',
+          backdropFilter: 'none',
+          WebkitBackdropFilter: 'none',
           '&:hover': {
             borderColor: dashboardLookTokens.borderStrong,
-            backgroundColor: dashboardLookTokens.cardHover,
+            backgroundColor: 'rgba(255, 255, 255, 0.06) !important',
+            background: 'rgba(255, 255, 255, 0.06) !important',
           },
         },
       },
@@ -514,7 +519,7 @@ export const dashboardTheme = createTheme({
       styleOverrides: {
         root: {
           backgroundImage: 'none',
-          backdropFilter: 'saturate(160%) blur(18px)',
+          backdropFilter: 'saturate(140%) blur(12px)',
           backgroundColor: dashboardLookTokens.glass,
           borderBottom: `1px solid ${dashboardLookTokens.border}`,
           boxShadow: 'none',
@@ -529,10 +534,33 @@ export const dashboardTheme = createTheme({
       styleOverrides: {
         paper: {
           backgroundImage: 'none',
-          backgroundColor: dashboardLookTokens.bgElevated,
+          backgroundColor: dashboardLookTokens.glass,
           borderRight: `1px solid ${dashboardLookTokens.border}`,
           color: dashboardLookTokens.text,
-          backdropFilter: 'blur(16px) saturate(140%)',
+          backdropFilter: 'blur(12px)',
+        },
+      },
+    },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          backgroundImage: 'none',
+          backgroundColor: 'rgba(10, 24, 18, 0.94)',
+          color: dashboardLookTokens.text,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          backdropFilter: 'blur(16px)',
+          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+        },
+      },
+    },
+    MuiMenu: {
+      styleOverrides: {
+        paper: {
+          backgroundImage: 'none',
+          backgroundColor: 'rgba(10, 24, 18, 0.94)',
+          color: dashboardLookTokens.text,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          backdropFilter: 'blur(12px)',
         },
       },
     },
@@ -585,31 +613,6 @@ export const dashboardTheme = createTheme({
       styleOverrides: {
         label: {
           color: dashboardLookTokens.text,
-        },
-      },
-    },
-    MuiDialog: {
-      styleOverrides: {
-        paper: {
-          borderRadius: 18,
-          border: `1px solid ${dashboardLookTokens.border}`,
-          backgroundImage: 'none',
-          backgroundColor: dashboardLookTokens.card,
-          color: dashboardLookTokens.text,
-          boxShadow: dashboardLookTokens.shadow,
-          backdropFilter: 'blur(16px)',
-        },
-      },
-    },
-    MuiMenu: {
-      styleOverrides: {
-        paper: {
-          borderRadius: premiumTokens.radiusSm,
-          border: `1px solid ${dashboardLookTokens.border}`,
-          backgroundImage: 'none',
-          backgroundColor: dashboardLookTokens.card,
-          color: dashboardLookTokens.text,
-          boxShadow: dashboardLookTokens.shadow,
         },
       },
     },
