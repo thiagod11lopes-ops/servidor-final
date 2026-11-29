@@ -405,60 +405,70 @@ export default function LoginGestorPage() {
   )
 
   const dashboardLookSwitch = (
-    <FormControlLabel
+    <Box
       sx={{
-        mt: 1.25,
-        mb: 0.5,
-        mx: 0,
-        alignItems: 'flex-start',
+        mt: 1.5,
+        mb: 0.75,
         width: '100%',
-        gap: 0.5,
-        py: 1.1,
-        px: 1.35,
         borderRadius: 2,
         border: '1px solid',
-        borderColor: 'divider',
-        bgcolor: dashboardLook ? 'rgba(111, 168, 138, 0.14)' : 'action.hover',
+        borderColor: dashboardLook ? 'primary.main' : 'divider',
+        bgcolor: dashboardLook ? 'rgba(85, 139, 113, 0.12)' : 'rgba(85, 139, 113, 0.05)',
+        boxShadow: dashboardLook ? '0 0 0 1px rgba(85, 139, 113, 0.18)' : 'none',
       }}
-      control={
-        <Switch
-          checked={dashboardLook}
-          onChange={(e) => setDashboardLook(e.target.checked)}
-          disabled={submitting}
-          color="primary"
-          inputProps={{ 'aria-label': 'Aparência do Dashboard' }}
-          sx={{ mt: 0.15 }}
-        />
-      }
-      label={
-        <Box sx={{ minWidth: 0, pr: 0.5 }}>
-          <Typography
-            variant="body2"
-            sx={{
-              fontWeight: 700,
-              lineHeight: 1.35,
-              letterSpacing: '-0.01em',
-              color: 'text.primary',
-            }}
-          >
-            Aparência do Dashboard
-          </Typography>
-          <Typography
-            variant="caption"
-            sx={{
-              display: 'block',
-              lineHeight: 1.45,
-              mt: 0.2,
-              color: 'text.secondary',
-              fontWeight: 500,
-            }}
-          >
-            Aplica o fundo e o visual do painel do servidor neste sistema, com contraste alto para
-            manter todo o texto legível.
-          </Typography>
-        </Box>
-      }
-    />
+    >
+      <FormControlLabel
+        sx={{
+          m: 0,
+          py: 1.25,
+          px: 1.5,
+          width: '100%',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 1,
+          ml: 0,
+          mr: 0,
+        }}
+        labelPlacement="start"
+        control={
+          <Switch
+            checked={dashboardLook}
+            onChange={(e) => setDashboardLook(e.target.checked)}
+            disabled={submitting}
+            color="primary"
+            inputProps={{ 'aria-label': 'Aparência do Dashboard' }}
+          />
+        }
+        label={
+          <Box sx={{ minWidth: 0, flex: 1, textAlign: 'left' }}>
+            <Typography
+              variant="body2"
+              sx={{
+                fontWeight: 700,
+                lineHeight: 1.35,
+                letterSpacing: '-0.01em',
+                color: 'text.primary',
+              }}
+            >
+              Aparência do Dashboard
+            </Typography>
+            <Typography
+              variant="caption"
+              sx={{
+                display: 'block',
+                lineHeight: 1.45,
+                mt: 0.25,
+                color: 'text.secondary',
+                fontWeight: 500,
+              }}
+            >
+              Ativa o fundo e o visual do painel do servidor neste sistema, com texto sempre
+              legível.
+            </Typography>
+          </Box>
+        }
+      />
+    </Box>
   )
 
   return (
