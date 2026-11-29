@@ -110,23 +110,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    setGestorUser(authService.getGestorUser())
-    syncPortalUsersFromService({ setClinicaUser, setOrdenadorUser, setFinanceiroUser })
-    // Sessão clínica HNMD antiga pode estar sem clinicaId — vincula pelo setorNome.
-    try {
-      const raw = authService.getClinicaUser()
-      if (raw && !raw.clinicaId) {
-        void import('@/services/ensureClinicaLink').then(({ ensureClinicaLinkForAuthUser }) => {
-          const linked = ensureClinicaLinkForAuthUser(raw)
-          if (linked.clinicaId) setClinicaUser(linked)
-        })
+    let cancelled = false
+
+    const hydrate = async () => {
+      // Sessões HNMD só valem se o código ainda existir no Dashboard agora.
+      try {
+        await authService.revalidateHnmdSessionsAgainstServer()
+      } catch {
+        // best-effort
       }
-    } catch {
-      // best-effort
+      if (cancelled) return
+
+      setGestorUser(authService.getGestorUser())
+      syncPortalUsersFromService({ setClinicaUser, setOrdenadorUser, setFinanceiroUser })
+      // Sessão clínica HNMD antiga pode estar sem clinicaId — vincula pelo setorNome.
+      try {
+        const raw = authService.getClinicaUser()
+        if (raw && !raw.clinicaId) {
+          void import('@/services/ensureClinicaLink').then(({ ensureClinicaLinkForAuthUser }) => {
+            if (cancelled) return
+            const linked = ensureClinicaLinkForAuthUser(raw)
+            if (linked.clinicaId) setClinicaUser(linked)
+          })
+        }
+      } catch {
+        // best-effort
+      }
+      setDemoMode(authService.getDemoMode())
+      setImpersonationTargetEmail(authService.getImpersonation()?.targetEmail ?? null)
+      setIsLoading(false)
     }
-    setDemoMode(authService.getDemoMode())
-    setImpersonationTargetEmail(authService.getImpersonation()?.targetEmail ?? null)
-    setIsLoading(false)
+
+    void hydrate()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {

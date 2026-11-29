@@ -2,7 +2,12 @@
 
 import type { User, UserRole } from '@/types'
 import { STORAGE_KEYS, storageGet, storageSet } from '@/storage/indexedDb'
-import { hnmdToAuthEmail } from '@/utils/hnmdCodigo'
+import {
+  authEmailToHnmd,
+  canonicalizeHnmdCodigo,
+  hnmdToAuthEmail,
+  resolveLoginToHnmdCodigo,
+} from '@/utils/hnmdCodigo'
 import { buildUserPerfis } from '@/utils/userPerfis'
 
 export type UsuarioHnmdFuncao =
@@ -278,6 +283,79 @@ export async function fetchUsuariosHnmdExcetoGestor(): Promise<UsuarioHnmdPublic
 /** Lista completa (gestor + setores) para o select de login. */
 export async function fetchUsuariosHnmdLoginOptions(): Promise<UsuarioHnmdPublico[]> {
   return fetchUsuariosHnmdRaw()
+}
+
+/**
+ * Lista ao vivo do Dashboard — sem espelho IndexedDB.
+ * Usado para autorizar login/sessão (falha se o servidor estiver inacessível).
+ */
+export async function fetchUsuariosHnmdLive(): Promise<UsuarioHnmdPublico[]> {
+  const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
+  if (!res.ok) {
+    throw new Error('Não foi possível consultar os cadastros do servidor.')
+  }
+  const data = (await res.json()) as UsuariosHnmdApiResponse
+  if (data.error) {
+    throw new Error(data.error)
+  }
+  const rows = Array.isArray(data.cadastrados) ? data.cadastrados : []
+  const mapped = sortHnmdRows(rows.map(mapRow).filter((u) => u.codigo))
+  writeDurableHnmdDirectory(mapped)
+  hnmdCache = { at: Date.now(), rows: mapped }
+  return mapped
+}
+
+/**
+ * Garante que o código/e-mail HNMD ainda está cadastrado no Dashboard agora.
+ * Lista vazia ou código ausente → login/sessão inválidos.
+ */
+export async function assertUsuarioHnmdRegistrado(
+  codigoOrLogin: string,
+): Promise<UsuarioHnmdPublico> {
+  let codigo = ''
+  try {
+    codigo = resolveLoginToHnmdCodigo(codigoOrLogin)
+  } catch {
+    const fromEmail = authEmailToHnmd(String(codigoOrLogin || ''))
+    codigo = fromEmail || ''
+  }
+  if (!codigo) {
+    throw new Error('Identificação HNMD inválida.')
+  }
+
+  const rows = await fetchUsuariosHnmdLive()
+  if (rows.length === 0) {
+    throw new Error(
+      'Não há usuários cadastrados no servidor. Cadastre o setor no Dashboard e tente novamente.',
+    )
+  }
+
+  const canon = canonicalizeHnmdCodigo(codigo)
+  const found = rows.find((u) => canonicalizeHnmdCodigo(u.codigo) === canon)
+  if (!found) {
+    throw new Error(
+      'Este login não está cadastrado no servidor. Solicite o cadastro no Dashboard.',
+    )
+  }
+  return found
+}
+
+/** Extrai código HNMD de um usuário de sessão (login ou e-mail sintético). */
+export function hnmdCodigoFromAuthUser(user: {
+  login?: string | null
+  email?: string | null
+}): string | null {
+  const login = String(user.login || '').trim()
+  if (login) {
+    try {
+      return resolveLoginToHnmdCodigo(login)
+    } catch {
+      // continua
+    }
+  }
+  const email = String(user.email || '').trim()
+  if (email) return authEmailToHnmd(email)
+  return null
 }
 
 export type VerifyAccessResult = {

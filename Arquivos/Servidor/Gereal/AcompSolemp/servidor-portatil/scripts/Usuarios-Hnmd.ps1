@@ -1273,10 +1273,32 @@ function Remove-UsuarioHnmd([string]$Codigo) {
   if (-not $row) { throw 'Usuario nao encontrado nos cadastrados do servidor.' }
   $wasGestor = [bool]$row.isGestor
 
+  $authEmail = [string]$row.authEmail
+  if (-not $authEmail) { $authEmail = Get-HnmdAuthEmail $codigo }
+
+  $authDeleted = $false
   if ($row.userId) {
-    try { Invoke-AuthAdminDeleteUser -UserId ([string]$row.userId) } catch {
-      throw "Nao foi possivel remover a conta Auth: $($_.Exception.Message)"
+    try {
+      Invoke-AuthAdminDeleteUser -UserId ([string]$row.userId)
+      $authDeleted = $true
+    } catch {
+      # Tenta pelo e-mail Auth abaixo antes de falhar.
     }
+  }
+  if (-not $authDeleted -and $authEmail) {
+    $byEmail = $null
+    try { $byEmail = Find-AuthAdminUserIdByEmail $authEmail } catch { $byEmail = $null }
+    if ($byEmail) {
+      try {
+        Invoke-AuthAdminDeleteUser -UserId ([string]$byEmail)
+        $authDeleted = $true
+      } catch {
+        throw "Nao foi possivel remover a conta Auth: $($_.Exception.Message)"
+      }
+    }
+  }
+  if ($row.userId -and -not $authDeleted) {
+    throw 'Nao foi possivel remover a conta Auth vinculada a este cadastro.'
   }
 
   $kept = @($users | Where-Object {

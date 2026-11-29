@@ -53,12 +53,16 @@ import { STORAGE_KEYS, storageGet, storageRemove, storageSet } from '@/storage/i
 import { supabaseAuthAdapter } from '@/supabase/authAdapter'
 import { auditCodigoFromLogin, recordAccessAudit } from '@/services/accessAudit'
 import {
+  canonicalizeHnmdCodigo,
   hnmdToAuthEmail,
   resolveLoginToAuthEmail,
   resolveLoginToHnmdCodigo,
 } from '@/utils/hnmdCodigo'
 import {
+  assertUsuarioHnmdRegistrado,
   claimHnmdPassword,
+  fetchUsuariosHnmdLive,
+  hnmdCodigoFromAuthUser,
   type UsuarioHnmdFuncao,
   verifyHnmdAccessCode,
 } from '@/services/usuariosHnmdService'
@@ -371,20 +375,90 @@ export const authService = {
       throw new Error('A senha deve ter pelo menos 6 caracteres')
     }
     const hnmd = resolveLoginToHnmdCodigo(codigo)
-    const authEmail = resolveLoginToAuthEmail(hnmd)
+    // Fonte de verdade: cadastro atual do Dashboard (lista vazia = ninguém entra).
+    const registered = await assertUsuarioHnmdRegistrado(hnmd)
+    const authEmail = registered.authEmail || resolveLoginToAuthEmail(hnmd)
     const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
     const meta = authSession.user.user_metadata || {}
-    const funcoes = Array.isArray(meta.funcoes)
-      ? (meta.funcoes as UsuarioHnmdFuncao[])
-      : []
+    const funcoes =
+      registered.funcoes.length > 0
+        ? registered.funcoes
+        : Array.isArray(meta.funcoes)
+          ? (meta.funcoes as UsuarioHnmdFuncao[])
+          : []
     return this.completeHnmdLoginSession(authSession, {
-      codigo: hnmd,
+      codigo: registered.codigo || hnmd,
       authEmail,
-      nome: String(meta.nomeGuerra || meta.nome || meta.full_name || '').trim(),
-      posto: String(meta.posto || meta.postoGraduacao || '').trim(),
-      isGestor: Boolean(meta.isGestor),
+      nome:
+        registered.nomeGuerra ||
+        registered.nome ||
+        String(meta.nomeGuerra || meta.nome || meta.full_name || '').trim(),
+      posto:
+        registered.postoGraduacao ||
+        String(meta.posto || meta.postoGraduacao || '').trim(),
+      isGestor: registered.isGestor || Boolean(meta.isGestor),
       funcoes,
     })
+  },
+
+  /**
+   * Confere sessões HNMD salvas (trusted device) contra o cadastro ao vivo do servidor.
+   * Usuário removido ou lista vazia → encerra a sessão local e o Auth.
+   */
+  async revalidateHnmdSessionsAgainstServer(): Promise<{
+    cleared: boolean
+    reason?: string
+  }> {
+    if (!useSupabaseDataSource()) return { cleared: false }
+
+    const portals: Portal[] = ['gestor', 'clinica', 'ordenador', 'financeiro']
+    const sessions = portals
+      .map((portal) => ({ portal, user: this.getCurrentUser(portal) }))
+      .filter((entry): entry is { portal: Portal; user: AuthUser } => Boolean(entry.user))
+
+    const hnmdSessions = sessions.filter((entry) => hnmdCodigoFromAuthUser(entry.user))
+    if (hnmdSessions.length === 0) return { cleared: false }
+
+    let rows: Awaited<ReturnType<typeof fetchUsuariosHnmdLive>>
+    try {
+      rows = await fetchUsuariosHnmdLive()
+    } catch {
+      // Dashboard offline: não derruba sessão só por falha de rede.
+      return { cleared: false }
+    }
+
+    const codes = new Set(
+      rows.map((row) => canonicalizeHnmdCodigo(row.codigo)).filter(Boolean),
+    )
+    const invalid = hnmdSessions.filter((entry) => {
+      const code = hnmdCodigoFromAuthUser(entry.user)
+      return !code || !codes.has(code)
+    })
+
+    if (invalid.length === 0) return { cleared: false }
+
+    for (const entry of invalid) {
+      setSession(entry.portal, null)
+    }
+    writeImpersonation(null)
+    writeDemoMode(null)
+
+    const stillHasSession = portals.some((portal) => Boolean(this.getCurrentUser(portal)))
+    if (!stillHasSession) {
+      setTenantId(null)
+      setStoredOrgCode(null)
+      try {
+        await supabaseAuthAdapter.signOut()
+      } catch {
+        // best-effort
+      }
+    }
+
+    const reason =
+      rows.length === 0
+        ? 'Cadastro do servidor vazio — sessões HNMD encerradas.'
+        : 'Login não cadastrado no servidor — sessão encerrada.'
+    return { cleared: true, reason }
   },
 
   async completeHnmdLoginSession(
