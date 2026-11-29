@@ -7,6 +7,7 @@ import { useAuth, useOrdenadorAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { NotificationPanel } from '@/components/notifications/NotificationPanel'
 import { GlobalProcessSearch } from '@/components/common/GlobalProcessSearch'
+import { ThemeToggleButton } from '@/components/common/ThemeToggleButton'
 import { TopBarTitle } from '@/components/common/TopBarTitle'
 import { ImpersonationBanner } from '@/components/gestor/ImpersonationBanner'
 import { TIPOS_NOTIFICACAO_TIMELINE_SETOR } from '@/utils/notificacoes'
@@ -69,6 +70,7 @@ export function OrdenadorTopBar({ onMenuClick }: OrdenadorTopBarProps) {
         <Box sx={{ mr: 1.5, display: 'flex', justifyContent: 'flex-end', flexGrow: { xs: 1, sm: 0 } }}>
           <GlobalProcessSearch portal="ordenador" />
         </Box>
+        <ThemeToggleButton />
         <NotificationPanel
           excludeTipos={isImh ? TIPOS_NOTIFICACAO_TIMELINE_SETOR : undefined}
         />

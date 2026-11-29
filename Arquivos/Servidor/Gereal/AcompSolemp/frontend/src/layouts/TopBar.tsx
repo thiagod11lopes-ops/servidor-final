@@ -11,8 +11,6 @@ import {
   Badge,
 } from '@mui/material'
 import MenuIcon from '@mui/icons-material/Menu'
-import Brightness4Icon from '@mui/icons-material/Brightness4'
-import Brightness7Icon from '@mui/icons-material/Brightness7'
 import ScienceIcon from '@mui/icons-material/Science'
 import AutoFixHighIcon from '@mui/icons-material/AutoFixHigh'
 import LogoutIcon from '@mui/icons-material/Logout'
@@ -22,7 +20,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth, useGestorAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
-import { useThemeMode } from '@/contexts/ThemeContext'
+import { ThemeToggleButton } from '@/components/common/ThemeToggleButton'
 import { NotificationPanel } from '@/components/notifications/NotificationPanel'
 import { GlobalProcessSearch } from '@/components/common/GlobalProcessSearch'
 import { TopBarTitle } from '@/components/common/TopBarTitle'
@@ -44,7 +42,6 @@ interface TopBarProps {
 export function TopBar({ onMenuClick }: TopBarProps) {
   const { user, logout } = useGestorAuth()
   const { demoMode } = useAuth()
-  const { mode, toggleTheme, dashboardLook } = useThemeMode()
   const { demoBannerHeight, mapPath, isDemo } = usePortalPaths()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -152,17 +149,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
               <AutoFixHighIcon />
             </IconButton>
           </Tooltip>
-          <Tooltip
-            title={
-              dashboardLook
-                ? 'Voltar ao modo claro'
-                : 'Ativar aparência do Dashboard'
-            }
-          >
-            <IconButton onClick={toggleTheme} color="inherit">
-              {mode === 'dark' ? <Brightness7Icon /> : <Brightness4Icon />}
-            </IconButton>
-          </Tooltip>
+          <ThemeToggleButton />
           <NotificationPanel excludeTipos={TIPOS_NOTIFICACAO_REVERSAO} />
           <IconButton onClick={(e) => setAnchorEl(e.currentTarget)}>
             <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main', fontSize: 14 }}>

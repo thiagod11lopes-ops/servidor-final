@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { PageTitleProvider } from '@/contexts/PageTitleContext'
 import { ThemeProvider } from '@/contexts/ThemeContext'
+import { ThemeUserSync } from '@/components/common/ThemeUserSync'
 import { AppRoutes } from '@/routes'
 import { initDataLayer } from '@/data/initDataLayer'
 import { authService } from '@/services/authService'
@@ -115,6 +116,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <AuthProvider>
+          <ThemeUserSync />
           <PageTitleProvider>
             <NonProductionDataSourceGate>
               <NetworkGate>

@@ -7,6 +7,7 @@ import { useAuth, useFinanceiroAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { NotificationPanel } from '@/components/notifications/NotificationPanel'
 import { GlobalProcessSearch } from '@/components/common/GlobalProcessSearch'
+import { ThemeToggleButton } from '@/components/common/ThemeToggleButton'
 import { TopBarTitle } from '@/components/common/TopBarTitle'
 import { ImpersonationBanner } from '@/components/gestor/ImpersonationBanner'
 import { FINANCEIRO_DRAWER_WIDTH } from './FinanceiroSidebar'
@@ -66,6 +67,7 @@ export function FinanceiroTopBar({ onMenuClick }: FinanceiroTopBarProps) {
         <Box sx={{ mr: 1.5, display: 'flex', justifyContent: 'flex-end', flexGrow: { xs: 1, sm: 0 } }}>
           <GlobalProcessSearch portal="financeiro" />
         </Box>
+        <ThemeToggleButton />
         <NotificationPanel />
         <IconButton onClick={(e) => setAnchorEl(e.currentTarget)} sx={{ ml: 1 }}>
           <Avatar sx={{ width: 36, height: 36, bgcolor: 'success.main', fontSize: 14 }}>
