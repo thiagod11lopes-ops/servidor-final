@@ -1,5 +1,10 @@
 import { alpha, createTheme, type ThemeOptions } from '@mui/material/styles'
-import { premiumLightTokens, premiumTokens } from './tokens'
+import {
+  dashboardLookTokens,
+  getDashboardGradientBg,
+  premiumLightTokens,
+  premiumTokens,
+} from './tokens'
 
 function buildComponentOverrides(mode: 'light' | 'dark') {
   const isDark = mode === 'dark'
@@ -399,4 +404,214 @@ export const lightTheme = createTheme({
     },
   },
   components: buildComponentOverrides('light'),
+})
+
+/** Tema do visual Dashboard — tipografia clara e superfícies foscas legíveis. */
+export const dashboardTheme = createTheme({
+  typography: {
+    ...baseTypography,
+    fontFamily:
+      '"Outfit", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    body1: { letterSpacing: '-0.01em', color: dashboardLookTokens.text },
+    body2: { letterSpacing: '-0.01em', color: dashboardLookTokens.textSecondary },
+    caption: { letterSpacing: '-0.006em', color: dashboardLookTokens.textSecondary },
+  },
+  shape: { borderRadius: premiumTokens.radiusSm },
+  palette: {
+    mode: 'dark',
+    primary: {
+      main: dashboardLookTokens.primary,
+      light: dashboardLookTokens.primaryLight,
+      dark: dashboardLookTokens.primaryDark,
+      contrastText: '#FFFFFF',
+    },
+    secondary: { main: premiumTokens.orange },
+    success: { main: premiumTokens.green },
+    warning: { main: premiumTokens.orange },
+    error: { main: premiumTokens.red },
+    info: { main: dashboardLookTokens.primary },
+    background: {
+      default: dashboardLookTokens.bg,
+      paper: dashboardLookTokens.card,
+    },
+    text: {
+      primary: dashboardLookTokens.text,
+      secondary: dashboardLookTokens.textSecondary,
+    },
+    divider: dashboardLookTokens.border,
+    action: {
+      selected: alpha(dashboardLookTokens.primary, 0.28),
+      hover: alpha('#FFFFFF', 0.08),
+    },
+  },
+  components: {
+    ...buildComponentOverrides('dark'),
+    MuiCssBaseline: {
+      styleOverrides: {
+        body: {
+          backgroundColor: dashboardLookTokens.bg,
+          backgroundImage: getDashboardGradientBg(
+            typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
+              ? String(import.meta.env.BASE_URL)
+              : '/',
+          ),
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+          backgroundAttachment: 'fixed',
+          color: dashboardLookTokens.text,
+        },
+        '#root': {
+          minHeight: '100vh',
+        },
+        '::-webkit-scrollbar': {
+          width: 8,
+          height: 8,
+        },
+        '::-webkit-scrollbar-thumb': {
+          background: dashboardLookTokens.line,
+          borderRadius: 999,
+        },
+        '::-webkit-scrollbar-track': {
+          background: 'transparent',
+        },
+      },
+    },
+    MuiPaper: {
+      styleOverrides: {
+        root: {
+          backgroundImage: 'none',
+          backgroundColor: dashboardLookTokens.card,
+          color: dashboardLookTokens.text,
+          borderRadius: premiumTokens.radius,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          boxShadow: dashboardLookTokens.shadowSm,
+          backdropFilter: 'blur(14px) saturate(140%)',
+        },
+        elevation0: {
+          boxShadow: 'none',
+        },
+      },
+    },
+    MuiCard: {
+      styleOverrides: {
+        root: {
+          backgroundImage: 'none',
+          backgroundColor: dashboardLookTokens.card,
+          color: dashboardLookTokens.text,
+          borderRadius: premiumTokens.radius,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          boxShadow: dashboardLookTokens.shadowSm,
+          backdropFilter: 'blur(14px) saturate(140%)',
+          '&:hover': {
+            borderColor: dashboardLookTokens.borderStrong,
+            backgroundColor: dashboardLookTokens.cardHover,
+          },
+        },
+      },
+    },
+    MuiAppBar: {
+      styleOverrides: {
+        root: {
+          backgroundImage: 'none',
+          backdropFilter: 'saturate(160%) blur(18px)',
+          backgroundColor: dashboardLookTokens.glass,
+          borderBottom: `1px solid ${dashboardLookTokens.border}`,
+          boxShadow: 'none',
+          color: dashboardLookTokens.text,
+        },
+        colorInherit: {
+          color: dashboardLookTokens.text,
+        },
+      },
+    },
+    MuiDrawer: {
+      styleOverrides: {
+        paper: {
+          backgroundImage: 'none',
+          backgroundColor: dashboardLookTokens.bgElevated,
+          borderRight: `1px solid ${dashboardLookTokens.border}`,
+          color: dashboardLookTokens.text,
+          backdropFilter: 'blur(16px) saturate(140%)',
+        },
+      },
+    },
+    MuiTextField: {
+      styleOverrides: {
+        root: {
+          '& .MuiOutlinedInput-root': {
+            borderRadius: premiumTokens.radiusSm,
+            backgroundColor: 'rgba(4, 14, 10, 0.72)',
+            color: dashboardLookTokens.text,
+            '& fieldset': {
+              borderColor: dashboardLookTokens.border,
+            },
+            '&:hover fieldset': {
+              borderColor: dashboardLookTokens.borderStrong,
+            },
+            '&.Mui-focused fieldset': {
+              borderColor: dashboardLookTokens.primary,
+              boxShadow: `0 0 0 3px ${alpha(dashboardLookTokens.primary, 0.28)}`,
+            },
+            '& input, & textarea': {
+              color: dashboardLookTokens.text,
+              WebkitTextFillColor: dashboardLookTokens.text,
+            },
+            '& input::placeholder, & textarea::placeholder': {
+              color: dashboardLookTokens.textSecondary,
+              opacity: 0.9,
+            },
+          },
+          '& .MuiInputLabel-root': {
+            color: dashboardLookTokens.textSecondary,
+          },
+          '& .MuiInputLabel-root.Mui-focused': {
+            color: dashboardLookTokens.primaryLight,
+          },
+          '& .MuiFormHelperText-root': {
+            color: dashboardLookTokens.textSecondary,
+          },
+        },
+      },
+    },
+    MuiTypography: {
+      styleOverrides: {
+        root: {
+          color: 'inherit',
+        },
+      },
+    },
+    MuiFormControlLabel: {
+      styleOverrides: {
+        label: {
+          color: dashboardLookTokens.text,
+        },
+      },
+    },
+    MuiDialog: {
+      styleOverrides: {
+        paper: {
+          borderRadius: 18,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          backgroundImage: 'none',
+          backgroundColor: dashboardLookTokens.card,
+          color: dashboardLookTokens.text,
+          boxShadow: dashboardLookTokens.shadow,
+          backdropFilter: 'blur(16px)',
+        },
+      },
+    },
+    MuiMenu: {
+      styleOverrides: {
+        paper: {
+          borderRadius: premiumTokens.radiusSm,
+          border: `1px solid ${dashboardLookTokens.border}`,
+          backgroundImage: 'none',
+          backgroundColor: dashboardLookTokens.card,
+          color: dashboardLookTokens.text,
+          boxShadow: dashboardLookTokens.shadow,
+        },
+      },
+    },
+  },
 })

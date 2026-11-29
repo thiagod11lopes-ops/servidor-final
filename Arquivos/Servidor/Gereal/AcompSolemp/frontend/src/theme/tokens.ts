@@ -45,3 +45,34 @@ export const premiumLightTokens = {
   textSecondary: '#6E6E73',
   line: '#D2D2D7',
 } as const
+
+/**
+ * Aparência do Dashboard no AcompOPMS — superfícies foscas opacas o bastante
+ * para manter contraste alto e tipografia sempre legível sobre o fundo floresta.
+ */
+export const dashboardLookTokens = {
+  bg: '#07110e',
+  bgElevated: 'rgba(12, 28, 22, 0.94)',
+  card: 'rgba(10, 24, 18, 0.94)',
+  cardHover: 'rgba(16, 34, 26, 0.96)',
+  border: 'rgba(168, 210, 188, 0.32)',
+  borderStrong: 'rgba(188, 224, 204, 0.48)',
+  /** Quase branco esverdeado — contraste AA+ sobre o card escuro */
+  text: '#F2F8F4',
+  /** Secundário ainda claro o suficiente para leitura contínua */
+  textSecondary: '#C8DCCF',
+  line: 'rgba(168, 210, 188, 0.28)',
+  primary: '#6FA88A',
+  primaryLight: '#9BC7AE',
+  primaryDark: '#4A7A62',
+  glass: 'rgba(8, 20, 15, 0.88)',
+  shadow: '0 16px 40px rgba(0, 0, 0, 0.45)',
+  shadowSm: '0 6px 18px rgba(0, 0, 0, 0.32)',
+  authCard: 'rgba(10, 24, 18, 0.94)',
+} as const
+
+/** Fundo floresta com overlay — respeita o base path (ex.: GitHub Pages). */
+export function getDashboardGradientBg(baseUrl = '/'): string {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
+  return `linear-gradient(180deg, rgba(4, 12, 9, 0.72), rgba(4, 12, 9, 0.82)), url(${base}bg-forest.jpg)`
+}

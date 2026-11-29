@@ -22,6 +22,8 @@ export const STORAGE_KEYS = {
   AUTH_REMEMBER_LOGIN: 'acomp_opms_auth_remember_login',
   DEMO_APP_DATA: 'acomp_opms_demo_data',
   THEME: 'acomp_opms_theme',
+  /** 1 = aparência do Dashboard (fundo floresta) no AcompOPMS */
+  DASHBOARD_LOOK: 'acomp_opms_dashboard_look',
   TENANT_ID: 'acomp_opms_tenant_id',
   ORG_CODE: 'acomp_opms_org_code',
   /** Backup dos dados reais enquanto o seed fictício do dashboard está ativo */
