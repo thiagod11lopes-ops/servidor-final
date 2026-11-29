@@ -30,7 +30,7 @@ export function AuthLayout() {
           radial-gradient(ellipse 70% 50% at 100% 100%, rgba(255, 159, 10, 0.08), transparent 50%),
           #F5F5F7
         `,
-        backgroundColor: dashboardLook ? dashboardLookTokens.bg : undefined,
+        backgroundColor: dashboardLook ? dashboardLookTokens.bgSolid : undefined,
         backgroundImage: dashboardLook
           ? getDashboardGradientBg(import.meta.env.BASE_URL || '/')
           : undefined,

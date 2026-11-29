@@ -18,8 +18,12 @@
   --premium-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.04);
 }
 
-/* Modo escuro = aparência do Dashboard (mesmo visual da chave no login) */
-[data-theme='dark'] {
+/*
+ * Modo escuro = fundo floresta do Dashboard.
+ * data-theme=dark e data-dashboard-look=on ficam sempre alinhados.
+ */
+[data-theme='dark'],
+[data-dashboard-look='on'] {
   --premium-bg: #07110e;
   --premium-card: transparent;
   --premium-border: rgba(255, 255, 255, 0.34);
@@ -31,26 +35,17 @@
   --premium-shadow: none;
 }
 
-/* Aparência do Dashboard: contraste alto para tipografia sempre legível */
-[data-dashboard-look='on'] {
-  --premium-bg: #07110e;
-  --premium-card: rgba(10, 24, 18, 0.94);
-  --premium-border: rgba(168, 210, 188, 0.32);
-  --premium-border-strong: rgba(188, 224, 204, 0.48);
-  --premium-text: #f2f8f4;
-  --premium-muted: #c8dccf;
-  --premium-primary: #6fa88a;
-  --premium-line: rgba(168, 210, 188, 0.28);
-  --premium-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-}
-
+[data-theme='dark'] body,
 [data-dashboard-look='on'] body {
-  background-color: var(--premium-bg);
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  background-attachment: fixed;
-  color: var(--premium-text);
+  background-color: #07110e !important;
+  background-image:
+    linear-gradient(180deg, rgba(4, 12, 9, 0.72), rgba(4, 12, 9, 0.82)),
+    url('/bg-forest.jpg') !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-attachment: fixed !important;
+  color: #ffffff !important;
   font-family:
     'Outfit',
     'Inter',
@@ -60,22 +55,40 @@
     sans-serif;
 }
 
+[data-theme='dark'] #root,
+[data-dashboard-look='on'] #root {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+[data-theme='dark'] .MuiTypography-root,
 [data-dashboard-look='on'] .MuiTypography-root,
+[data-theme='dark'] .MuiInputBase-input,
 [data-dashboard-look='on'] .MuiInputBase-input,
+[data-theme='dark'] .MuiFormLabel-root,
 [data-dashboard-look='on'] .MuiFormLabel-root,
+[data-theme='dark'] .MuiFormHelperText-root,
 [data-dashboard-look='on'] .MuiFormHelperText-root,
+[data-theme='dark'] .MuiListItemText-primary,
 [data-dashboard-look='on'] .MuiListItemText-primary,
+[data-theme='dark'] .MuiListItemText-secondary,
 [data-dashboard-look='on'] .MuiListItemText-secondary,
+[data-theme='dark'] .MuiTableCell-root,
 [data-dashboard-look='on'] .MuiTableCell-root,
+[data-theme='dark'] .MuiChip-label,
 [data-dashboard-look='on'] .MuiChip-label {
   text-shadow: none;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Cards do Dashboard / Balanço: transparentes de verdade + tipografia branca */
+/* Cards transparentes no modo floresta */
+[data-theme='dark'] .MuiCard-root,
 [data-dashboard-look='on'] .MuiCard-root,
+[data-theme='dark'] .dash-look-card,
 [data-dashboard-look='on'] .dash-look-card,
+[data-theme='dark'] .dash-look-card.MuiCard-root,
 [data-dashboard-look='on'] .dash-look-card.MuiCard-root,
+[data-theme='dark'] .dash-look-card.MuiPaper-root,
 [data-dashboard-look='on'] .dash-look-card.MuiPaper-root {
   background: transparent !important;
   background-color: transparent !important;
@@ -87,21 +100,30 @@
   -webkit-backdrop-filter: none !important;
 }
 
+[data-theme='dark'] .MuiCard-root .MuiTypography-root,
 [data-dashboard-look='on'] .MuiCard-root .MuiTypography-root,
+[data-theme='dark'] .dash-look-card .MuiTypography-root,
 [data-dashboard-look='on'] .dash-look-card .MuiTypography-root,
+[data-theme='dark'] .dash-look-card .MuiCardContent-root,
 [data-dashboard-look='on'] .dash-look-card .MuiCardContent-root,
+[data-theme='dark'] .dash-look-card .MuiFormHelperText-root,
 [data-dashboard-look='on'] .dash-look-card .MuiFormHelperText-root {
   color: #ffffff !important;
 }
 
+[data-theme='dark'] .dash-look-card svg text,
 [data-dashboard-look='on'] .dash-look-card svg text,
+[data-theme='dark'] .MuiCard-root svg text,
 [data-dashboard-look='on'] .MuiCard-root svg text {
   fill: #ffffff !important;
 }
 
-/* Dialogs/menus continuam legíveis (não transparentes) */
+/* Dialogs/menus continuam legíveis */
+[data-theme='dark'] .MuiDialog-paper,
 [data-dashboard-look='on'] .MuiDialog-paper,
+[data-theme='dark'] .MuiMenu-paper,
 [data-dashboard-look='on'] .MuiMenu-paper,
+[data-theme='dark'] .MuiPopover-paper,
 [data-dashboard-look='on'] .MuiPopover-paper {
   background: rgba(10, 24, 18, 0.94) !important;
   background-color: rgba(10, 24, 18, 0.94) !important;

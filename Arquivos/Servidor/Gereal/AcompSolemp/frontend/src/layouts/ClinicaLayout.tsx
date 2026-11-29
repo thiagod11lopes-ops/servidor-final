@@ -4,15 +4,23 @@ import { Outlet } from 'react-router-dom'
 import { ClinicaSidebar, CLINICA_DRAWER_WIDTH } from './ClinicaSidebar'
 import { ClinicaTopBar } from './ClinicaTopBar'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
+import { useThemeMode } from '@/contexts/ThemeContext'
 import { useSidebarRail } from '@/layouts/sidebarRail'
 
 export function ClinicaLayout({ children }: { children?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const { demoBannerHeight } = usePortalPaths()
   const { width } = useSidebarRail(CLINICA_DRAWER_WIDTH)
+  const { dashboardLook } = useThemeMode()
 
   return (
-    <Box sx={{ display: 'flex', minHeight: '100vh' }}>
+    <Box
+      sx={{
+        display: 'flex',
+        minHeight: '100vh',
+        bgcolor: dashboardLook ? 'transparent' : undefined,
+      }}
+    >
       <ClinicaTopBar onMenuClick={() => setMobileOpen(true)} />
       <ClinicaSidebar mobileOpen={mobileOpen} onClose={() => setMobileOpen(false)} />
       <Box
@@ -20,7 +28,8 @@ export function ClinicaLayout({ children }: { children?: ReactNode }) {
         sx={{
           flexGrow: 1,
           width: { md: `calc(100% - ${width}px)` },
-          bgcolor: 'background.default',
+          bgcolor: dashboardLook ? 'transparent' : 'background.default',
+          color: 'text.primary',
           pt: `${demoBannerHeight}px`,
           transition: (theme) =>
             theme.transitions.create('width', {

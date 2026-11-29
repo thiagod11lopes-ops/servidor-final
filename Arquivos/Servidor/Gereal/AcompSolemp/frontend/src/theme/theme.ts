@@ -448,8 +448,11 @@ export const dashboardTheme = createTheme({
     ...buildComponentOverrides('dark'),
     MuiCssBaseline: {
       styleOverrides: {
+        html: {
+          backgroundColor: dashboardLookTokens.bgSolid,
+        },
         body: {
-          backgroundColor: dashboardLookTokens.bg,
+          backgroundColor: dashboardLookTokens.bgSolid,
           backgroundImage: getDashboardGradientBg(
             typeof import.meta !== 'undefined' && import.meta.env?.BASE_URL
               ? String(import.meta.env.BASE_URL)
@@ -463,6 +466,7 @@ export const dashboardTheme = createTheme({
         },
         '#root': {
           minHeight: '100vh',
+          backgroundColor: 'transparent',
         },
         '::-webkit-scrollbar': {
           width: 8,

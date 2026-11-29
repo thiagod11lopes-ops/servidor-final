@@ -51,7 +51,9 @@ export const premiumLightTokens = {
  * com tipografia branca legível.
  */
 export const dashboardLookTokens = {
-  bg: '#07110e',
+  /** Fallback atrás da floresta (não deve cobrir a imagem) */
+  bg: 'transparent',
+  bgSolid: '#07110e',
   bgElevated: 'rgba(8, 20, 15, 0.55)',
   /** Cards de conteúdo: totalmente transparentes */
   card: 'transparent',
