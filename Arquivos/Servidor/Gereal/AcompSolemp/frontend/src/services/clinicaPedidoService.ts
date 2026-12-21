@@ -364,7 +364,12 @@ export const clinicaPedidoService = {
     notifySetoresEtapasAtivas(data, pedido.id)
     saveAppData(data)
     if (useCloudAppDataSync()) {
-      await flushSupabaseAppDataSync()
+      try {
+        await flushSupabaseAppDataSync()
+      } catch (error) {
+        // Pedido já está gravado localmente; o envio da planilha refaz o flush em seguida.
+        console.warn('[AcompOPMS] Pedido criado localmente; sync com a nuvem pendente:', error)
+      }
     }
     requestDadosCsvExport()
     const enriched = enrichPedido(pedido, getContext(data))

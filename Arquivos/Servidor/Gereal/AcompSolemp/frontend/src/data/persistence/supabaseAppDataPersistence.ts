@@ -91,6 +91,22 @@ export async function saveAppDataToSupabase(
     }
   }
 
+  if (!id && !isImpersonationSession()) {
+    // Sessão HNMD pode ainda estar carregando o perfil: tenta de novo antes de falhar.
+    for (let attempt = 0; attempt < 5 && !id; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      try {
+        const profileTenantId = await resolveAuthProfileTenantId()
+        if (profileTenantId) {
+          id = profileTenantId
+          setTenantId(profileTenantId)
+        }
+      } catch {
+        // tenta novamente
+      }
+    }
+  }
+
   if (!id) {
     throw new Error('Tenant não definido para salvar AppData no Supabase.')
   }

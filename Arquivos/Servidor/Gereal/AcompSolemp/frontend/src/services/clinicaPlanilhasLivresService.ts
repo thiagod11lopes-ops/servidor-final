@@ -101,6 +101,8 @@ function syncPlanilhasToServer(): void {
   if (!useCloudAppDataSync()) return
   void (async () => {
     try {
+      const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
+      await ensureTenantIdForSync()
       const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
       await flushSupabaseAppDataSync()
     } catch (error) {

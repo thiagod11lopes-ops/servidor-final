@@ -1504,6 +1504,10 @@ export default function ClinicaNovoPedidoPage() {
 
     setIsEnviando(true)
     try {
+      // HNMD às vezes entra sem tenant: garante antes de criar/sincronizar o pedido.
+      const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
+      await ensureTenantIdForSync()
+
       const rowIds = [
         ...imhSelecionadas.map((l) => l.id),
         ...divSelecionadas.map((l) => l.id),
@@ -1567,6 +1571,7 @@ export default function ClinicaNovoPedidoPage() {
 
       // Garante que planilha + anexos subam à nuvem para o próximo setor da timeline.
       let syncAnexosFalhou = false
+      let syncNuvemFalhou = false
       try {
         const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
         await flushSupabaseAppDataSync()
@@ -1574,6 +1579,7 @@ export default function ClinicaNovoPedidoPage() {
         await flushSupabaseAppDataSync()
       } catch (error) {
         console.error('[AcompOPMS] Falha ao sincronizar planilha/anexos:', error)
+        syncNuvemFalhou = true
         syncAnexosFalhou = anexosParaEnviar.length > 0
       }
 
@@ -1630,17 +1636,21 @@ export default function ClinicaNovoPedidoPage() {
       void clearEnvioAnexosDraft(resolvedClinicaId)
       setFeedback({
         open: true,
-        severity: syncAnexosFalhou ? 'error' : 'success',
+        severity: syncAnexosFalhou || syncNuvemFalhou ? 'error' : 'success',
         message: syncAnexosFalhou
           ? `${partes.join(' · ')}. Atenção: anexos podem não ter sincronizado — verifique o Storage no Supabase.`
-          : `${partes.join(' · ')}.`,
+          : syncNuvemFalhou
+            ? `${partes.join(' · ')}. Atenção: o pedido foi criado, mas a sincronização com o servidor falhou — a próxima ação tenta enviar de novo.`
+            : `${partes.join(' · ')}.`,
       })
       navigatePortal(`/clinica/timeline/${pedidoId}`)
-    } catch {
+    } catch (error) {
+      console.error('[AcompOPMS] Erro ao enviar planilhas:', error)
+      const detalhe = error instanceof Error && error.message ? ` (${error.message})` : ''
       setFeedback({
         open: true,
         severity: 'error',
-        message: 'Erro ao enviar planilhas. Tente novamente.',
+        message: `Erro ao enviar planilhas${detalhe}. Tente novamente.`,
       })
     } finally {
       setIsEnviando(false)
