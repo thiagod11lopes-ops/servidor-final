@@ -124,9 +124,30 @@ function readDemoMode(): DemoModeState | null {
   }
 }
 
+/**
+ * Gestor "convidado" da Demonstração: vale só na aba atual (sessionStorage) e só nas
+ * rotas /gestor/demo/*. Não é gravado como sessão de gestor, não tem token de Supabase
+ * e nunca libera o portal real nem os dados da nuvem.
+ */
+const DEMO_GUEST_KEY = 'acomp:auth-demo-guest'
+
+function readDemoGuest(): AuthUser | null {
+  if (typeof sessionStorage === 'undefined') return null
+  const stored = sessionStorage.getItem(DEMO_GUEST_KEY)
+  if (!stored) return null
+  try {
+    return JSON.parse(stored) as AuthUser
+  } catch {
+    return null
+  }
+}
+
 function writeDemoMode(state: DemoModeState | null): void {
   if (state) sessionStorage.setItem(DEMO_MODE_KEY, JSON.stringify(state))
-  else sessionStorage.removeItem(DEMO_MODE_KEY)
+  else {
+    sessionStorage.removeItem(DEMO_MODE_KEY)
+    sessionStorage.removeItem(DEMO_GUEST_KEY)
+  }
   storageRemove(DEMO_MODE_KEY)
 }
 
@@ -1207,6 +1228,33 @@ export const authService = {
     return readDemoMode()
   },
 
+  /** Gestor convidado da Demonstração (somente nesta aba; não é sessão real). */
+  getDemoGuestUser(): AuthUser | null {
+    return readDemoGuest()
+  },
+
+  /** Cria o gestor convidado da demo quando não há login de gestor (sem senha). */
+  ensureDemoGuestUser(): AuthUser {
+    const existing = readDemoGuest()
+    if (existing) return existing
+    const guest: AuthUser = {
+      id: 'demo-guest-gestor',
+      nome: 'Demonstração',
+      posto: '',
+      graduacao: '',
+      login: 'demo',
+      email: null,
+      perfil: 'GESTOR',
+      perfis: ['GESTOR'],
+      clinicaId: null,
+      setorNome: null,
+      ativo: true,
+      token: `demo-guest-${Date.now()}`,
+    }
+    sessionStorage.setItem(DEMO_GUEST_KEY, JSON.stringify(guest))
+    return guest
+  },
+
   getImpersonation(): ImpersonationState | null {
     return readImpersonation()
   },
@@ -1350,9 +1398,9 @@ export const authService = {
     userId: string,
     tabTitle?: string,
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string; tabTitle?: string }> {
-    const gestor = this.getGestorUser()
+    const gestor = this.getGestorUser() ?? this.getDemoGuestUser()
     if (!gestor) {
-      throw new Error('Faça login como gestor para usar a demonstração')
+      throw new Error('Não foi possível iniciar a demonstração')
     }
 
     const user = await ensureDemoUserById(userId)
@@ -1377,9 +1425,9 @@ export const authService = {
   async startDemoGestorOverview(
     tabTitle?: string,
   ): Promise<{ authUser: AuthUser; portal: Portal; route: string; tabTitle?: string }> {
-    const gestor = this.getGestorUser()
+    const gestor = this.getGestorUser() ?? this.getDemoGuestUser()
     if (!gestor) {
-      throw new Error('Faça login como gestor para usar a demonstração')
+      throw new Error('Não foi possível iniciar a demonstração')
     }
 
     await initDemoAppData()

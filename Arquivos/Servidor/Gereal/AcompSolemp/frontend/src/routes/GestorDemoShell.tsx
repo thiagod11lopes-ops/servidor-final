@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
+import { authService } from '@/services/authService'
 import { DemoRouteProvider } from '@/contexts/DemoRouteContext'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { DemoModeBanner } from '@/components/gestor/DemoModeBanner'
@@ -50,7 +51,8 @@ export function GestorDemoShell() {
 
   if (isLoading) return <LoadingSpinner />
 
-  if (!gestorUser) {
+  // Demonstração não exige login: o gestor convidado da aba também entra.
+  if (!gestorUser && !authService.getDemoGuestUser()) {
     return <Navigate to="/login" replace />
   }
 

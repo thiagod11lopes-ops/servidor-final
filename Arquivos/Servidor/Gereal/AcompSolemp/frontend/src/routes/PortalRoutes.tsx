@@ -15,7 +15,11 @@ export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   const location = useLocation()
   const isSupabase = useSupabaseDataSource()
   const isDemoRoute = location.pathname.startsWith('/gestor/demo')
-  const user = gestorUser ?? authService.getGestorUser()
+  // Demonstração (/gestor/demo/*) não exige login: aceita o gestor convidado da aba.
+  const user =
+    gestorUser ??
+    authService.getGestorUser() ??
+    (isDemoRoute ? authService.getDemoGuestUser() : null)
 
   useEffect(() => {
     if (!isSupabase || !user || isDemoRoute) return
@@ -23,6 +27,10 @@ export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   }, [isSupabase, user, isDemoRoute])
 
   if (isLoading) return <LoadingSpinner />
+
+  // A página de entrada da demonstração cria o gestor convidado da aba (sem login).
+  const isDemoEntry = location.pathname.startsWith('/gestor/demo/entrar')
+  if (isDemoEntry) return <>{children}</>
 
   if (!user || !canAccessGestorRoute(user.perfil)) {
     return <Navigate to="/login" state={{ from: location }} replace />

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { Alert, Box } from '@mui/material'
 import { useAuth } from '@/contexts/AuthContext'
+import { authService } from '@/services/authService'
 import {
   DEMO_GESTOR_OVERVIEW_USER_ID,
   ensureDemoExampleCadastros,
@@ -12,17 +13,20 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 export default function DemoEntryPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
-  const { startDemo, startDemoGestorOverview, gestorUser, isLoading } = useAuth()
+  const { startDemo, startDemoGestorOverview, isLoading } = useAuth()
   const [erro, setErro] = useState('')
 
   const userId = params.get('userId')
   const titulo = params.get('titulo')
 
   useEffect(() => {
-    if (isLoading || !gestorUser || !userId) return
+    if (isLoading || !userId) return
 
     void (async () => {
       try {
+        // Demonstração não exige login: sem sessão de gestor, usa o convidado local da aba.
+        if (!authService.getGestorUser()) authService.ensureDemoGuestUser()
+
         if (userId === DEMO_GESTOR_OVERVIEW_USER_ID) {
           const { route } = await startDemoGestorOverview(titulo ?? undefined)
           if (titulo) document.title = titulo
@@ -41,10 +45,9 @@ export default function DemoEntryPage() {
         )
       }
     })()
-  }, [gestorUser, isLoading, navigate, startDemo, startDemoGestorOverview, titulo, userId])
+  }, [isLoading, navigate, startDemo, startDemoGestorOverview, titulo, userId])
 
   if (isLoading) return <LoadingSpinner />
-  if (!gestorUser) return <Navigate to="/login" replace />
   if (!userId) return <Navigate to="/gestor/dashboard" replace />
 
   if (erro) {

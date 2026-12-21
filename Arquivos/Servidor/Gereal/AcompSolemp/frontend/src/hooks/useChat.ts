@@ -19,8 +19,8 @@ function invalidateChat(
 }
 
 export function useActiveChatUser(): User | null {
-  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser } = useAuth()
-  return gestorUser ?? clinicaUser ?? ordenadorUser ?? financeiroUser ?? null
+  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser, demoMode } = useAuth()
+  return gestorUser ?? clinicaUser ?? ordenadorUser ?? financeiroUser ?? demoMode?.authUser ?? null
 }
 
 export function useChatUnreadCount() {

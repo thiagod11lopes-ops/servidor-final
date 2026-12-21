@@ -362,9 +362,12 @@ export function useAuth() {
 }
 
 export function useGestorAuth() {
-  const { gestorUser, isLoading, login, registerGestor, logout } = useAuth()
+  const { gestorUser, demoMode, isLoading, login, registerGestor, logout } = useAuth()
+  const { isDemo } = usePortalPaths()
+  // Demonstração sem login: o gestor convidado vem do modo demo (nunca fora de /gestor/demo/*).
+  const demoGestor = isDemo && demoMode?.portal === 'gestor' ? demoMode.authUser : null
   return {
-    user: gestorUser,
+    user: gestorUser ?? demoGestor,
     isLoading,
     login: (credentials: LoginCredentials) => login(credentials, 'gestor'),
     register: (credentials: LoginCredentials) => registerGestor(credentials),
