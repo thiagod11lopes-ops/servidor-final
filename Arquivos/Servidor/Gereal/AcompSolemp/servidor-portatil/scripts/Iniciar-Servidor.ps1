@@ -76,6 +76,7 @@ Write-Host "==> Garantindo schema AcompOPMS / planilhas_livres..."
 try {
   . "$PSScriptRoot\Gestor-Config.ps1"
   Ensure-AcompCoreSchema
+  Ensure-HnmdMemberProfileSchema
   Ensure-PlanilhasLivresSchema
   Ensure-RestantesSchema
   Ensure-AppStateScopedWriteSchema

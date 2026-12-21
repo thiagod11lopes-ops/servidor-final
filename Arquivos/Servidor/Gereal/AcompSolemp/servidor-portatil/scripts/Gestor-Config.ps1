@@ -161,6 +161,30 @@ function Ensure-PlanilhasLivresSchema {
   }
 }
 
+# Garante a RPC ensure_hnmd_member_profile (vinculo perfil/tenant dos setores HNMD).
+# Sem ela o setor entra sem tenant e nada sobe para o servidor ("Tenant nao definido").
+# Roda sempre que o servidor inicia, mesmo com o schema core ja existente.
+function Ensure-HnmdMemberProfileSchema {
+  try {
+    $hit = @(Invoke-SupabaseSql "SELECT to_regprocedure('public.ensure_hnmd_member_profile(text,text)') IS NOT NULL;")
+    if ($hit.Count -gt 0 -and ($hit[0] -match 't')) { return }
+  } catch { }
+
+  $mig = Get-SupabaseMigrationPath 'migration_ensure_hnmd_member_profile.sql'
+  if (-not $mig) {
+    Write-Host 'Aviso: migration_ensure_hnmd_member_profile.sql nao encontrada'
+    return
+  }
+  try {
+    $sql = [System.IO.File]::ReadAllText($mig, [System.Text.UTF8Encoding]::new($false))
+    [void](Invoke-SupabaseSql $sql)
+    Write-Host 'Schema HNMD: aplicado migration_ensure_hnmd_member_profile.sql'
+    try { [void](Invoke-SupabaseSql "NOTIFY pgrst, 'reload schema';") } catch { }
+  } catch {
+    Write-Host ("Aviso: falha ao aplicar migration_ensure_hnmd_member_profile.sql: {0}" -f $_.Exception.Message)
+  }
+}
+
 # Garante merge scoped no save_app_state (setor nao sobrescreve config sensivel).
 function Ensure-AppStateScopedWriteSchema {
   $mig = Get-SupabaseMigrationPath 'migration_app_state_scoped_write.sql'
