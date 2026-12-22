@@ -33,6 +33,7 @@ import {
   useCreateClinicaPedido,
   useClinicaPedidos,
 } from '@/hooks/useClinicaPedidos'
+import { usePlanilhaDuplicidade } from '@/hooks/usePlanilhaDuplicidade'
 import { ConmedEscolherAbaModal } from '@/components/clinica/ConmedEscolherAbaModal'
 import { DivMaterialForm } from '@/components/clinica/DivMaterialForm'
 import { ImhAbaForm } from '@/components/clinica/ImhAbaForm'
@@ -191,6 +192,7 @@ export default function ClinicaNovoPedidoPage() {
   const { data: pedidos = [] } = useClinicaPedidos()
   const createPedido = useCreateClinicaPedido()
   const adicionarFluxo = useAdicionarFluxoParalelo()
+  const { confirmarEnvio: confirmarEnvioSemRepeticao, duplicidadeModal } = usePlanilhaDuplicidade()
   const clinicaLogada =
     clinicas.find((c) => c.id === clinicaId) ||
     (user?.setorNome
@@ -1502,6 +1504,15 @@ export default function ClinicaNovoPedidoPage() {
       return
     }
 
+    // Linhas idênticas a envios anteriores desta clínica: avisa (Cancelar / Enviar mesmo assim).
+    const seguirComEnvio = await confirmarEnvioSemRepeticao({
+      clinicaId: resolvedClinicaId,
+      ignorarPedidoId: corrigirPedidoId,
+      imhAba: imhSelecionadas,
+      divMaterial: divSelecionadas,
+    })
+    if (!seguirComEnvio) return
+
     setIsEnviando(true)
     try {
       // HNMD às vezes entra sem tenant: garante antes de criar/sincronizar o pedido.
@@ -2004,6 +2015,8 @@ export default function ClinicaNovoPedidoPage() {
         onAdicionarAnexos={() => void handleAdicionarAnexosNoEnvio()}
         onRemoverAnexo={handleRemoverAnexoEnvio}
       />
+
+      {duplicidadeModal}
 
       <PlanilhaApagarModal
         open={apagarOpen}

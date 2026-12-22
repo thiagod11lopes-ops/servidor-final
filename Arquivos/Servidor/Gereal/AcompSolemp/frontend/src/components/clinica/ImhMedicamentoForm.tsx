@@ -38,6 +38,7 @@ import { useClinicaAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { useClinicas } from '@/hooks/useCadastros'
 import { useCreateClinicaPedido, useClinicaPedidos, useReabrirFluxoImh } from '@/hooks/useClinicaPedidos'
+import { usePlanilhaDuplicidade } from '@/hooks/usePlanilhaDuplicidade'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import {
   createEmptyImhMedicamentoLinha,
@@ -253,6 +254,7 @@ export function ImhMedicamentoForm({
   const { data: pedidos = [] } = useClinicaPedidos()
   const createPedido = useCreateClinicaPedido()
   const reabrirImh = useReabrirFluxoImh()
+  const { confirmarEnvio: confirmarEnvioSemRepeticao, duplicidadeModal } = usePlanilhaDuplicidade()
   const clinicaLogada = clinicas.find((c) => c.id === clinicaId)
   const catalog = useMemo(() => getMedicamentosPrecosCatalog(), [])
   /** Select do ITEM (PME): apenas medicamentos cadastrados na aba Lista de Medicamentos. */
@@ -537,6 +539,14 @@ export function ImhMedicamentoForm({
       })
       return
     }
+
+    // Linhas idênticas a envios anteriores desta clínica: avisa (Cancelar / Enviar mesmo assim).
+    const seguirComEnvio = await confirmarEnvioSemRepeticao({
+      clinicaId,
+      ignorarPedidoId: corrigirPedidoId,
+      imhMedicamento: selecionadas,
+    })
+    if (!seguirComEnvio) return
 
     setIsEnviando(true)
     try {
@@ -1639,6 +1649,7 @@ export function ImhMedicamentoForm({
           </Alert>
         </Snackbar>
 
+        {duplicidadeModal}
     </Box>
   )
 }
