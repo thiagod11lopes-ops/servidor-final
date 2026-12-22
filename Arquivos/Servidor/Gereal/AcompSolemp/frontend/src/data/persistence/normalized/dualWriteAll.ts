@@ -16,9 +16,11 @@ export async function dualWriteNormalizedDomains(
   data: AppData,
   options: DualWriteNormalizedOptions = {},
 ): Promise<void> {
+  // Anexos dependem do pedido já gravado (regra por perfil/clínica no servidor): vêm depois dos pedidos.
+  const pedidosDone = dualWritePedidos(data)
   await Promise.all([
-    dualWritePedidos(data),
-    dualWriteAnexos(data),
+    pedidosDone,
+    pedidosDone.then(() => dualWriteAnexos(data)),
     ...(options.skipSqlAlreadyWritten
       ? []
       : [

@@ -196,6 +196,15 @@ export async function saveRowsWithRev(
           continue
         }
 
+        if (res.status === 'denied') {
+          // Regra de perfil/clínica no servidor: não é conflito de versão (repetir não adianta).
+          result.failed.set(item.id, {
+            message: 'Sem permissão para gravar este registro com o seu perfil',
+            conflict: false,
+          })
+          continue
+        }
+
         // Conflito: outra estação gravou depois da versão que conheço.
         const theirsRev = toRev(res.rev) ?? 0
         if (res.data == null || theirsRev === 0) {

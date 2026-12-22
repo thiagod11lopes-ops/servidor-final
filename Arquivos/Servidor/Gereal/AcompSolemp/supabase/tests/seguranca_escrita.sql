@@ -45,6 +45,9 @@ values ('ffffffff-0000-0000-0000-000000000001','W-A','eeeeeeee-0000-0000-0000-00
 insert into public.profiles (id, tenant_id, app_user_id, email, perfil) values
  ('eeeeeeee-0000-0000-0000-000000000001','ffffffff-0000-0000-0000-000000000001','owner-w','gestor-w@example.invalid','GESTOR'),
  ('eeeeeeee-0000-0000-0000-000000000002','ffffffff-0000-0000-0000-000000000001','membro-w','membro-w@example.invalid','CLINICA');
+-- passo 8: a clínica do membro vem do email_access (fonte confiável)
+insert into public.email_access (email, tenant_id, app_user_id, perfil, clinica_id)
+values ('membro-w@example.invalid','ffffffff-0000-0000-0000-000000000001','membro-w','CLINICA','c1');
 
 create or replace function pg_temp.as_user(p_uid uuid, p_email text) returns void language plpgsql as $$
 begin
@@ -100,12 +103,12 @@ begin
   set local role authenticated;
 
   perform public.sync_pedidos_from_appdata('ffffffff-0000-0000-0000-000000000001',
-    '[{"id":"p1","x":1}]'::jsonb, '{"p1":{"a":1}}'::jsonb);
+    '[{"id":"p1","x":1,"clinicaId":"c1"}]'::jsonb, '{"p1":{"a":1}}'::jsonb);
   select count(*) into v_n from public.pedidos where tenant_id = 'ffffffff-0000-0000-0000-000000000001';
   insert into t_res values ('rpc: sync_pedidos_from_appdata grava e SELECT le', v_n = 1);
 
-  perform public.sync_domain_rows_from_appdata('ffffffff-0000-0000-0000-000000000001','clinicas','[{"id":"c1","data":{"nome":"X"}}]'::jsonb);
-  select count(*) into v_n from public.clinicas where tenant_id = 'ffffffff-0000-0000-0000-000000000001';
+  perform public.sync_domain_rows_from_appdata('ffffffff-0000-0000-0000-000000000001','notificacoes','[{"id":"c1","data":{"nome":"X"}}]'::jsonb);
+  select count(*) into v_n from public.notificacoes where tenant_id = 'ffffffff-0000-0000-0000-000000000001';
   insert into t_res values ('rpc: sync_domain_rows_from_appdata grava', v_n = 1);
 
   select r.result_status, r.result_rev into v_status, v_rev

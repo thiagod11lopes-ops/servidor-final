@@ -6,6 +6,7 @@ let rpcCalls = 0
 /** Simula outra estação gravando entre a minha leitura e a minha gravação. */
 let beforeSave: ((attempt: number) => void) | null = null
 let missingRpc = false
+const deniedIds = new Set<string>()
 
 vi.mock('@/supabase/client', () => ({
   getSupabaseClient: () => ({
@@ -19,6 +20,7 @@ vi.mock('@/supabase/client', () => ({
       beforeSave?.(rpcCalls)
       const out = args.p_rows.map((row) => {
         const key = `${args.p_table}:${row.id}`
+        if (deniedIds.has(row.id)) return { row_id: row.id, status: 'denied', rev: 0, data: null }
         const cur = server.get(key)
         if (!cur) {
           if ((row.base_rev ?? 0) > 0) return { row_id: row.id, status: 'conflict', rev: 0, data: null }
@@ -56,6 +58,7 @@ beforeEach(() => {
   rpcCalls = 0
   beforeSave = null
   missingRpc = false
+  deniedIds.clear()
   resetRowRevRegistry()
 })
 
@@ -126,6 +129,18 @@ describe('saveRowsWithRev', () => {
     const out = await saveRowsWithRev(T, 'clinicas', [{ id: 'c1', data: { nome: 'minha' } }])
     expect(out.failed.size).toBe(0)
     expect(out.calls).toBe(2)
+  })
+
+  it('linha negada pelo servidor (perfil): falha sem virar conflito e sem repetir', async () => {
+    deniedIds.add('p1')
+    const out = await saveRowsWithRev(T, 'pedidos', [
+      { id: 'p1', data: { a: 1 } },
+      { id: 'p2', data: { a: 1 } },
+    ])
+    expect(out.calls).toBe(1)
+    expect(out.failed.get('p1')).toMatchObject({ conflict: false })
+    expect(out.confirmed.has('p2')).toBe(true)
+    expect(out.confirmed.has('p1')).toBe(false)
   })
 
   it('servidor sem a RPC: marca unsupported (chamador usa o caminho antigo)', async () => {

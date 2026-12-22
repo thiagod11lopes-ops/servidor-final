@@ -15,8 +15,8 @@ insert into public.tenants (id, org_code, owner_user_id, owner_email)
 values ('cccccccc-0000-0000-0000-000000000001','R-A','dddddddd-0000-0000-0000-000000000001','gestor-r@example.invalid');
 insert into public.profiles (id, tenant_id, app_user_id, email, perfil) values
  ('dddddddd-0000-0000-0000-000000000001','cccccccc-0000-0000-0000-000000000001','owner-r','gestor-r@example.invalid','GESTOR'),
- ('dddddddd-0000-0000-0000-000000000002','cccccccc-0000-0000-0000-000000000001','a-r','sessao-a@example.invalid','CLINICA'),
- ('dddddddd-0000-0000-0000-000000000003','cccccccc-0000-0000-0000-000000000001','b-r','sessao-b@example.invalid','CLINICA');
+ ('dddddddd-0000-0000-0000-000000000002','cccccccc-0000-0000-0000-000000000001','a-r','sessao-a@example.invalid','ADMINISTRADOR'),
+ ('dddddddd-0000-0000-0000-000000000003','cccccccc-0000-0000-0000-000000000001','b-r','sessao-b@example.invalid','ADMINISTRADOR');
 
 create or replace function pg_temp.as_user(p_uid uuid, p_email text) returns void language plpgsql as $$
 begin
