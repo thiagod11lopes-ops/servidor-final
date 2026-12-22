@@ -42,8 +42,9 @@ export async function dualWriteAppKv(data: AppData): Promise<void> {
 
   try {
     const client = getSupabaseClient()
-    const { error } = await client.from('app_kv').upsert(rows, {
-      onConflict: 'tenant_id,key',
+    const { error } = await client.rpc('sync_app_kv_from_appdata', {
+      p_tenant_id: tenantId,
+      p_rows: rows.map((row) => ({ key: row.key, data: row.data })),
     })
     if (error) {
       console.warn('[AcompOPMS] dual-write app_kv:', error.message)

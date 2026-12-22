@@ -7,6 +7,7 @@ type Row = { clinica_id: string; data: ClinicaPlanilhasLivresState; rev: number 
 const server = new Map<string, Row>()
 const rpcCalls: Array<{ fn: string; clinica?: string; baseRev?: number }> = []
 let failNetwork = false
+let missingSaveRpc = false
 
 vi.mock('@/config/dataSource', () => ({
   isDemoDataSession: () => false,
@@ -31,6 +32,14 @@ vi.mock('@/supabase/client', () => ({
       if (fn === 'fetch_planilha_livre_for_clinica') {
         const row = server.get(String(args.p_clinica_id))
         return { data: row ? [row] : [], error: null }
+      }
+      if (fn === 'delete_planilha_livre_for_clinica') {
+        rpcCalls.push({ fn, clinica: String(args.p_clinica_id) })
+        server.delete(String(args.p_clinica_id))
+        return { data: null, error: null }
+      }
+      if (fn === 'save_planilha_livre_for_clinica' && missingSaveRpc) {
+        return { data: null, error: { message: 'Could not find the function public.save_planilha_livre_for_clinica (PGRST202)' } }
       }
       if (fn === 'save_planilha_livre_for_clinica') {
         const clinica = String(args.p_clinica_id)
@@ -60,6 +69,7 @@ vi.mock('@/supabase/client', () => ({
 }))
 
 import {
+  deletePlanilhaLivresForClinica,
   dualWritePlanilhasLivres,
   mergePlanilhasLivresFromNormalized,
   resetPlanilhasLivresServerSnapshots,
@@ -89,9 +99,30 @@ beforeEach(() => {
   server.clear()
   rpcCalls.length = 0
   failNetwork = false
+  missingSaveRpc = false
   resetPlanilhasLivresServerSnapshots()
   resetUnchangedWriteGuards()
   clearPlanilhasSyncFailures()
+})
+
+describe('escrita só por RPC (sem gravação direta na tabela)', () => {
+  it('RPC de gravação ausente: falha com mensagem, sem tentar upsert direto', async () => {
+    missingSaveRpc = true
+    const a = planilha([['1', 1]], '2026-01-01T10:00:00.000Z')
+    // O mock de from() não tem upsert/delete: qualquer gravação direta lançaria TypeError.
+    const result = await dualWritePlanilhasLivres(dataWith({ A: a }))
+    expect(result.ok).toBe(false)
+    expect(result.failed.A).toMatch(/migration_planilhas_livres_rev/)
+    expect(server.size).toBe(0)
+  })
+
+  it('exclusão da clínica usa a RPC delete_planilha_livre_for_clinica', async () => {
+    const a = planilha([['1', 1]], '2026-01-01T10:00:00.000Z')
+    server.set('A', { clinica_id: 'A', data: a, rev: 1 })
+    expect(await deletePlanilhaLivresForClinica('A')).toBe(true)
+    expect(rpcCalls).toContainEqual({ fn: 'delete_planilha_livre_for_clinica', clinica: 'A' })
+    expect(server.has('A')).toBe(false)
+  })
 })
 
 describe('dualWritePlanilhasLivres', () => {

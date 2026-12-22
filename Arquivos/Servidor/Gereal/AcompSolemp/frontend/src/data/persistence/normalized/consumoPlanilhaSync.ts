@@ -73,8 +73,9 @@ export async function dualWriteConsumoPlanilha(data: AppData): Promise<void> {
     )
     if (guard.skip) return
 
-    const { error } = await client.from('consumo_planilha').upsert(rows, {
-      onConflict: 'tenant_id,clinica_id',
+    const { error } = await client.rpc('sync_consumo_planilha_from_appdata', {
+      p_tenant_id: tenantId,
+      p_rows: rows.map((row) => ({ clinica_id: row.clinica_id, data: row.data })),
     })
     if (error) {
       console.warn('[AcompOPMS] dual-write consumo_planilha:', error.message)

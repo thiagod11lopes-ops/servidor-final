@@ -196,8 +196,12 @@ async function writeClinicaConditional(
 
     if (error) {
       if (isMissingRpcError(error.message)) {
+        // Sem gravação direta na tabela (revogada no banco): a migration é obrigatória.
         conditionalRpcMissing = true
-        return writeClinicaLegacy(tenantId, clinicaId, current, current !== initial)
+        return {
+          ok: false,
+          message: 'Servidor sem a RPC save_planilha_livre_for_clinica (aplique migration_planilhas_livres_rev.sql)',
+        }
       }
       return { ok: false, message: error.message }
     }
@@ -227,23 +231,6 @@ async function writeClinicaConditional(
   }
 
   return { ok: false, message: 'Conflito de versão persistente ao gravar a planilha' }
-}
-
-/** Servidor sem a migration de rev: upsert antigo (sem proteção de versão). */
-async function writeClinicaLegacy(
-  tenantId: string,
-  clinicaId: string,
-  state: ClinicaPlanilhasLivresState,
-  changed: boolean,
-): Promise<WriteOutcome> {
-  const { error } = await getSupabaseClient()
-    .from('planilhas_livres')
-    .upsert(
-      [{ tenant_id: tenantId, clinica_id: clinicaId, data: state, updated_at: new Date().toISOString() }],
-      { onConflict: 'tenant_id,clinica_id' },
-    )
-  if (error) return { ok: false, message: error.message }
-  return { ok: true, state, changed }
 }
 
 /**
@@ -317,11 +304,10 @@ export async function deletePlanilhaLivresForClinica(clinicaId: string): Promise
   if (!tenantId || !clinicaId) return true
   try {
     const client = getSupabaseClient()
-    const { error } = await client
-      .from('planilhas_livres')
-      .delete()
-      .eq('tenant_id', tenantId)
-      .eq('clinica_id', clinicaId)
+    const { error } = await client.rpc('delete_planilha_livre_for_clinica', {
+      p_tenant_id: tenantId,
+      p_clinica_id: clinicaId,
+    })
     if (error) {
       console.warn('[AcompOPMS] delete planilhas_livres:', error.message)
       markPlanilhaSyncFailed(clinicaId, error.message)

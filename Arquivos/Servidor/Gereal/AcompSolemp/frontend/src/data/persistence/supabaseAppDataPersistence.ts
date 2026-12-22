@@ -247,49 +247,8 @@ export async function saveAppDataToSupabase(
     return
   }
 
-  // Fallback enquanto a migration não foi aplicada no projeto.
-  if (/could not find the function|does not exist|PGRST202/i.test(rpcError.message)) {
-    // Sem RPC não há merge no servidor: só aqui o setor (não admin) baixa o estado remoto
-    // para o merge de segurança (o caminho normal não faz mais esse download antes de salvar).
-    let payloadToWrite = payload
-    try {
-      let isAdminWriter = isImpersonationSession()
-      if (!isAdminWriter) {
-        const meta = await resolveAuthProfileMeta()
-        const { isAppStateAdminPerfil } = await import('@/data/persistence/appStateScopedMerge')
-        isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
-      }
-      if (!isAdminWriter) {
-        const existingSnap = await loadAppDataFromSupabase(id)
-        if (existingSnap?.payloadObject ?? existingSnap?.payload) {
-          const { mergeAppStatePayloadForRole } = await import(
-            '@/data/persistence/appStateScopedMerge'
-          )
-          payloadToWrite = mergeAppStatePayloadForRole(
-            (existingSnap.payloadObject ?? JSON.parse(existingSnap.payload)) as AppData,
-            payload,
-            false,
-          )
-        }
-      }
-    } catch {
-      // Sem estado prévio / meta: grava o payload como está (comportamento anterior).
-    }
-    const { error } = await client.from('app_state').upsert(
-      {
-        tenant_id: id,
-        version: snapshot.version,
-        payload: payloadToWrite,
-        updated_at: snapshot.updatedAt,
-      },
-      { onConflict: 'tenant_id' },
-    )
-    if (error) throw new Error(error.message)
-    await domainsWrite
-    confirmSent()
-    return
-  }
-
+  // Sem RPC o servidor não aplica o merge por papel nem a checagem de permissão: não há gravação direta
+  // em app_state (a escrita direta foi revogada no banco). Aplique supabase/migration_app_state_scoped_write.sql.
   throw new Error(rpcError.message)
 }
 
