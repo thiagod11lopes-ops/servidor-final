@@ -410,6 +410,11 @@ function Normalize-HnmdAccessCode([string]$Raw) {
 }
 
 function Get-UsuariosHnmdLists {
+  # -Public: visao para quem NAO tem sessao de admin do Dashboard (app na LAN via gateway).
+  #   Nunca expoe accessCode, authEmail, createdAt nem passwordMask.
+  #   userId (UUID do Auth) so aparece para quem ja definiu senha: o bate-papo precisa dele
+  #   e ele nao e credencial. Sem -Public (admin/uso interno) a resposta e a completa.
+  param([switch]$Public)
   $store = Read-UsuariosHnmdStore
   $sorted = Sort-UsuariosHnmd @($store.users)
   $cadastrados = @()
@@ -425,6 +430,25 @@ function Get-UsuariosHnmdLists {
     $hasAccessCode = $accessCode.Length -gt 0 -and -not $hasPassword
     $pessoaNome = Repair-Utf8Mojibake ([string]$u.nome)
     $nomeGuerra = Repair-Utf8Mojibake ([string]$u.nomeGuerra)
+    if ($Public) {
+      $cadastrados += [pscustomobject]@{
+        id              = [string]$u.id
+        nome            = $pessoaNome
+        nomeGuerra      = $nomeGuerra
+        displayNome     = if ($nomeGuerra) { $nomeGuerra } else { $pessoaNome }
+        postoGraduacao  = [string]$u.postoGraduacao
+        codigo          = [string]$u.codigo
+        setorNome       = [string]$u.setorNome
+        isGestor        = [bool]$u.isGestor
+        funcoes         = $funcoes
+        setorNumero     = [long](Get-HnmdSetorNumero ([string]$u.codigo))
+        hasPassword     = $hasPassword
+        # Apenas o indicador (bool); o codigo em si nunca sai na lista publica.
+        hasAccessCode   = $hasAccessCode
+        userId          = if ($hasPassword) { [string]$u.userId } else { '' }
+      }
+      continue
+    }
     $cadastrados += [pscustomobject]@{
       id              = [string]$u.id
       nome            = $pessoaNome

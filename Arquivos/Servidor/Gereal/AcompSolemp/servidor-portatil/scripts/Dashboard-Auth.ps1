@@ -53,6 +53,50 @@ function Test-DashboardPublicPath {
   return $false
 }
 
+function Get-DashboardClientIp {
+  # O listener do Dashboard escuta so em 127.0.0.1; a LAN chega pelo gateway nginx, que
+  # sobrescreve X-Real-IP com o IP real do cliente ($remote_addr). Por isso usamos X-Real-IP
+  # quando valido e, senao, o endereco da conexao. Nunca confie em IP vindo do corpo.
+  param([System.Net.HttpListenerRequest]$Req)
+  $real = ([string]$Req.Headers['X-Real-IP']).Trim()
+  $parsed = $null
+  if ($real -and [System.Net.IPAddress]::TryParse($real, [ref]$parsed)) {
+    return $parsed.ToString()
+  }
+  return [string]$Req.RemoteEndPoint.Address
+}
+
+function Test-DashboardRateLimit {
+  # Janela deslizante simples em memoria. Retorna $true se a chamada e permitida.
+  param(
+    [Parameter(Mandatory = $true)][string]$Key,
+    [int]$Max = 30,
+    [int]$WindowSec = 60
+  )
+  if (-not $script:DashboardRateBuckets) { $script:DashboardRateBuckets = @{} }
+  $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  $cut = $now - $WindowSec
+
+  # Limpeza ocasional para o mapa nao crescer indefinidamente.
+  if ($script:DashboardRateBuckets.Count -gt 500) {
+    foreach ($k in @($script:DashboardRateBuckets.Keys)) {
+      $alive = @($script:DashboardRateBuckets[$k] | Where-Object { $_ -gt $cut })
+      if ($alive.Count -eq 0) { $script:DashboardRateBuckets.Remove($k) } else { $script:DashboardRateBuckets[$k] = $alive }
+    }
+  }
+
+  $hits = @()
+  if ($script:DashboardRateBuckets.ContainsKey($Key)) {
+    $hits = @($script:DashboardRateBuckets[$Key] | Where-Object { $_ -gt $cut })
+  }
+  if ($hits.Count -ge $Max) {
+    $script:DashboardRateBuckets[$Key] = $hits
+    return $false
+  }
+  $script:DashboardRateBuckets[$Key] = @($hits + $now)
+  return $true
+}
+
 function Get-DashboardCookieValue {
   param([System.Net.HttpListenerRequest]$Req)
   $raw = [string]$Req.Headers['Cookie']

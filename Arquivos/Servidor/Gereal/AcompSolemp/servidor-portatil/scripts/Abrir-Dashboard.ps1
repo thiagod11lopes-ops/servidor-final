@@ -414,9 +414,10 @@ function Get-ContentType([string]$Path) {
 }
 
 function Set-CorsHeaders([System.Net.HttpListenerResponse]$Res) {
-  $Res.Headers['Access-Control-Allow-Origin'] = '*'
-  $Res.Headers['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
-  $Res.Headers['Access-Control-Allow-Headers'] = 'Content-Type'
+  # Sem CORS de proposito: o Dashboard e o app (via gateway nginx / proxy do Vite) chamam
+  # sempre same-origin. Antes havia Access-Control-Allow-Origin '*', que deixava qualquer
+  # pagina web chamar as rotas publicas do Dashboard no navegador do usuario.
+  # Sem esses cabecalhos o navegador bloqueia chamadas cross-origin (inclusive o preflight).
 }
 
 function Send-Bytes([System.Net.HttpListenerResponse]$Res, [byte[]]$Bytes, [string]$ContentType, [int]$Status = 200) {
@@ -1166,7 +1167,7 @@ try {
               -UserId ([string]$claimed.userId) `
               -Success $true `
               -Detail 'Primeiro acesso: senha definida com codigo' `
-              -ClientIp ([string]$req.RemoteEndPoint.Address) `
+              -ClientIp (Get-DashboardClientIp $req) `
               -UserAgent ([string]$req.UserAgent))
           } catch { }
           Send-Text $res ($claimed | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8'
@@ -1182,7 +1183,10 @@ try {
             . "$PSScriptRoot\Usuarios-Hnmd.ps1"
             # Nao roda Ensure-UsuariosHnmdAuthAccounts aqui: faz N chamadas ao Auth
             # e deixa a aba Cadastro do AcompOPMS extremamente lenta.
-            $lists = Get-UsuariosHnmdLists
+            # GET e publico (login/bate-papo do app via gateway). Sem sessao de admin do
+            # Dashboard a lista sai sem accessCode/authEmail/createdAt/passwordMask.
+            $adminSession = [bool](Test-DashboardSession $req)
+            $lists = if ($adminSession) { Get-UsuariosHnmdLists } else { Get-UsuariosHnmdLists -Public }
             Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{
@@ -1325,18 +1329,28 @@ try {
         }
         if ($req.HttpMethod -eq 'POST') {
           try {
+            # POST publico (o app registra login/logout): IP e user-agent vem da requisicao,
+            # nunca do corpo; limite de taxa por IP; campos de texto com tamanho maximo.
+            $auditIp = Get-DashboardClientIp $req
+            if (-not (Test-DashboardRateLimit -Key "audit:$auditIp" -Max 30 -WindowSec 60)) {
+              $res.Headers['Retry-After'] = '60'
+              Send-Text $res '{"error":"Muitas requisicoes. Tente novamente em instantes."}' 'application/json; charset=utf-8' 429
+              continue
+            }
             $body = Read-RequestBody $req | ConvertFrom-Json
+            if ($null -eq $body) { throw 'Corpo invalido.' }
+            $clip = { param($v, $n) $s = [string]$v; if ($s.Length -gt $n) { $s.Substring(0, $n) } else { $s } }
             $saved = Add-AccessAuditEvent `
-              -Event ([string]$body.event) `
-              -Codigo ([string]$body.codigo) `
-              -SetorNome ([string]$body.setorNome) `
-              -PessoaNome ([string]$body.pessoaNome) `
-              -AuthEmail ([string]$body.authEmail) `
-              -UserId ([string]$body.userId) `
+              -Event (& $clip $body.event 40) `
+              -Codigo (& $clip $body.codigo 40) `
+              -SetorNome (& $clip $body.setorNome 200) `
+              -PessoaNome (& $clip $body.pessoaNome 200) `
+              -AuthEmail (& $clip $body.authEmail 200) `
+              -UserId (& $clip $body.userId 40) `
               -Success ($(if ($null -eq $body.success) { $true } else { [bool]$body.success })) `
-              -Detail ([string]$body.detail) `
-              -ClientIp ($(if ($body.clientIp) { [string]$body.clientIp } else { [string]$req.RemoteEndPoint.Address })) `
-              -UserAgent ($(if ($body.userAgent) { [string]$body.userAgent } else { [string]$req.UserAgent }))
+              -Detail (& $clip $body.detail 400) `
+              -ClientIp $auditIp `
+              -UserAgent (& $clip $req.UserAgent 400)
             Send-Text $res ($saved | ConvertTo-Json -Compress) 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
