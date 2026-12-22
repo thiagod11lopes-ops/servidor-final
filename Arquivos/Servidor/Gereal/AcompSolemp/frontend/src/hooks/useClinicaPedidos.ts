@@ -32,7 +32,8 @@ export function useClinicaPedidos() {
     staleTime: 15_000,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
-    refetchInterval: 20_000,
+    // Rede de segurança: realtime + invalidação por evento são o mecanismo principal.
+    refetchInterval: 60_000,
   })
 }
 
@@ -50,7 +51,8 @@ export function useClinicaPedido(id: string) {
     staleTime: 15_000,
     refetchOnMount: false,
     refetchOnWindowFocus: false,
-    refetchInterval: 20_000,
+    // Rede de segurança: realtime + invalidação por evento são o mecanismo principal.
+    refetchInterval: 60_000,
   })
 }
 

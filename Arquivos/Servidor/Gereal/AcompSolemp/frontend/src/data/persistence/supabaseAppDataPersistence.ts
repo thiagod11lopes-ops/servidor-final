@@ -10,6 +10,17 @@ import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId, setTenantId } from '@/services/tenantService'
 import { isImpersonationSession } from '@/config/dataSource'
 import { adminLoadAppState, adminSaveAppState } from '@/data/persistence/supabaseAdmin'
+import {
+  consumeWrittenDomains,
+  peekWrittenDomains,
+} from '@/data/persistence/normalized/domainSync'
+
+/** Identifica esta aba/sessão como escritora do app_state (para detectar eventos perdidos). */
+const SYNC_WRITER_ID =
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `w-${Date.now()}-${Math.random().toString(36).slice(2)}`
+let syncWriterSeq = 0
 
 type AuthProfileMeta = { tenantId: string; perfil: string }
 
@@ -203,8 +214,23 @@ export async function saveAppDataToSupabase(
   // hidrata pedidos/anexos atualizados (sem janela com dados velhos).
   await domainsWrite
 
+  // Dica para as outras estações: quais domínios normalizados mudaram nesta gravação e a
+  // sequência do escritor (lacuna na sequência => evento perdido => hidratação completa).
+  const domainsSent = peekWrittenDomains()
+  const seq = syncWriterSeq + 1
+  ;(payload as AppData & { syncMeta?: unknown }).syncMeta = {
+    writer: SYNC_WRITER_ID,
+    seq,
+    domains: domainsSent,
+  }
+  const confirmSent = () => {
+    syncWriterSeq = seq
+    consumeWrittenDomains(domainsSent)
+  }
+
   if (isImpersonationSession()) {
     await adminSaveAppState(id, snapshot.version, payload)
+    confirmSent()
     return
   }
 
@@ -219,6 +245,7 @@ export async function saveAppDataToSupabase(
 
   if (!rpcError) {
     await domainsWrite
+    confirmSent()
     return
   }
 
@@ -261,6 +288,7 @@ export async function saveAppDataToSupabase(
     )
     if (error) throw new Error(error.message)
     await domainsWrite
+    confirmSent()
     return
   }
 

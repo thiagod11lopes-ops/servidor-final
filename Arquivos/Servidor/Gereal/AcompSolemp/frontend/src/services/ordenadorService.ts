@@ -1,11 +1,14 @@
 import type { PedidoComDetalhes, User, UserRole } from '@/types'
 import { isCloudAppDataSync } from '@/config/dataSource'
-import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
+import {
+  flushSupabaseAppDataSync,
+  refreshAppDataIfRemoteChanged,
+} from '@/data/persistence/supabaseSync'
 import {
   DEMO_EXEMPLO_USER_PREFIX,
   ensureDemoUserById,
 } from '@/services/demoCadastrosService'
-import { delay, loadAppData, loadLatestAppData, saveAppData } from '@/mocks/seed'
+import { delay, loadAppData, loadFreshAppData, loadLatestAppData, saveAppData } from '@/mocks/seed'
 import { enrichPedido } from '@/utils/workflow'
 import { advancePedidoEtapa, assinarSolempForPedido } from '@/utils/workflowAdvance'
 import {
@@ -64,12 +67,29 @@ function isRelacionadoPerfil(
   )
 }
 
-async function resolveDataForSetor(usuarioId: string): Promise<{
+async function resolveDataForSetor(
+  usuarioId: string,
+  options: { reload?: boolean } = {},
+): Promise<{
   data: ReturnType<typeof loadAppData>
   usuario: User | null
 }> {
-  // Sempre puxa a nuvem: o envio da clínica ocorre em outra sessão/aba.
-  let data = await loadLatestAppData()
+  // Ações que alteram dados (`reload`) puxam a nuvem antes. Leituras (lista/detalhe) usam os dados
+  // em memória: realtime/invalidations os mantêm atualizados e, como rede de segurança, uma
+  // consulta barata de `updated_at` (no máx. a cada 15 s) só baixa tudo se outra estação gravou.
+  let data: ReturnType<typeof loadAppData>
+  if (options.reload) {
+    data = await loadLatestAppData()
+  } else {
+    if (isCloudAppDataSync()) {
+      try {
+        await refreshAppDataIfRemoteChanged()
+      } catch {
+        // segue com a memória
+      }
+    }
+    data = await loadFreshAppData()
+  }
   let usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
 
   if (!usuario && usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
@@ -178,7 +198,7 @@ export const ordenadorService = {
     },
   ): Promise<PedidoComDetalhes> {
     await delay(null, 500)
-    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId)
+    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
     let data = initialData
 
@@ -380,7 +400,7 @@ export const ordenadorService = {
     justificativa: string,
   ): Promise<PedidoComDetalhes> {
     await delay(null, 400)
-    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId)
+    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
 
     const data = devolverPlanilhaParaDestino(

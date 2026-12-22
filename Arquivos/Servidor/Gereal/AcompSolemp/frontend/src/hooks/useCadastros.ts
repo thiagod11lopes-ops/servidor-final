@@ -142,7 +142,7 @@ export function useNotifications(
     queryKey: ['notifications', perfil ?? 'all', clinicaId ?? ''],
     queryFn: () => notificationService.list(perfil, { clinicaId }),
     staleTime: 10_000,
-    refetchInterval: 20_000,
+    refetchInterval: 60_000,
     refetchOnWindowFocus: false,
   })
 }

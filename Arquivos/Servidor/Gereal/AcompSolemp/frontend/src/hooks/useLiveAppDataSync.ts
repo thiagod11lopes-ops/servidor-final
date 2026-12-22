@@ -3,55 +3,37 @@ import { useQueryClient } from '@tanstack/react-query'
 import { isCloudAppDataSync } from '@/config/dataSource'
 import { applyRemoteAppData, subscribeAppDataChanged } from '@/mocks/seed'
 import { loadAppDataFromSupabase } from '@/data/persistence/supabaseAppDataPersistence'
+import { queryKeysForChangedFields } from '@/utils/liveQueryKeys'
 
-const LIVE_QUERY_KEYS = [
-  'notifications',
-  'pedidos',
-  'pedido',
-  'dashboard',
-  'clinica-pedidos',
-  'clinica-pedido',
-  'ordenador-pedidos',
-  'ordenador-pedido',
-  'financeiro-pedidos',
-  'financeiro-pedido',
-  'financeiro-aguardando-empenho',
-  'historico',
-  'demo-pedidos',
-  'demo-pedido',
-  'demo-historico',
-  'demo-workflow-etapas',
-  'reversoes',
-  'consumo-planilha',
-  'processos-arquivados',
-  'chat-unread',
-  'chat-threads',
-  'chat-messages',
-  'usuarios',
-  'clinicas',
-] as const
-
-function invalidateLiveQueries(queryClient: ReturnType<typeof useQueryClient>): void {
-  for (const key of LIVE_QUERY_KEYS) {
+function invalidateLiveQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  changedFields?: readonly string[],
+): void {
+  // Só as queries afetadas pelos campos que de fato mudaram (sem detalhe = todas).
+  for (const key of queryKeysForChangedFields(changedFields)) {
     void queryClient.invalidateQueries({ queryKey: [key] })
   }
 }
-
 /**
  * Mantém timelines/notificações sincronizadas quando planilha é enviada ou devolvida
  * (mesma aba, outras abas e outras sessões via Supabase Realtime + refresh no mount/foco).
  */
 const FOCUS_HYDRATE_MIN_MS = 20_000
+/** Mesmo com sequência contígua, força hidratação completa de tempos em tempos (rede de segurança). */
+const FULL_HYDRATE_BACKSTOP_MS = 10 * 60_000
 
 export function useLiveAppDataSync(): void {
   const queryClient = useQueryClient()
   const cloud = isCloudAppDataSync()
   const lastRemoteUpdatedAt = useRef<string | null>(null)
   const lastFocusHydrateAt = useRef(0)
+  /** Última sequência vista por escritor (lacuna = evento realtime perdido => hidratação completa). */
+  const lastSeqByWriter = useRef(new Map<string, number>())
+  const lastFullHydrateAt = useRef(0)
 
   useEffect(() => {
-    return subscribeAppDataChanged(() => {
-      invalidateLiveQueries(queryClient)
+    return subscribeAppDataChanged((info) => {
+      invalidateLiveQueries(queryClient, info?.changedFields)
     })
   }, [queryClient])
 
@@ -68,6 +50,15 @@ export function useLiveAppDataSync(): void {
           return
         }
         lastFocusHydrateAt.current = now
+
+        if (!force) {
+          // Foco/visibilidade: só 1 consulta de `updated_at`; baixa tudo apenas se mudou.
+          const { refreshAppDataIfRemoteChanged } = await import(
+            '@/data/persistence/supabaseSync'
+          )
+          await refreshAppDataIfRemoteChanged(0)
+          return
+        }
 
         const snapshot = await loadAppDataFromSupabase()
         if (!snapshot || cancelled) return
@@ -86,6 +77,9 @@ export function useLiveAppDataSync(): void {
           return
         }
         lastRemoteUpdatedAt.current = snapshot.updatedAt
+        lastFullHydrateAt.current = Date.now()
+        const { noteRemoteAppStateSeen } = await import('@/data/persistence/supabaseSync')
+        noteRemoteAppStateSeen(remoteMs)
         const { hydrateAppDataFromCloudSnapshot } = await import(
           '@/data/persistence/normalized/hydrateNormalized'
         )
@@ -103,8 +97,21 @@ export function useLiveAppDataSync(): void {
 
     void import('@/data/persistence/supabaseSync').then(({ subscribeAppStateRealtime }) => {
       if (cancelled) return
-      unsubscribe = subscribeAppStateRealtime((remote, updatedAtMs) => {
+      unsubscribe = subscribeAppStateRealtime((remote, updatedAtMs, meta) => {
         lastRemoteUpdatedAt.current = new Date(updatedAtMs).toISOString()
+
+        // Hidrata só os domínios que o escritor informou ter alterado — se a sequência dele
+        // estiver contígua (senão algum evento se perdeu) e houve hidratação completa recente.
+        let onlyDomains: Set<string> | undefined
+        if (meta) {
+          const last = lastSeqByWriter.current.get(meta.writer)
+          lastSeqByWriter.current.set(meta.writer, meta.seq)
+          const recentFull = Date.now() - lastFullHydrateAt.current < FULL_HYDRATE_BACKSTOP_MS
+          if (last !== undefined && meta.seq === last + 1 && recentFull) {
+            onlyDomains = new Set(meta.domains)
+          }
+        }
+        if (!onlyDomains) lastFullHydrateAt.current = Date.now()
         // Blob stripa chat/pedidos/etc.: reidratar tabelas normalizadas antes de aplicar.
         void (async () => {
           try {
@@ -117,9 +124,11 @@ export function useLiveAppDataSync(): void {
               payload: JSON.stringify(remote),
               updatedAt: new Date(updatedAtMs).toISOString(),
             }
+            const { loadAppData } = await import('@/mocks/seed')
+            const options = onlyDomains ? { onlyDomains, local: loadAppData() } : {}
             let hydrated
             try {
-              hydrated = await hydrateAppDataFromCloudSnapshot(snapshot)
+              hydrated = await hydrateAppDataFromCloudSnapshot(snapshot, options)
             } catch {
               // Uma nova tentativa antes de recorrer ao fallback (falha transitória de rede).
               await new Promise((resolve) => setTimeout(resolve, 700))

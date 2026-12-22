@@ -1,6 +1,7 @@
 import type { AppData, CredencialUsuario, TenantMeta } from '@/types'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
+import { markDomainWritten, unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
 import { isNormalizedDualWriteEnabled, isNormalizedReadEnabled } from '@/config/normalizedDataFlags'
 
 const KV_KEYS = ['credenciais', 'pedidosExcluidosIds', 'tenantMeta'] as const
@@ -35,6 +36,10 @@ export async function dualWriteAppKv(data: AppData): Promise<void> {
   }))
   if (rows.length === 0) return
 
+  // Só regrava se mudou desde a última gravação confirmada.
+  const guard = unchangedWriteGuard(`${tenantId}:app_kv`, payload)
+  if (guard.skip) return
+
   try {
     const client = getSupabaseClient()
     const { error } = await client.from('app_kv').upsert(rows, {
@@ -42,6 +47,9 @@ export async function dualWriteAppKv(data: AppData): Promise<void> {
     })
     if (error) {
       console.warn('[AcompOPMS] dual-write app_kv:', error.message)
+    } else {
+      guard.commit()
+      markDomainWritten('kv')
     }
   } catch (error) {
     console.warn('[AcompOPMS] dual-write app_kv indisponível:', error)

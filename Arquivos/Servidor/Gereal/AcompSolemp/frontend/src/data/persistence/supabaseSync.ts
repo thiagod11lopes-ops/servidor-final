@@ -23,6 +23,16 @@ let latestScheduleSeq = 0
 /** Invalida uploads em voo (ex.: seed fictício) para o restore real prevalecer. */
 let writeEpoch = 0
 
+/** Maior `updated_at` do app_state já aplicado localmente (ms) — base do "algo mudou?" barato. */
+let lastRemoteSeenMs = 0
+let lastRemoteProbeAtMs = 0
+
+export function noteRemoteAppStateSeen(updatedAtMs: number): void {
+  if (Number.isFinite(updatedAtMs) && updatedAtMs > lastRemoteSeenMs) {
+    lastRemoteSeenMs = updatedAtMs
+  }
+}
+
 function isFictionalDashboardSeedActive(): boolean {
   return storageGet(STORAGE_KEYS.FICTIONAL_ACTIVE) === '1'
 }
@@ -90,6 +100,7 @@ export async function hydrateLocalCacheFromSupabase(
 
   const snapshot = await loadAppDataFromSupabase(tenantId)
   if (!snapshot) return false
+  noteRemoteAppStateSeen(Date.parse(snapshot.updatedAt))
 
   const { hydrateAppDataFromCloudSnapshot } = await import(
     '@/data/persistence/normalized/hydrateNormalized'
@@ -101,10 +112,52 @@ export async function hydrateLocalCacheFromSupabase(
 export async function refreshAppDataFromCloud(): Promise<AppData | null> {
   const snapshot = await loadAppDataFromSupabase()
   if (!snapshot) return null
+  noteRemoteAppStateSeen(Date.parse(snapshot.updatedAt))
   const { hydrateAppDataFromCloudSnapshot } = await import(
     '@/data/persistence/normalized/hydrateNormalized'
   )
   return hydrateAppDataFromCloudSnapshot(snapshot)
+}
+
+/**
+ * Rede de segurança barata (substitui o recarregamento completo periódico): consulta só o
+ * `updated_at` do app_state e baixa/hidrata tudo apenas se outra estação gravou algo que ainda
+ * não foi aplicado aqui (realtime é o mecanismo principal). Limitado a 1 consulta por `minIntervalMs`.
+ * Resolve `true` quando recarregou.
+ */
+export async function refreshAppDataIfRemoteChanged(minIntervalMs = 15_000): Promise<boolean> {
+  if (!isCloudAppDataSync() || isFictionalDashboardSeedActive()) return false
+  const now = Date.now()
+  if (now - lastRemoteProbeAtMs < minIntervalMs) return false
+  lastRemoteProbeAtMs = now
+  if (isLocalAppDataSyncInFlight()) return false
+  const tenantId = getTenantId()
+  if (!tenantId) return false
+
+  try {
+    const { data, error } = await getSupabaseClient()
+      .from('app_state')
+      .select('updated_at')
+      .eq('tenant_id', tenantId)
+      .maybeSingle()
+    if (error || !data?.updated_at) return false
+    const remoteMs = Date.parse(String(data.updated_at))
+    if (!Number.isFinite(remoteMs) || remoteMs <= lastRemoteSeenMs) return false
+    // Eco da nossa própria gravação (ou mais antigo): já está em memória.
+    const localMark = Math.max(lastLocalFlushAtMs, lastLocalMutationAtMs)
+    if (localMark && remoteMs <= localMark + 2_000) {
+      noteRemoteAppStateSeen(remoteMs)
+      return false
+    }
+
+    const remote = await refreshAppDataFromCloud()
+    if (!remote) return false
+    const { applyRemoteAppData } = await import('@/mocks/seed')
+    applyRemoteAppData(remote)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -275,8 +328,36 @@ export async function flushSupabaseAppDataSyncWithRetry(
  * Escuta alterações de `app_state` no Supabase e aplica o payload remoto.
  * Necessário para que outro usuário (ex.: ordenador) veja envio/devolução na hora.
  */
+/** Dica gravada pelo escritor no blob: o que mudou na gravação (ver saveAppDataToSupabase). */
+export interface AppStateSyncMeta {
+  writer: string
+  seq: number
+  domains: string[]
+}
+
+function readSyncMeta(rawPayload: unknown): AppStateSyncMeta | null {
+  try {
+    const obj =
+      typeof rawPayload === 'string'
+        ? (JSON.parse(rawPayload) as { syncMeta?: Partial<AppStateSyncMeta> })
+        : (rawPayload as { syncMeta?: Partial<AppStateSyncMeta> })
+    const meta = obj?.syncMeta
+    if (
+      meta &&
+      typeof meta.writer === 'string' &&
+      typeof meta.seq === 'number' &&
+      Array.isArray(meta.domains)
+    ) {
+      return { writer: meta.writer, seq: meta.seq, domains: meta.domains.map(String) }
+    }
+  } catch {
+    // sem dica: hidratação completa
+  }
+  return null
+}
+
 export function subscribeAppStateRealtime(
-  onRemote: (data: AppData, updatedAtMs: number) => void,
+  onRemote: (data: AppData, updatedAtMs: number, meta: AppStateSyncMeta | null) => void,
 ): () => void {
   if (!isCloudAppDataSync()) return () => undefined
   const tenantId = getTenantId()
@@ -320,7 +401,8 @@ export function subscribeAppStateRealtime(
           const wipeId = String(authority?.systemWipeId || '').trim()
           const restoreId = String(authority?.systemRestoreId || '').trim()
           if (!wipeId && !restoreId && shouldIgnoreRemoteAppData(updatedAtMs)) return
-          onRemote(remoteData, updatedAtMs)
+          noteRemoteAppStateSeen(updatedAtMs)
+          onRemote(remoteData, updatedAtMs, readSyncMeta(row.payload))
         } catch (error) {
           console.warn('[AcompOPMS] Falha ao aplicar app_state remoto', error)
         }

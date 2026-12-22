@@ -24,11 +24,29 @@ import { mergePlanilhasLivresFromNormalized } from '@/data/persistence/normalize
 import { mergeConsumoPlanilhaFromNormalized } from '@/data/persistence/normalized/consumoPlanilhaSync'
 import { mergeAppKvFromNormalized } from '@/data/persistence/normalized/appKvSync'
 
+export interface HydrateOptions {
+  /**
+   * Hidrata só estes domínios ('pedidos', 'anexos', 'planilhas', 'consumo', 'kv', 'historico',
+   * 'chat', 'reversoes', 'notificacoes', 'arquivados', 'cadastros', 'config', 'auxiliares',
+   * 'auditoria', 'medicamentos'); os demais vêm de `local`, sem leitura no servidor.
+   * Ausente = todos.
+   */
+  onlyDomains?: ReadonlySet<string>
+  /** Estado em memória usado para os domínios não hidratados. */
+  local?: AppData
+}
+
 /** Deserializa o blob e mescla domínios normalizados com leitura ativa (em paralelo). */
 export async function hydrateAppDataFromCloudSnapshot(
   snapshot: AppDataSnapshot,
+  options: HydrateOptions = {},
 ): Promise<AppData> {
   const base = deserializeAppData(snapshot)
+  const { onlyDomains, local } = options
+  const partial = Boolean(onlyDomains && local)
+  /** Domínio fora da lista: sem leitura de rede, o resultado é o estado local. */
+  const run = (domain: string, read: () => Promise<AppData>): Promise<AppData> =>
+    partial && !onlyDomains!.has(domain) ? Promise.resolve(local!) : read()
 
   const [
     pedidosData,
@@ -51,57 +69,89 @@ export async function hydrateAppDataFromCloudSnapshot(
     auditoriaData,
     medicamentosData,
   ] = await Promise.all([
-    mergePedidosFromNormalized(base),
-    mergeAnexosFromNormalized(base),
-    mergePlanilhasLivresFromNormalized(base),
-    mergeConsumoPlanilhaFromNormalized(base),
-    mergeAppKvFromNormalized(base),
-    mergeSimpleArrayFromNormalized<HistoricoEvento>(
-      'historico',
-      'pedido_historico',
-      base,
-      'historico',
+    run('pedidos', () => mergePedidosFromNormalized(base)),
+    run('anexos', () => mergeAnexosFromNormalized(base)),
+    run('planilhas', () => mergePlanilhasLivresFromNormalized(base)),
+    run('consumo', () => mergeConsumoPlanilhaFromNormalized(base)),
+    run('kv', () => mergeAppKvFromNormalized(base)),
+    run('historico', () =>
+      mergeSimpleArrayFromNormalized<HistoricoEvento>(
+        'historico',
+        'pedido_historico',
+        base,
+        'historico',
+      ),
     ),
-    mergeSimpleArrayFromNormalized<ChatMessage>('chat', 'chat_mensagens', base, 'chatMensagens'),
-    mergeSimpleArrayFromNormalized<ReversaoTimeline>('reversoes', 'reversoes', base, 'reversoes'),
-    mergeSimpleArrayFromNormalized<Notification>(
-      'notificacoes',
-      'notificacoes',
-      base,
-      'notificacoes',
+    run('chat', () =>
+      mergeSimpleArrayFromNormalized<ChatMessage>('chat', 'chat_mensagens', base, 'chatMensagens'),
     ),
-    mergeSimpleArrayFromNormalized<ProcessoArquivado>(
-      'arquivados',
-      'processos_arquivados',
-      base,
-      'processosArquivados',
+    run('reversoes', () =>
+      mergeSimpleArrayFromNormalized<ReversaoTimeline>('reversoes', 'reversoes', base, 'reversoes'),
     ),
-    mergeSimpleArrayFromNormalized<Clinica>('cadastros', 'clinicas', base, 'clinicas'),
-    mergeSimpleArrayFromNormalized<Empresa>('cadastros', 'empresas', base, 'empresas'),
-    mergeSimpleArrayFromNormalized<Material>('cadastros', 'materiais', base, 'materiais'),
-    mergeSimpleArrayFromNormalized<User>('cadastros', 'usuarios', base, 'usuarios'),
-    mergeSimpleArrayFromNormalized<WorkflowEtapa>(
-      'config',
-      'workflow_etapas',
-      base,
-      'workflowEtapas',
+    run('notificacoes', () =>
+      mergeSimpleArrayFromNormalized<Notification>(
+        'notificacoes',
+        'notificacoes',
+        base,
+        'notificacoes',
+      ),
     ),
-    mergeSimpleArrayFromNormalized<Solemp>('auxiliares', 'solemp', base, 'solemp'),
-    mergeSimpleArrayFromNormalized<NotaFiscal>('auxiliares', 'notas_fiscais', base, 'notasFiscais'),
-    mergeSimpleArrayFromNormalized<PedidoAuditoriaEvento>(
-      'auditoria',
-      'auditoria',
-      base,
-      'auditoria',
+    run('arquivados', () =>
+      mergeSimpleArrayFromNormalized<ProcessoArquivado>(
+        'arquivados',
+        'processos_arquivados',
+        base,
+        'processosArquivados',
+      ),
     ),
-    mergeSimpleArrayFromNormalized<MedicamentoPrecoRow>(
-      'medicamentos',
-      'medicamentos_precos',
-      base,
-      'medicamentosPrecos',
+    run('cadastros', () =>
+      mergeSimpleArrayFromNormalized<Clinica>('cadastros', 'clinicas', base, 'clinicas'),
+    ),
+    run('cadastros', () =>
+      mergeSimpleArrayFromNormalized<Empresa>('cadastros', 'empresas', base, 'empresas'),
+    ),
+    run('cadastros', () =>
+      mergeSimpleArrayFromNormalized<Material>('cadastros', 'materiais', base, 'materiais'),
+    ),
+    run('cadastros', () =>
+      mergeSimpleArrayFromNormalized<User>('cadastros', 'usuarios', base, 'usuarios'),
+    ),
+    run('config', () =>
+      mergeSimpleArrayFromNormalized<WorkflowEtapa>(
+        'config',
+        'workflow_etapas',
+        base,
+        'workflowEtapas',
+      ),
+    ),
+    run('auxiliares', () =>
+      mergeSimpleArrayFromNormalized<Solemp>('auxiliares', 'solemp', base, 'solemp'),
+    ),
+    run('auxiliares', () =>
+      mergeSimpleArrayFromNormalized<NotaFiscal>(
+        'auxiliares',
+        'notas_fiscais',
+        base,
+        'notasFiscais',
+      ),
+    ),
+    run('auditoria', () =>
+      mergeSimpleArrayFromNormalized<PedidoAuditoriaEvento>(
+        'auditoria',
+        'auditoria',
+        base,
+        'auditoria',
+      ),
+    ),
+    run('medicamentos', () =>
+      mergeSimpleArrayFromNormalized<MedicamentoPrecoRow>(
+        'medicamentos',
+        'medicamentos_precos',
+        base,
+        'medicamentosPrecos',
+      ),
     ),
   ])
-
   return {
     ...base,
     pedidos: pedidosData.pedidos,

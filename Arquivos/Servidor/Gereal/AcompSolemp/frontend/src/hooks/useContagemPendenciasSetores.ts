@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { useProcessosArquivadosSetor } from '@/hooks/useProcessosArquivados'
-import { ordenadorService } from '@/services/ordenadorService'
+import { ordenadorPedidosQueryOptions } from '@/hooks/useOrdenadorPedidos'
 import {
   CHAVES_CONFECCAO_CADEIA,
   PERFIL_PARA_CHAVE_ETAPA,
@@ -60,15 +60,11 @@ export function useContagemPendenciasSetores(user: User | null | undefined) {
   const multiSetor = Boolean(user && userTemMultiSetorNav(user))
   const etapasChaves = useMemo(() => etapasTimelineDoUsuario(user), [user])
 
+  // Mesmas opções de useOrdenadorPedidos (query key + intervalo) ⇒ cache e polling compartilhados.
+  const listOptions = ordenadorPedidosQueryOptions(user?.id)
   const { data: pedidos = [] } = useQuery({
-    // Mesma chave de useOrdenadorPedidos para compartilhar cache.
-    queryKey: ['ordenador-pedidos', user?.id],
-    queryFn: () => ordenadorService.listTimelines(user!.id),
-    enabled: Boolean(user?.id) && etapasChaves.length > 0,
-    staleTime: 15_000,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchInterval: 20_000,
+    ...listOptions,
+    enabled: listOptions.enabled && etapasChaves.length > 0,
   })
 
   const { data: etapas = [] } = useWorkflowEtapas()

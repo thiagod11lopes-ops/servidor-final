@@ -45,6 +45,25 @@ export function unchangedWriteGuard(
   }
 }
 
+/**
+ * Domínios gravados (e confirmados) no servidor desde o último app_state enviado.
+ * Vai como dica (`syncMeta.domains`) no blob: outras estações hidratam só esses domínios.
+ */
+const writtenDomains = new Set<string>()
+
+export function markDomainWritten(domain: string): void {
+  writtenDomains.add(domain)
+}
+
+export function peekWrittenDomains(): string[] {
+  return [...writtenDomains]
+}
+
+/** Remove os domínios já informados num app_state enviado com sucesso. */
+export function consumeWrittenDomains(sent: readonly string[]): void {
+  for (const domain of sent) writtenDomains.delete(domain)
+}
+
 /** Esquece a assinatura de uma chave (ex.: linha excluída no servidor) para a próxima gravação não ser pulada. */
 export function forgetUnchangedWriteGuard(key: string): void {
   lastConfirmedWrite.delete(key)
@@ -83,6 +102,7 @@ export async function dualWriteDomainRows(
       console.warn(`[AcompOPMS] dual-write ${domain}:`, error.message)
     } else {
       guard.commit()
+      markDomainWritten(domain)
     }
   } catch (error) {
     console.warn(`[AcompOPMS] dual-write ${domain} indisponível:`, error)

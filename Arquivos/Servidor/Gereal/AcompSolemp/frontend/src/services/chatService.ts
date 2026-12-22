@@ -196,7 +196,26 @@ export function listChatParticipants(data: AppData, me: User): User[] {
  * Garante o usuário logado + cadastros HNMD (com senha) em AppData.usuarios.
  * Sem isso o bate-papo fica vazio: o Dashboard cadastra fora do blob de usuários.
  */
+const CHAT_USERS_SYNC_MIN_MS = 5 * 60_000
+const lastChatUsersSyncAt = new Map<string, number>()
+
+/**
+ * Só abre o painel / intervalo longo: recarga + HTTP ao Dashboard + possível save.
+ * Dentro do intervalo devolve os dados em memória (sem rede e sem gravar).
+ */
 async function ensureChatUsersSynced(me: User): Promise<AppData> {
+  const last = lastChatUsersSyncAt.get(me.id) ?? 0
+  if (Date.now() - last < CHAT_USERS_SYNC_MIN_MS) return loadAppData()
+  lastChatUsersSyncAt.set(me.id, Date.now())
+  try {
+    return await syncChatUsersNow(me)
+  } catch (error) {
+    lastChatUsersSyncAt.delete(me.id)
+    throw error
+  }
+}
+
+async function syncChatUsersNow(me: User): Promise<AppData> {
   const data = await loadLatestAppData()
   if (!Array.isArray(data.usuarios)) data.usuarios = []
   let changed = false
@@ -440,7 +459,8 @@ export const chatService = {
   async listMessages(threadId: string, user: User): Promise<ChatMessage[]> {
     await delay(null, 50)
     if (!chatThreadInvolvesUser(threadId, user.id)) return []
-    const data = await loadLatestAppData()
+    // Dados em memória: realtime + invalidação por evento mantêm o cache atualizado.
+    const data = loadAppData()
     return visibleThreadMessages(ensureChat(data), threadId, user.id)
   },
 
@@ -599,8 +619,9 @@ export const chatService = {
    * (grupo geral + DMs em que ele participa) — alimenta o badge do ícone.
    */
   async unreadCount(user: User): Promise<number> {
-    const data = await ensureChatUsersSynced(user)
-    const mensagens = ensureChat(data)
+    // Só leitura em memória: sem recarga da nuvem, sem chamada ao Dashboard e sem gravar
+    // (o badge fica montado em várias sidebars; a sincronização de usuários é do painel).
+    const mensagens = ensureChat(loadAppData())
     return mensagens.filter(
       (m) =>
         chatThreadInvolvesUser(m.threadId, user.id) &&

@@ -4,6 +4,7 @@ import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
 import {
   forgetUnchangedWriteGuard,
+  markDomainWritten,
   unchangedWriteGuard,
 } from '@/data/persistence/normalized/domainSync'
 import {
@@ -272,6 +273,7 @@ export async function dualWritePlanilhasLivres(data: AppData): Promise<Planilhas
       }
 
       markPlanilhaSyncOk(clinicaId)
+      markDomainWritten('planilhas')
       if (outcome.changed) {
         result.merged[clinicaId] = outcome.state
         forgetUnchangedWriteGuard(`planilhas_livres:${tenantId}:${clinicaId}`)

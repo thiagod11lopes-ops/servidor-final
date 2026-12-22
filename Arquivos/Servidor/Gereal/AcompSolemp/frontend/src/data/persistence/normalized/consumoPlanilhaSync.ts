@@ -1,6 +1,7 @@
 import type { AppData, ConsumoPlanilhaClinicaState } from '@/types'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
+import { markDomainWritten, unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
 import { isNormalizedDualWriteEnabled, isNormalizedReadEnabled } from '@/config/normalizedDataFlags'
 
 function consumoContentScore(state: ConsumoPlanilhaClinicaState | null | undefined): number {
@@ -65,11 +66,21 @@ export async function dualWriteConsumoPlanilha(data: AppData): Promise<void> {
 
     if (rows.length === 0) return
 
+    // Só regrava se mudou desde a última gravação confirmada.
+    const guard = unchangedWriteGuard(
+      `${tenantId}:consumo_planilha`,
+      rows.map((row) => [row.clinica_id, row.data]),
+    )
+    if (guard.skip) return
+
     const { error } = await client.from('consumo_planilha').upsert(rows, {
       onConflict: 'tenant_id,clinica_id',
     })
     if (error) {
       console.warn('[AcompOPMS] dual-write consumo_planilha:', error.message)
+    } else {
+      guard.commit()
+      markDomainWritten('consumo')
     }
   } catch (error) {
     console.warn('[AcompOPMS] dual-write consumo_planilha indisponível:', error)

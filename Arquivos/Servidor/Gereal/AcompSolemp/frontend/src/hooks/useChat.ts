@@ -28,7 +28,10 @@ export function useChatUnreadCount() {
   const queryClient = useQueryClient()
 
   useEffect(() => {
-    return subscribeAppDataChanged(() => {
+    return subscribeAppDataChanged((info) => {
+      // Só reage a mudanças que afetam o chat (sem detalhe = desconhecido ⇒ reage).
+      const fields = info?.changedFields
+      if (fields && !fields.some((f) => f === 'chatMensagens' || f === 'usuarios')) return
       void queryClient.invalidateQueries({ queryKey: ['chat-unread'] })
       void queryClient.invalidateQueries({ queryKey: ['chat-threads'] })
       void queryClient.invalidateQueries({ queryKey: ['chat-messages'] })

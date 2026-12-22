@@ -5,7 +5,7 @@ import {
 } from '@/config/normalizedDataFlags'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
-import { unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
+import { markDomainWritten, unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
 
 /** Dual-write: espelha pedidos + planilha envio nas tabelas normalizadas. */
 export async function dualWritePedidos(data: AppData): Promise<void> {
@@ -30,6 +30,7 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
       console.warn('[AcompOPMS] dual-write pedidos:', error.message)
     } else {
       guard.commit()
+      markDomainWritten('pedidos')
     }
   } catch (error) {
     console.warn('[AcompOPMS] dual-write pedidos indisponível:', error)

@@ -1112,11 +1112,39 @@ const APP_DATA_TAB_ID =
     ? crypto.randomUUID()
     : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-function notifyAppDataChangedLocal(): void {
+/** Detalhe opcional do evento: campos de topo do AppData que mudaram (ausente = tudo/desconhecido). */
+export interface AppDataChangeInfo {
+  changedFields?: string[]
+}
+
+function notifyAppDataChangedLocal(info?: AppDataChangeInfo): void {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(APP_DATA_CHANGED_EVENT))
+  window.dispatchEvent(new CustomEvent(APP_DATA_CHANGED_EVENT, { detail: info }))
   // Compat: listeners de demo ainda escutam o evento legado.
-  window.dispatchEvent(new CustomEvent(DEMO_DATA_CHANGED_EVENT))
+  window.dispatchEvent(new CustomEvent(DEMO_DATA_CHANGED_EVENT, { detail: info }))
+}
+
+/**
+ * Campos de topo do AppData cujo conteúdo difere entre `prev` e `next`.
+ * `null` quando não há cache anterior (primeira hidratação: tudo é novo).
+ */
+function diffAppDataFields(prev: AppData | null, next: AppData): string[] | null {
+  if (!prev) return null
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+  const changed: string[] = []
+  for (const key of keys) {
+    if (key === 'syncMeta') continue
+    const a = (prev as unknown as Record<string, unknown>)[key]
+    const b = (next as unknown as Record<string, unknown>)[key]
+    if (a === b) continue
+    try {
+      if (JSON.stringify(a) === JSON.stringify(b)) continue
+    } catch {
+      // não serializável: considera alterado
+    }
+    changed.push(key)
+  }
+  return changed
 }
 
 function broadcastAppDataToPeers(): void {
@@ -1167,11 +1195,13 @@ async function reloadCacheFromPeerStorage(): Promise<void> {
  * Escuta alterações de AppData nesta aba e em outras abas do mesmo origin.
  * Em modo nuvem, use também `subscribeAppStateRealtime` (Supabase).
  */
-export function subscribeAppDataChanged(listener: () => void): () => void {
+export function subscribeAppDataChanged(
+  listener: (info?: AppDataChangeInfo) => void,
+): () => void {
   if (typeof window === 'undefined') return () => undefined
 
-  const handleLocal = () => {
-    listener()
+  const handleLocal = (event: Event) => {
+    listener((event as CustomEvent<AppDataChangeInfo | undefined>).detail ?? undefined)
   }
 
   const handlePeerMessage = (event: MessageEvent) => {
@@ -1775,6 +1805,12 @@ export function applyRemoteAppData(raw: AppData): AppData {
         user.nome?.trim().toLowerCase() === 'solemp'),
   )
   const { data, changed } = normalizeAppData(mergedRaw)
+  // Nada mudou em relação ao que já está em memória: não persiste, não notifica
+  // (evita invalidar dezenas de queries e o ciclo notificação → refetch → notificação).
+  const changedFields = diffAppDataFields(appDataCache, data)
+  if (changedFields && changedFields.length === 0) {
+    return cloneData(appDataCache!)
+  }
   appDataCache = data
   if (usesIndexedDbAppData() && !isDemoDataSession()) {
     persistAppData(data)
@@ -1799,7 +1835,7 @@ export function applyRemoteAppData(raw: AppData): AppData {
     console.info('[AcompOPMS] AppData normalizado após hidratação Supabase')
   }
   // Notifica a UI (ex.: aba Enviar) quando a nuvem/tabela SQL traz planilhas.
-  notifyAppDataChangedLocal()
+  notifyAppDataChangedLocal(changedFields ? { changedFields } : undefined)
   return cloneData(data)
 }
 
