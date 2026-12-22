@@ -34,6 +34,8 @@ import {
   useClinicaPedidos,
 } from '@/hooks/useClinicaPedidos'
 import { usePlanilhaDuplicidade } from '@/hooks/usePlanilhaDuplicidade'
+import { useEnvioProgress } from '@/hooks/useEnvioProgress'
+import { EnvioProgressModal } from '@/components/common/EnvioProgressModal'
 import { ConmedEscolherAbaModal } from '@/components/clinica/ConmedEscolherAbaModal'
 import { DivMaterialForm } from '@/components/clinica/DivMaterialForm'
 import { ImhAbaForm } from '@/components/clinica/ImhAbaForm'
@@ -193,6 +195,7 @@ export default function ClinicaNovoPedidoPage() {
   const createPedido = useCreateClinicaPedido()
   const adicionarFluxo = useAdicionarFluxoParalelo()
   const { confirmarEnvio: confirmarEnvioSemRepeticao, duplicidadeModal } = usePlanilhaDuplicidade()
+  const envioProgress = useEnvioProgress()
   const clinicaLogada =
     clinicas.find((c) => c.id === clinicaId) ||
     (user?.setorNome
@@ -1514,6 +1517,8 @@ export default function ClinicaNovoPedidoPage() {
     if (!seguirComEnvio) return
 
     setIsEnviando(true)
+    envioProgress.start()
+    let envioConcluido = false
     try {
       // HNMD às vezes entra sem tenant: garante antes de criar/sincronizar o pedido.
       const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
@@ -1659,8 +1664,11 @@ export default function ClinicaNovoPedidoPage() {
           console.error('[AcompOPMS] Falha ao sincronizar planilha/anexos:', error)
         })
 
+      envioConcluido = true
+      await envioProgress.finish()
       navigatePortal(`/clinica/timeline/${pedidoId}`)
     } catch (error) {
+      envioProgress.fail()
       console.error('[AcompOPMS] Erro ao enviar planilhas:', error)
       const detalhe = error instanceof Error && error.message ? ` (${error.message})` : ''
       setFeedback({
@@ -1669,6 +1677,7 @@ export default function ClinicaNovoPedidoPage() {
         message: `Erro ao enviar planilhas${detalhe}. Tente novamente.`,
       })
     } finally {
+      if (!envioConcluido) envioProgress.fail()
       setIsEnviando(false)
     }
   }
@@ -2017,6 +2026,7 @@ export default function ClinicaNovoPedidoPage() {
       />
 
       {duplicidadeModal}
+      <EnvioProgressModal open={envioProgress.open} percent={envioProgress.percent} />
 
       <PlanilhaApagarModal
         open={apagarOpen}

@@ -39,6 +39,8 @@ import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { useClinicas } from '@/hooks/useCadastros'
 import { useCreateClinicaPedido, useClinicaPedidos, useReabrirFluxoImh } from '@/hooks/useClinicaPedidos'
 import { usePlanilhaDuplicidade } from '@/hooks/usePlanilhaDuplicidade'
+import { useEnvioProgress } from '@/hooks/useEnvioProgress'
+import { EnvioProgressModal } from '@/components/common/EnvioProgressModal'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import {
   createEmptyImhMedicamentoLinha,
@@ -255,6 +257,7 @@ export function ImhMedicamentoForm({
   const createPedido = useCreateClinicaPedido()
   const reabrirImh = useReabrirFluxoImh()
   const { confirmarEnvio: confirmarEnvioSemRepeticao, duplicidadeModal } = usePlanilhaDuplicidade()
+  const envioProgress = useEnvioProgress()
   const clinicaLogada = clinicas.find((c) => c.id === clinicaId)
   const catalog = useMemo(() => getMedicamentosPrecosCatalog(), [])
   /** Select do ITEM (PME): apenas medicamentos cadastrados na aba Lista de Medicamentos. */
@@ -549,6 +552,8 @@ export function ImhMedicamentoForm({
     if (!seguirComEnvio) return
 
     setIsEnviando(true)
+    envioProgress.start()
+    let envioConcluido = false
     try {
       const ids = selecionadas.map((l) => l.id)
       let pedidoId: string
@@ -583,14 +588,18 @@ export function ImhMedicamentoForm({
         severity: 'success',
         message: `${selecionadas.length} lançamento(s) enviados para IMH.`,
       })
+      envioConcluido = true
+      await envioProgress.finish()
       navigatePortal(`/clinica/timeline/${pedidoId}`)
     } catch {
+      envioProgress.fail()
       setImportFeedback({
         open: true,
         severity: 'error',
         message: 'Erro ao enviar lançamentos para IMH. Tente novamente.',
       })
     } finally {
+      if (!envioConcluido) envioProgress.fail()
       setIsEnviando(false)
     }
   }
@@ -1650,6 +1659,7 @@ export function ImhMedicamentoForm({
         </Snackbar>
 
         {duplicidadeModal}
+        <EnvioProgressModal open={envioProgress.open} percent={envioProgress.percent} />
     </Box>
   )
 }
