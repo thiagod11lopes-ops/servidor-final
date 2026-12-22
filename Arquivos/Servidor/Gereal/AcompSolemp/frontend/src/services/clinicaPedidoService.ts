@@ -23,6 +23,7 @@ import {
 import { limparEstadoDevolucaoPlanilha } from '@/utils/devolverPlanilha'
 import { formatDuracaoEntre, formatTempoCorrecaoPrefixo } from '@/utils/format'
 import { requestDadosCsvExport } from '@/utils/exportDadosCsv'
+import { confirmWorkflowOrRollback, ensurePedidoOnServer } from '@/services/workflowServerService'
 import { appendPedidoAuditoria } from '@/utils/pedidoAuditoria'
 
 export interface CreatePedidoInput {
@@ -390,6 +391,7 @@ export const clinicaPedidoService = {
     }
 
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     if (!usuario) throw new Error('Usuário não encontrado')
 
@@ -505,7 +507,9 @@ export const clinicaPedidoService = {
     } else {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({ acao: 'reenviar', pedidoId, before: dadosAntes, after: data })
     if (isCloudAppDataSync() && !options?.deferCloudSync) {
       await flushSupabaseAppDataSync()
     }
@@ -526,6 +530,7 @@ export const clinicaPedidoService = {
     }
 
     const data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     if (!usuario) throw new Error('Usuário não encontrado')
 
@@ -608,7 +613,9 @@ export const clinicaPedidoService = {
     } else {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({ acao: 'reenviar', pedidoId, before: dadosAntes, after: data })
     if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
@@ -620,6 +627,7 @@ export const clinicaPedidoService = {
 
   async executarAcao(input: ExecutarAcaoInput): Promise<PedidoComDetalhes> {
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === input.usuarioId)
     const pedido = data.pedidos.find(
       (p) => p.id === input.pedidoId && p.clinicaId === input.clinicaId,
@@ -686,7 +694,14 @@ export const clinicaPedidoService = {
       })
     }
 
+    await ensurePedidoOnServer(input.pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({
+      acao: 'avancar',
+      pedidoId: input.pedidoId,
+      before: dadosAntes,
+      after: data,
+    })
 
     const atualizado = pedidoAtualizado
     const enriched = enrichPedido(atualizado, getContext(data))
@@ -701,6 +716,7 @@ export const clinicaPedidoService = {
     motivo: string,
   ): Promise<PedidoComDetalhes> {
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     const pedido = data.pedidos.find((p) => p.id === pedidoId && p.clinicaId === clinicaId)
     const clinica = data.clinicas.find((c) => c.id === clinicaId)
@@ -716,7 +732,9 @@ export const clinicaPedidoService = {
     }
 
     data = revertPedidoEtapa(data, pedidoId, usuario, motivo, clinica.nome)
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({ acao: 'reverter', pedidoId, before: dadosAntes, after: data })
 
     const atualizado = data.pedidos.find((p) => p.id === pedidoId)!
     const enriched = enrichPedido(atualizado, getContext(data))

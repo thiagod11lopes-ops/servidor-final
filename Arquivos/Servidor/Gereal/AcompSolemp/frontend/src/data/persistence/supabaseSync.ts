@@ -34,7 +34,7 @@ export function noteRemoteAppStateSeen(updatedAtMs: number): void {
   }
 }
 
-function isFictionalDashboardSeedActive(): boolean {
+export function isFictionalDashboardSeedActive(): boolean {
   return storageGet(STORAGE_KEYS.FICTIONAL_ACTIVE) === '1'
 }
 

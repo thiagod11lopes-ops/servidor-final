@@ -32,6 +32,11 @@ import {
 } from '@/utils/perfilEtapa'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
+import {
+  confirmWorkflowOrRollback,
+  ensurePedidoOnServer,
+  type WorkflowAcao,
+} from '@/services/workflowServerService'
 
 function getContext(data: ReturnType<typeof loadAppData>) {
   return {
@@ -146,8 +151,16 @@ async function resolveDataForSetor(
   return { data, usuario }
 }
 
-async function persistSetorData(data: ReturnType<typeof loadAppData>): Promise<void> {
+async function persistSetorData(
+  data: ReturnType<typeof loadAppData>,
+  workflow?: { acao: WorkflowAcao; pedidoId: string; before: ReturnType<typeof loadAppData> },
+): Promise<void> {
+  // Otimista: aplica localmente; o servidor valida a mudança de etapa (perfil, etapa, rev) e,
+  // se negar, o estado anterior é restaurado e o motivo é lançado como erro.
   saveAppData(data)
+  if (workflow) {
+    await confirmWorkflowOrRollback({ ...workflow, after: data })
+  }
   if (isCloudAppDataSync()) {
     await flushSupabaseAppDataSync()
   }
@@ -212,6 +225,8 @@ export const ordenadorService = {
 
     const pedidoAtual = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedidoAtual) throw new Error('Pedido não encontrado')
+    await ensurePedidoOnServer(pedidoId)
+    const dadosAntes = loadAppData()
 
     // SOLEMP / NE: força a trilha da Confecção mesmo se Auditoria também estiver pendente
     // (fluxo paralelo — qualquer uma das duas pode ser a primeira).
@@ -364,7 +379,7 @@ export const ordenadorService = {
       data = advancePedidoEtapa(data, pedidoId, usuario, observacao, etapa.id)
     }
 
-    await persistSetorData(data)
+    await persistSetorData(data, { acao: 'avancar', pedidoId, before: dadosAntes })
 
     // Depois do avanço: comentário cumulativo + encaminhamento (não sobrescrever o pedido).
     if (comentarioParaSalvar) {
@@ -407,6 +422,8 @@ export const ordenadorService = {
   ): Promise<PedidoComDetalhes> {
     const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
+    await ensurePedidoOnServer(pedidoId)
+    const dadosAntes = loadAppData()
 
     const data = devolverPlanilhaParaDestino(
       initialData,
@@ -415,7 +432,7 @@ export const ordenadorService = {
       usuario,
       justificativa,
     )
-    await persistSetorData(data)
+    await persistSetorData(data, { acao: 'devolver', pedidoId, before: dadosAntes })
 
     const pedido = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedido) throw new Error('Pedido não encontrado')

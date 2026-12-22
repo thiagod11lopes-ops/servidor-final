@@ -6,6 +6,7 @@ import {
   registrarPagamentoForPedido,
 } from '@/utils/workflowAdvance'
 import { userHasPerfil } from '@/utils/userPerfis'
+import { confirmWorkflowOrRollback, ensurePedidoOnServer } from '@/services/workflowServerService'
 
 function getContext(data: ReturnType<typeof loadAppData>) {
   return {
@@ -140,8 +141,11 @@ export const financeiroService = {
     )
     if (!usuario) throw new Error('Usuário não autorizado')
 
+    await ensurePedidoOnServer(pedidoId)
+    const dadosAntes = loadAppData()
     data = registrarPagamentoForPedido(data, pedidoId, solempId, usuario, options)
     saveAppData(data)
+    await confirmWorkflowOrRollback({ acao: 'avancar', pedidoId, before: dadosAntes, after: data })
 
     const pedido = data.pedidos.find((p) => p.id === pedidoId)!
     const enriched = enrichPedido(pedido, getContext(data))

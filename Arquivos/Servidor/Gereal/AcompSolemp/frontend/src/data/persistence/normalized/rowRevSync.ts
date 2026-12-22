@@ -72,6 +72,18 @@ function remember(tenantId: string, table: string, id: string, rev: number, data
   registry.set(rowKey(tenantId, table, id), { rev, data, at: Date.now() })
 }
 
+/** Linha confirmada por outra RPC do servidor (ex.: advance_pedido_etapa): passa a ser a base conhecida. */
+export function confirmRowFromServer(
+  tenantId: string,
+  table: string,
+  id: string,
+  rev: unknown,
+  data: unknown,
+): void {
+  const n = toRev(rev)
+  if (n !== undefined) remember(tenantId, table, id, n, data)
+}
+
 export function getKnownRow(tenantId: string, table: string, id: string): KnownRow | undefined {
   return registry.get(rowKey(tenantId, table, id))
 }

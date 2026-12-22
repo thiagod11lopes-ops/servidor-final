@@ -33,6 +33,11 @@ export function resetPedidosSyncSignatures(): void {
 
 registerGuardResetHook(resetPedidosSyncSignatures)
 
+/** Pedido gravado pelas RPCs de fluxo: o dual-write não precisa (nem deve) reenviá-lo. */
+export function markPedidoConfirmed(tenantId: string, pedido: Pedido): void {
+  confirmedRowSigs.set(`${tenantId}:p:${pedido.id}`, jsonSignature(pedido))
+}
+
 /** Dual-write: espelha pedidos + planilha envio nas tabelas normalizadas (apenas os alterados). */
 export async function dualWritePedidos(data: AppData): Promise<void> {
   if (!isNormalizedDualWriteEnabled('pedidos')) return
