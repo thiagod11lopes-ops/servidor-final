@@ -319,21 +319,21 @@
 /* Auditar / Indenizar: checklist por linha, ao lado de Receber. */
 .planilha-flow-btn--checklist {
   flex: 1 1 120px;
-  color: #7a4a00;
-  background: rgba(255, 159, 10, 0.14);
-  border-color: rgba(255, 159, 10, 0.5);
+  color: #fff;
+  background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+  border-color: #fff;
 }
 
 .planilha-flow-btn--checklist:hover:not(:disabled) {
-  background: rgba(255, 159, 10, 0.24);
-  border-color: rgba(255, 159, 10, 0.7);
+  background: linear-gradient(135deg, #fbad2a 0%, #e48508 100%);
+  border-color: #fff;
 }
 
 .planilha-flow-btn--checklist-done {
   flex: 1 1 120px;
-  color: #ecfdf5;
-  background: linear-gradient(135deg, rgba(48, 209, 88, 0.22), rgba(85, 139, 113, 0.28));
-  border-color: rgba(48, 209, 88, 0.45);
+  color: #fff;
+  background: linear-gradient(135deg, #2f9e57 0%, #3f6b56 100%);
+  border-color: #fff;
 }
 
 .planilha-flow-btn--preview {
