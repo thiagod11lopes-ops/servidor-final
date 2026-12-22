@@ -80,6 +80,7 @@ try {
   Ensure-PlanilhasLivresSchema
   Ensure-RestantesSchema
   Ensure-AppStateScopedWriteSchema
+  Ensure-WipeTenantDataSchema
 } catch {
   Write-Host ("Aviso: schema AcompOPMS nao aplicado: {0}" -f $_.Exception.Message)
 }

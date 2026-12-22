@@ -185,6 +185,28 @@ function Ensure-HnmdMemberProfileSchema {
   }
 }
 
+# Garante a RPC wipe_tenant_data (botao "Excluir todos os dados" nas Configuracoes do gestor).
+function Ensure-WipeTenantDataSchema {
+  try {
+    $hit = @(Invoke-SupabaseSql "SELECT to_regprocedure('public.wipe_tenant_data()') IS NOT NULL;")
+    if ($hit.Count -gt 0 -and ($hit[0] -match 't')) { return }
+  } catch { }
+
+  $mig = Get-SupabaseMigrationPath 'migration_wipe_tenant_data.sql'
+  if (-not $mig) {
+    Write-Host 'Aviso: migration_wipe_tenant_data.sql nao encontrada'
+    return
+  }
+  try {
+    $sql = [System.IO.File]::ReadAllText($mig, [System.Text.UTF8Encoding]::new($false))
+    [void](Invoke-SupabaseSql $sql)
+    Write-Host 'Schema wipe: aplicado migration_wipe_tenant_data.sql'
+    try { [void](Invoke-SupabaseSql "NOTIFY pgrst, 'reload schema';") } catch { }
+  } catch {
+    Write-Host ("Aviso: falha ao aplicar migration_wipe_tenant_data.sql: {0}" -f $_.Exception.Message)
+  }
+}
+
 # Garante merge scoped no save_app_state (setor nao sobrescreve config sensivel).
 function Ensure-AppStateScopedWriteSchema {
   $mig = Get-SupabaseMigrationPath 'migration_app_state_scoped_write.sql'

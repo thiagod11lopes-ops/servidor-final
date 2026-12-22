@@ -10,10 +10,14 @@ import {
   DialogTitle,
   Paper,
   Stack,
+  TextField,
   Typography,
 } from '@mui/material'
 import CloudDownloadIcon from '@mui/icons-material/CloudDownload'
+import DeleteForeverIcon from '@mui/icons-material/DeleteForever'
+import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import UploadFileIcon from '@mui/icons-material/UploadFile'
+import { SYSTEM_WIPE_CONFIRM_PHRASE, wipeAllSystemData } from '@/services/systemWipeService'
 import { PageHeader } from '@/components/common/PageHeader'
 import type { AppData } from '@/types'
 import type { TenantBackupManifest } from '@/services/tenantBackupService'
@@ -25,6 +29,9 @@ export default function ConfiguracaoPage() {
   const [message, setMessage] = useState<{ severity: 'success' | 'error' | 'info'; text: string } | null>(
     null,
   )
+  const [wipeStep, setWipeStep] = useState<0 | 1 | 2>(0)
+  const [wipeText, setWipeText] = useState('')
+  const [wipeBusy, setWipeBusy] = useState(false)
   const [pendingRestore, setPendingRestore] = useState<{
     fileName: string
     manifest: TenantBackupManifest
@@ -104,11 +111,55 @@ export default function ConfiguracaoPage() {
     }
   }, [pendingRestore])
 
+  const closeWipe = useCallback(() => {
+    if (wipeBusy) return
+    setWipeStep(0)
+    setWipeText('')
+  }, [wipeBusy])
+
+  const handleConfirmWipe = useCallback(async () => {
+    if (wipeText.trim().toUpperCase() !== SYSTEM_WIPE_CONFIRM_PHRASE) return
+    setWipeBusy(true)
+    setMessage(null)
+    try {
+      await wipeAllSystemData()
+      setWipeStep(0)
+      setWipeText('')
+      setMessage({
+        severity: 'success',
+        text: 'Todos os dados do sistema foram excluídos. A página será recarregada.',
+      })
+      window.setTimeout(() => {
+        window.location.reload()
+      }, 1200)
+    } catch (err) {
+      setWipeStep(0)
+      setWipeText('')
+      setWipeBusy(false)
+      setMessage({
+        severity: 'error',
+        text: err instanceof Error ? err.message : 'Falha ao excluir os dados do sistema.',
+      })
+    }
+  }, [wipeText])
+
+  const redDialogPaper = {
+    sx: { border: '2px solid', borderColor: 'error.main', borderRadius: 2 },
+  }
+  const redTitleSx = {
+    fontWeight: 800,
+    bgcolor: 'error.main',
+    color: 'error.contrastText',
+    display: 'flex',
+    alignItems: 'center',
+    gap: 1,
+  }
+
   return (
     <Box>
       <PageHeader
         title="Configurações"
-        subtitle="Backup e restauração dos dados do servidor"
+        subtitle="Backup, restauração e exclusão dos dados do servidor"
       />
 
       {message ? (
@@ -169,7 +220,106 @@ export default function ConfiguracaoPage() {
             Selecionar arquivo .zip
           </Button>
         </Paper>
+
+        <Paper
+          variant="outlined"
+          sx={{ p: 2.5, borderColor: 'error.main', borderWidth: 2 }}
+        >
+          <Typography variant="h6" sx={{ fontWeight: 700, mb: 1, color: 'error.main' }}>
+            Zona de perigo — excluir todos os dados
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Apaga <strong>todos</strong> os dados do sistema no servidor: pedidos, timelines,
+            planilhas, anexos, cadastros, chat e histórico. Contas de login e cadastros de setores
+            do Dashboard são mantidos. Esta ação <strong>não pode ser desfeita</strong> — baixe um
+            backup antes.
+          </Typography>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={downloadBusy || restoreBusy || wipeBusy}
+            startIcon={<DeleteForeverIcon />}
+            onClick={() => setWipeStep(1)}
+          >
+            Excluir todos os dados do sistema
+          </Button>
+        </Paper>
       </Stack>
+
+      <Dialog
+        open={wipeStep === 1}
+        onClose={closeWipe}
+        fullWidth
+        maxWidth="sm"
+        slotProps={{ paper: redDialogPaper }}
+      >
+        <DialogTitle sx={redTitleSx}>
+          <WarningAmberIcon /> Excluir todos os dados do sistema?
+        </DialogTitle>
+        <DialogContent dividers>
+          <Alert severity="error" sx={{ mb: 2 }}>
+            <strong>Atenção:</strong> todos os pedidos, timelines, planilhas (IMH, Div. Material,
+            consumo), anexos, cadastros de clínicas e materiais, chat, histórico e notificações
+            serão apagados do servidor para todos os usuários.
+          </Alert>
+          <Typography variant="body2">
+            Esta é a <strong>etapa 1 de 2</strong>. Se ainda não fez, cancele e use{' '}
+            <strong>Baixar backup agora</strong> antes de continuar.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={closeWipe}>Cancelar</Button>
+          <Button variant="contained" color="error" onClick={() => setWipeStep(2)}>
+            Continuar
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={wipeStep === 2}
+        onClose={closeWipe}
+        fullWidth
+        maxWidth="sm"
+        slotProps={{ paper: redDialogPaper }}
+      >
+        <DialogTitle sx={redTitleSx}>
+          <DeleteForeverIcon /> Confirmação final — exclusão definitiva
+        </DialogTitle>
+        <DialogContent dividers>
+          <Alert severity="error" sx={{ mb: 2 }}>
+            Última chance: depois de confirmar, <strong>não há como recuperar</strong> os dados sem
+            um backup.
+          </Alert>
+          <Typography variant="body2" sx={{ mb: 1.5 }}>
+            Etapa <strong>2 de 2</strong>. Digite <strong>{SYSTEM_WIPE_CONFIRM_PHRASE}</strong>{' '}
+            para habilitar o botão.
+          </Typography>
+          <TextField
+            fullWidth
+            autoFocus
+            size="small"
+            color="error"
+            placeholder={SYSTEM_WIPE_CONFIRM_PHRASE}
+            value={wipeText}
+            disabled={wipeBusy}
+            onChange={(e) => setWipeText(e.target.value)}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button disabled={wipeBusy} onClick={closeWipe}>
+            Cancelar
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            disabled={wipeBusy || wipeText.trim().toUpperCase() !== SYSTEM_WIPE_CONFIRM_PHRASE}
+            startIcon={wipeBusy ? <CircularProgress size={18} color="inherit" /> : <DeleteForeverIcon />}
+            onClick={() => void handleConfirmWipe()}
+          >
+            {wipeBusy ? 'Excluindo…' : 'Excluir definitivamente'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       <Dialog
         open={Boolean(pendingRestore)}
