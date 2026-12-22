@@ -280,6 +280,18 @@ function Update-ServerConfigGestorCodigo([string]$Codigo, [string]$AuthEmail, [s
   ($lines -join "`r`n") + "`r`n" | Set-Content -Path $jsPath -Encoding UTF8
 }
 
+# app_metadata so pode ser gravado pela service role (admin API); o usuario nao consegue editar,
+# ao contrario de user_metadata. O banco (ensure_hnmd_member_profile) usa isso para decidir o perfil.
+function Get-HnmdAuthAppMetadata($Metadata) {
+  $funcoes = @()
+  if ($null -ne $Metadata -and $null -ne $Metadata.funcoes) { $funcoes = @($Metadata.funcoes) }
+  return @{
+    hnmd     = $true
+    funcoes  = $funcoes
+    isGestor = [bool]$Metadata.isGestor
+  }
+}
+
 function Invoke-AuthAdminCreateUser([string]$AuthEmail, [string]$Password, [hashtable]$Metadata) {
   $cfg = Import-ServidorConfig
   $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
@@ -292,6 +304,7 @@ function Invoke-AuthAdminCreateUser([string]$AuthEmail, [string]$Password, [hash
     password      = $Password
     email_confirm = $true
     user_metadata = $Metadata
+    app_metadata  = (Get-HnmdAuthAppMetadata $Metadata)
   }
   $bodyJson = $bodyObj | ConvertTo-Json -Depth 6 -Compress
   $tmpBody = Join-Path $env:TEMP ("acomp-hnmd-create-" + [guid]::NewGuid().ToString('N') + '.json')
@@ -334,7 +347,10 @@ function Invoke-AuthAdminUpdatePassword([string]$UserId, [string]$Password, [has
   if (-not $port) { $port = '8000' }
   $serviceKey = Get-ServiceRoleKeyFromSupabase $dockerDir
   $bodyObj = @{ password = $Password }
-  if ($null -ne $Metadata) { $bodyObj.user_metadata = $Metadata }
+  if ($null -ne $Metadata) {
+    $bodyObj.user_metadata = $Metadata
+    $bodyObj.app_metadata = (Get-HnmdAuthAppMetadata $Metadata)
+  }
   $bodyJson = $bodyObj | ConvertTo-Json -Depth 6 -Compress
   $tmpBody = Join-Path $env:TEMP ("acomp-hnmd-pwd-" + [guid]::NewGuid().ToString('N') + '.json')
   $tmpOut = Join-Path $env:TEMP ("acomp-hnmd-pwd-out-" + [guid]::NewGuid().ToString('N') + '.txt')
@@ -359,6 +375,9 @@ function Invoke-AuthAdminUpdatePassword([string]$UserId, [string]$Password, [has
 function Invoke-AuthAdminUpdateUser([string]$UserId, [hashtable]$BodyObj) {
   if (-not $UserId) { return }
   if ($null -eq $BodyObj -or $BodyObj.Count -lt 1) { return }
+  if ($BodyObj.ContainsKey('user_metadata') -and $BodyObj.user_metadata -is [hashtable] -and -not $BodyObj.ContainsKey('app_metadata')) {
+    $BodyObj.app_metadata = (Get-HnmdAuthAppMetadata $BodyObj.user_metadata)
+  }
   $cfg = Import-ServidorConfig
   $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
   $port = [string]$cfg.SUPABASE_PORT
