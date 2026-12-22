@@ -725,7 +725,29 @@ function Format-DurationLabel([long]$Seconds) {
   return ('{0} min' -f [math]::Max(1, $m))
 }
 
+$script:GestorUsageCacheTtlSec = 180
+
+# Cache do resultado por alguns minutos (a consulta SQL varre auth.sessions). Chave = e-mail do
+# gestor; resultados com erro nao sao guardados. -Force ignora o cache.
 function Get-GestorUsageByUser {
+  param([switch]$Force)
+  $store = if ($script:DashShared -and $script:DashShared.GestorUsage) { $script:DashShared.GestorUsage } else {
+    if (-not $script:GestorUsageLocal) { $script:GestorUsageLocal = @{} }
+    $script:GestorUsageLocal
+  }
+  $key = ([string](Get-GestorConfig).gestorEmail).Trim().ToLowerInvariant()
+  $hit = $store[$key]
+  if (-not $Force -and $hit -and (((Get-Date) - $hit.at).TotalSeconds -lt $script:GestorUsageCacheTtlSec)) {
+    return $hit.data
+  }
+  $data = Get-GestorUsageByUserFresh
+  if (-not [string]$data.error) {
+    $store[$key] = @{ at = (Get-Date); data = $data }
+  }
+  return $data
+}
+
+function Get-GestorUsageByUserFresh {
   $cfg = Get-GestorConfig
   $gestor = [string]$cfg.gestorEmail
   if (-not $gestor) {

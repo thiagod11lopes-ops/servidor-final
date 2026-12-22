@@ -168,7 +168,17 @@ function Read-UsuariosHnmdStore {
     }
   }
   try {
-    $raw = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Leituras sem trava podem pegar o arquivo no meio de uma gravacao: tenta de novo antes de falhar.
+    $raw = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      try {
+        $raw = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        break
+      } catch {
+        if ($attempt -ge 3) { throw }
+        Start-Sleep -Milliseconds 60
+      }
+    }
     $users = @()
     $changed = $false
     foreach ($u in @($raw.users)) {
@@ -194,10 +204,9 @@ function Read-UsuariosHnmdStore {
     }
     return $store
   } catch {
-    return @{
-      updatedAt = (Get-Date).ToString('o')
-      users     = @()
-    }
+    # Arquivo existe mas nao le/parseia: erro real (nao devolve lista vazia, que parece 'nenhum usuario'
+    # e levaria um proximo cadastro a sobrescrever o arquivo).
+    throw ("Falha ao ler usuarios-hnmd.json: {0}" -f $_.Exception.Message)
   }
 }
 
