@@ -22,12 +22,24 @@ import {
   normalizePacientesPmeRows,
 } from '@/utils/pacientesPme'
 import {
-  pickRicherPlanilhasState,
   planilhasLivresContentScore,
+  readAllPlanilhasLivresBackups,
   readPlanilhasLivresBackup,
   writePlanilhasLivresBackup,
   clearPlanilhasLivresBackup,
 } from '@/utils/planilhasLivresBackup'
+import {
+  isPlanilhaNewer,
+  nextPlanilhaEditedAt,
+  pickNewestPlanilhasState,
+  planilhaContentEqual,
+} from '@/utils/planilhasLivresVersion'
+import {
+  errorMessage,
+  markPlanilhaSyncFailed,
+  markPlanilhaSyncOk,
+  registerPlanilhasSyncRetry,
+} from '@/utils/planilhasSyncStatus'
 
 export { resolveAbaSheet } from '@/utils/planilhasFixas'
 
@@ -82,6 +94,7 @@ function normalizeState(
       ? state.devolvidosDivMaterialIds.filter((id) => typeof id === 'string')
       : [],
     planilhaFiltros: normalizePlanilhaFiltrosPersistidos(state?.planilhaFiltros),
+    ...(typeof state?.editedAt === 'string' && state.editedAt ? { editedAt: state.editedAt } : {}),
   }
 }
 
@@ -91,9 +104,32 @@ function rememberSticky(
 ): ClinicaPlanilhasLivresState {
   if (planilhasLivresContentScore(state) <= 0) return state
   const prev = stickyPlanilhasByClinica.get(clinicaId)
-  const richer = pickRicherPlanilhasState(prev, state) ?? state
-  stickyPlanilhasByClinica.set(clinicaId, richer)
-  return richer
+  // Vence a edição mais recente — o sticky pode encolher quando o usuário exclui linhas.
+  const newest = pickNewestPlanilhasState(prev, state) ?? state
+  stickyPlanilhasByClinica.set(clinicaId, newest)
+  return newest
+}
+
+/** Exclusões no servidor que falharam e precisam ser repetidas pelo "Tentar de novo". */
+const pendingServerDeletes = new Set<string>()
+
+async function deleteOnServer(clinicaId: string): Promise<boolean> {
+  pendingServerDeletes.add(clinicaId)
+  try {
+    const { deletePlanilhaLivresForClinica } = await import(
+      '@/data/persistence/normalized/planilhasLivresSync'
+    )
+    const deleted = await deletePlanilhaLivresForClinica(clinicaId)
+    if (!deleted) return false
+    const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
+    await flushSupabaseAppDataSync()
+    pendingServerDeletes.delete(clinicaId)
+    return true
+  } catch (error) {
+    console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
+    markPlanilhaSyncFailed(clinicaId, errorMessage(error))
+    return false
+  }
 }
 
 /** Edições seguidas na planilha viram um único envio (digitação não dispara upload a cada tecla). */
@@ -115,8 +151,10 @@ function syncPlanilhasToServer(): void {
         )
         // saveAppData já agendou o upload; se ele já saiu, não reenvia o sistema inteiro.
         if (isLocalAppDataSyncInFlight()) await flushSupabaseAppDataSync()
+        markPlanilhaSyncOk('*')
       } catch (error) {
         console.warn('[AcompOPMS] Falha ao sincronizar planilhas com o servidor:', error)
+        markPlanilhaSyncFailed('*', errorMessage(error))
       }
     })()
   }, PLANILHAS_SYNC_DEBOUNCE_MS)
@@ -126,11 +164,63 @@ function injectIntoAppData(clinicaId: string, state: ClinicaPlanilhasLivresState
   const data = loadAppData()
   if (!data.planilhasLivres) data.planilhasLivres = {}
   const prev = data.planilhasLivres[clinicaId]
-  const richer = pickRicherPlanilhasState(prev, state) ?? state
-  if (planilhasLivresContentScore(richer) <= planilhasLivresContentScore(prev)) return
-  data.planilhasLivres[clinicaId] = richer
+  if (!isPlanilhaNewer(state, prev)) return
+  data.planilhasLivres[clinicaId] = state
   saveAppData(data)
 }
+
+/** Adota localmente os estados mesclados com edições de outras estações (resultado do conflito de versão). */
+function applyMergedPlanilhas(merged: Record<string, ClinicaPlanilhasLivresState>): void {
+  const ids = Object.keys(merged)
+  if (ids.length === 0) return
+  const data = loadAppData()
+  if (!data.planilhasLivres) data.planilhasLivres = {}
+  for (const id of ids) {
+    const state = merged[id]
+    if (!state) continue
+    data.planilhasLivres[id] = state
+    stickyPlanilhasByClinica.set(id, state)
+  }
+  saveAppData(data)
+}
+
+/** "Tentar de novo": reenvia exclusões, planilhas pendentes (inclui backups locais) e o app_state. */
+async function retryPlanilhasSyncNow(): Promise<boolean> {
+  if (!isCloudAppDataSync()) return true
+  let ok = true
+  try {
+    const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
+    await ensureTenantIdForSync()
+
+    for (const clinicaId of [...pendingServerDeletes]) {
+      if (!(await deleteOnServer(clinicaId))) ok = false
+    }
+
+    const data = loadAppData()
+    const map = { ...(data.planilhasLivres ?? {}) }
+    for (const [clinicaId, backup] of Object.entries(readAllPlanilhasLivresBackups())) {
+      if (isPlanilhaNewer(backup, map[clinicaId])) map[clinicaId] = backup
+    }
+    const { dualWritePlanilhasLivres } = await import(
+      '@/data/persistence/normalized/planilhasLivresSync'
+    )
+    const result = await dualWritePlanilhasLivres({ ...data, planilhasLivres: map })
+    applyMergedPlanilhas(result.merged)
+    if (!result.ok) ok = false
+
+    const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
+    await flushSupabaseAppDataSync()
+    markPlanilhaSyncOk('*')
+  } catch (error) {
+    markPlanilhaSyncFailed('*', errorMessage(error))
+    ok = false
+  }
+  return ok
+}
+
+registerPlanilhasSyncRetry(retryPlanilhasSyncNow)
+
+export { applyMergedPlanilhas }
 
 export const clinicaPlanilhasLivresService = {
   getState(
@@ -147,16 +237,15 @@ export const clinicaPlanilhasLivresService = {
     const fromStickyRaw = stickyPlanilhasByClinica.get(clinicaId)
     const fromSticky = fromStickyRaw ? normalizeState(fromStickyRaw, modo) : undefined
 
+    // Vence a edição mais recente (editedAt), não a cópia com mais conteúdo.
     const richer =
-      pickRicherPlanilhasState(
-        pickRicherPlanilhasState(fromApp, fromBackup),
-        fromSticky,
-      ) ?? fromApp
+      pickNewestPlanilhasState(pickNewestPlanilhasState(fromApp, fromBackup), fromSticky) ??
+      fromApp
 
     if (planilhasLivresContentScore(richer) > 0) {
       stickyPlanilhasByClinica.set(clinicaId, richer)
       writePlanilhasLivresBackup(clinicaId, richer)
-      if (planilhasLivresContentScore(fromApp) < planilhasLivresContentScore(richer)) {
+      if (isPlanilhaNewer(richer, fromApp)) {
         injectIntoAppData(clinicaId, richer)
         syncPlanilhasToServer()
       }
@@ -178,8 +267,7 @@ export const clinicaPlanilhasLivresService = {
     const fromBackup = readPlanilhasLivresBackup(clinicaId)
     const fromSticky = stickyPlanilhasByClinica.get(clinicaId)
     const baseline =
-      pickRicherPlanilhasState(pickRicherPlanilhasState(prev, fromBackup), fromSticky) ??
-      prev
+      pickNewestPlanilhasState(pickNewestPlanilhasState(prev, fromBackup), fromSticky) ?? prev
     const scoreNext = planilhasLivresContentScore(next)
     const scoreBase = planilhasLivresContentScore(baseline)
 
@@ -189,20 +277,7 @@ export const clinicaPlanilhasLivresService = {
       clearPlanilhasLivresBackup(clinicaId)
       data.planilhasLivres[clinicaId] = next
       saveAppData(data)
-      if (isCloudAppDataSync()) {
-        void (async () => {
-          try {
-            const { deletePlanilhaLivresForClinica } = await import(
-              '@/data/persistence/normalized/planilhasLivresSync'
-            )
-            await deletePlanilhaLivresForClinica(clinicaId)
-            const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-            await flushSupabaseAppDataSync()
-          } catch (error) {
-            console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
-          }
-        })()
-      }
+      if (isCloudAppDataSync()) void deleteOnServer(clinicaId)
       return next
     }
 
@@ -214,47 +289,22 @@ export const clinicaPlanilhasLivresService = {
       return next
     }
 
-    // Mescla metadados da UI com o conteúdo mais rico (não perde IMH/DM).
-    let toSave = next
-    if (scoreNext < scoreBase && baseline) {
-      const nextImhLen = next.imh?.linhas?.length ?? 0
-      const baseImhLen = baseline.imh?.linhas?.length ?? 0
-      const nextDivLen = next.divMaterialLinhas?.length ?? 0
-      const baseDivLen = baseline.divMaterialLinhas?.length ?? 0
-      const nextConmed = next.conmedComrj?.pacientes?.length ?? 0
-      const baseConmed = baseline.conmedComrj?.pacientes?.length ?? 0
-      // Só aceita redução se ainda houver conteúdo e o usuário de fato editou
-      // (pelo menos um domínio continua com linhas). Caso contrário mantém baseline.
-      const intentionalReduce =
-        (nextImhLen > 0 || nextDivLen > 0 || nextConmed > 0) &&
-        (nextImhLen < baseImhLen || nextDivLen < baseDivLen || nextConmed < baseConmed)
-      if (!intentionalReduce) {
-        toSave = normalizeState(
-          {
-            ...baseline,
-            abaAtivaId: next.abaAtivaId ?? baseline.abaAtivaId,
-            abas: next.abas?.length ? next.abas : baseline.abas,
-            planilhaFiltros: next.planilhaFiltros ?? baseline.planilhaFiltros,
-            finalizedDivMaterialIds:
-              next.finalizedDivMaterialIds ?? baseline.finalizedDivMaterialIds,
-            devolvidosDivMaterialIds:
-              next.devolvidosDivMaterialIds ?? baseline.devolvidosDivMaterialIds,
-            imh: nextImhLen >= baseImhLen ? next.imh : baseline.imh,
-            conmedComrj: nextConmed >= baseConmed ? next.conmedComrj : baseline.conmedComrj,
-            divMaterialLinhas:
-              nextDivLen >= baseDivLen ? next.divMaterialLinhas : baseline.divMaterialLinhas,
-          },
-          modo,
-        )
-      }
-    }
-
+    // A edição do usuário (inclusive exclusão de linhas) é a versão mais nova: não é revertida
+    // pela cópia "mais rica". Só recebe novo carimbo se o conteúdo de fato mudou.
+    const baselineNorm = baseline ? normalizeState(baseline, modo) : undefined
+    const unchanged = Boolean(baselineNorm && planilhaContentEqual(next, baselineNorm))
+    const toSave: ClinicaPlanilhasLivresState = unchanged
+      ? baselineNorm?.editedAt
+        ? { ...next, editedAt: baselineNorm.editedAt }
+        : next
+      : { ...next, editedAt: nextPlanilhaEditedAt(baseline) }
     data.planilhasLivres[clinicaId] = toSave
     if (modo === 'medicamento' && toSave.listaMedicamentos) {
       data.medicamentosPrecos = listaMedicamentosToPrecosRows(toSave.listaMedicamentos)
     }
     saveAppData(data)
-    writePlanilhasLivresBackup(clinicaId, toSave)
+    // Cópia de segurança até o servidor confirmar (em nuvem é apagada após a confirmação).
+    writePlanilhasLivresBackup(clinicaId, toSave, { pending: true })
     rememberSticky(clinicaId, toSave)
     syncPlanilhasToServer()
     return toSave
@@ -271,18 +321,7 @@ export const clinicaPlanilhasLivresService = {
     saveAppData(data)
     clearPlanilhasLivresBackup(clinicaId)
     if (isCloudAppDataSync()) {
-      void (async () => {
-        try {
-          const { deletePlanilhaLivresForClinica } = await import(
-            '@/data/persistence/normalized/planilhasLivresSync'
-          )
-          await deletePlanilhaLivresForClinica(clinicaId)
-          const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-          await flushSupabaseAppDataSync()
-        } catch (error) {
-          console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
-        }
-      })()
+      void deleteOnServer(clinicaId)
     } else {
       syncPlanilhasToServer()
     }
@@ -306,21 +345,24 @@ export const clinicaPlanilhasLivresService = {
         if (getTenantId()) break
       }
 
-      const { fetchPlanilhaLivresForClinica } = await import(
+      // Mescla com o servidor (ciente de edição local ainda não enviada): vence a mais recente.
+      const { mergePlanilhasLivresFromNormalized } = await import(
         '@/data/persistence/normalized/planilhasLivresSync'
       )
-      const remoteRaw = await fetchPlanilhaLivresForClinica(clinicaId)
+      const merged = await mergePlanilhasLivresFromNormalized({
+        ...loadAppData(),
+        planilhasLivres: { [clinicaId]: local },
+      })
+      const remoteRaw = merged.planilhasLivres?.[clinicaId]
       if (!remoteRaw) return local
-      const remote = normalizeState(remoteRaw, modo)
-      const richer = pickRicherPlanilhasState(local, remote) ?? local
+      const richer = normalizeState(remoteRaw, modo)
       if (planilhasLivresContentScore(richer) > 0) {
         rememberSticky(clinicaId, richer)
         writePlanilhasLivresBackup(clinicaId, richer)
-        if (planilhasLivresContentScore(richer) > planilhasLivresContentScore(local)) {
+        if (!planilhaContentEqual(richer, local) || richer.editedAt !== local.editedAt) {
           injectIntoAppData(clinicaId, richer)
         }
-      }
-      return richer
+      }      return richer
     } catch (error) {
       console.warn('[AcompOPMS] loadStateFromServer falhou:', error)
       return local

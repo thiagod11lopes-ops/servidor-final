@@ -128,7 +128,7 @@ export async function saveAppDataToSupabase(
     '@/data/persistence/appDataAnexoSanitize'
   )
   // Fase 9: dual-write primeiro precisa do AppData completo; o blob salva versão enxuta.
-  const appDataLeve = stripAnexoBase64FromAppData(appData)
+  let appDataLeve = stripAnexoBase64FromAppData(appData)
   const { stripNormalizedDomainsFromAppData } = await import(
     '@/data/persistence/normalized/stripFromBlob'
   )
@@ -155,28 +155,26 @@ export async function saveAppDataToSupabase(
     console.warn('[AcompOPMS] dual-write domínios:', error)
   })
 
-  // Setor (não admin): já busca o estado remoto em paralelo para o merge de segurança.
-  let isAdminWriter = isImpersonationSession()
-  let existingSnapPromise: ReturnType<typeof loadAppDataFromSupabase> | null = null
-  if (!isAdminWriter) {
-    try {
-      const meta = await resolveAuthProfileMeta()
-      const { isAppStateAdminPerfil } = await import('@/data/persistence/appStateScopedMerge')
-      isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
-      if (!isAdminWriter) {
-        existingSnapPromise = loadAppDataFromSupabase(id).catch(() => null)
-      }
-    } catch {
-      // Sem meta: segue o payload; o RPC aplica o merge se existir.
-    }
-  }
-
   // 1) SQL primeiro (planilhas / consumo / kv) — antes do strip do blob.
-  await Promise.all([
+  // Planilhas: só clínicas alteradas, com versão (conflito → merge + nova tentativa).
+  const [planilhasResult] = await Promise.all([
     dualWritePlanilhasLivres(appDataLeve),
     dualWriteConsumoPlanilha(appDataLeve),
     dualWriteAppKv(appDataLeve),
   ])
+  if (Object.keys(planilhasResult.merged).length > 0) {
+    // Outra estação editou a mesma clínica: o blob e o cache local passam a usar o resultado mesclado.
+    appDataLeve = {
+      ...appDataLeve,
+      planilhasLivres: { ...appDataLeve.planilhasLivres, ...planilhasResult.merged },
+    }
+    try {
+      const { applyMergedPlanilhas } = await import('@/services/clinicaPlanilhasLivresService')
+      applyMergedPlanilhas(planilhasResult.merged)
+    } catch (error) {
+      console.warn('[AcompOPMS] Falha ao aplicar planilha mesclada no cache local:', error)
+    }
+  }
 
   // 2) Blob: sem cascas vazias; remescla o que já está na tabela SQL (leituras em paralelo).
   const appDataBlob = omitEmptyConsumoPlanilha(
@@ -193,24 +191,7 @@ export async function saveAppDataToSupabase(
   }
 
   const snapshot = serializeAppData(appDataComPlanilhas, version)
-  let payload = JSON.parse(snapshot.payload) as AppData
-
-  // Defesa no cliente (espelha o merge do Postgres): setor não sobrescreve
-  // config sensível nem apaga gestor — o RPC no servidor é a barreira final.
-  if (existingSnapPromise) {
-    try {
-      const existingSnap = await existingSnapPromise
-      if (existingSnap?.payload) {
-        const { mergeAppStatePayloadForRole } = await import(
-          '@/data/persistence/appStateScopedMerge'
-        )
-        const existing = JSON.parse(existingSnap.payload) as AppData
-        payload = mergeAppStatePayloadForRole(existing, payload, false)
-      }
-    } catch {
-      // Sem estado prévio: segue o payload; o RPC aplica o merge se existir.
-    }
-  }
+  const payload = JSON.parse(snapshot.payload) as AppData
 
   // Fase 0: inventário de tamanho do monolito (diagnóstico de egress).
   const { logAppDataPayloadMetrics } = await import(
@@ -243,11 +224,37 @@ export async function saveAppDataToSupabase(
 
   // Fallback enquanto a migration não foi aplicada no projeto.
   if (/could not find the function|does not exist|PGRST202/i.test(rpcError.message)) {
+    // Sem RPC não há merge no servidor: só aqui o setor (não admin) baixa o estado remoto
+    // para o merge de segurança (o caminho normal não faz mais esse download antes de salvar).
+    let payloadToWrite = payload
+    try {
+      let isAdminWriter = isImpersonationSession()
+      if (!isAdminWriter) {
+        const meta = await resolveAuthProfileMeta()
+        const { isAppStateAdminPerfil } = await import('@/data/persistence/appStateScopedMerge')
+        isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
+      }
+      if (!isAdminWriter) {
+        const existingSnap = await loadAppDataFromSupabase(id)
+        if (existingSnap?.payload) {
+          const { mergeAppStatePayloadForRole } = await import(
+            '@/data/persistence/appStateScopedMerge'
+          )
+          payloadToWrite = mergeAppStatePayloadForRole(
+            JSON.parse(existingSnap.payload) as AppData,
+            payload,
+            false,
+          )
+        }
+      }
+    } catch {
+      // Sem estado prévio / meta: grava o payload como está (comportamento anterior).
+    }
     const { error } = await client.from('app_state').upsert(
       {
         tenant_id: id,
         version: snapshot.version,
-        payload,
+        payload: payloadToWrite,
         updated_at: snapshot.updatedAt,
       },
       { onConflict: 'tenant_id' },

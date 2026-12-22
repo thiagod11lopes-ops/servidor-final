@@ -793,7 +793,12 @@ export default function ClinicaNovoPedidoPage() {
           const { dualWritePlanilhasLivres } = await import(
             '@/data/persistence/normalized/planilhasLivresSync'
           )
-          await dualWritePlanilhasLivres(data)
+          const writeResult = await dualWritePlanilhasLivres(data)
+          if (!writeResult.ok) {
+            const motivo = Object.values(writeResult.failed)[0]
+            // Cópia local preservada; o aviso "não sincronizado" oferece tentar de novo.
+            throw new Error(motivo || 'servidor não confirmou a gravação da planilha')
+          }
 
           try {
             const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')

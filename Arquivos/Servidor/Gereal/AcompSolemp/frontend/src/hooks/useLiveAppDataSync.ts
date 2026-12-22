@@ -112,20 +112,40 @@ export function useLiveAppDataSync(): void {
             const { hydrateAppDataFromCloudSnapshot } = await import(
               '@/data/persistence/normalized/hydrateNormalized'
             )
-            const hydrated = await hydrateAppDataFromCloudSnapshot({
+            const snapshot = {
               version: APP_DATA_SEED_VERSION,
               payload: JSON.stringify(remote),
               updatedAt: new Date(updatedAtMs).toISOString(),
-            })
+            }
+            let hydrated
+            try {
+              hydrated = await hydrateAppDataFromCloudSnapshot(snapshot)
+            } catch {
+              // Uma nova tentativa antes de recorrer ao fallback (falha transitória de rede).
+              await new Promise((resolve) => setTimeout(resolve, 700))
+              hydrated = await hydrateAppDataFromCloudSnapshot(snapshot)
+            }
             applyRemoteAppData(hydrated)
           } catch {
+            // Reidratação falhou (rede/tabela): o blob não traz pedidos, cadastros, chat etc.
+            // Nunca aplicá-lo "cru" (esvaziaria as listas): mantém as listas locais desses
+            // domínios e só atualiza o que o blob de fato carrega.
             try {
-              const { mergePlanilhasLivresFromNormalized } = await import(
-                '@/data/persistence/normalized/planilhasLivresSync'
+              const { loadAppData } = await import('@/mocks/seed')
+              const { keepLocalNormalizedDomains } = await import(
+                '@/data/persistence/normalized/stripFromBlob'
               )
-              applyRemoteAppData(await mergePlanilhasLivresFromNormalized(remote))
+              const kept = keepLocalNormalizedDomains(remote, loadAppData())
+              try {
+                const { mergePlanilhasLivresFromNormalized } = await import(
+                  '@/data/persistence/normalized/planilhasLivresSync'
+                )
+                applyRemoteAppData(await mergePlanilhasLivresFromNormalized(kept))
+              } catch {
+                applyRemoteAppData(kept)
+              }
             } catch {
-              applyRemoteAppData(remote)
+              // Sem cache local utilizável: mantém a tela atual em vez de esvaziá-la.
             }
           }
           // Sem invalidate extra: applyRemoteAppData já dispara o invalidate via evento.

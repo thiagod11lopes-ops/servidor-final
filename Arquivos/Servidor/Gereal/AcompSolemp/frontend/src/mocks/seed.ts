@@ -47,10 +47,10 @@ import { env } from '@/config/env'
 import { isMarinhaEmail } from '@/utils/email'
 import {
   clearAllPlanilhasLivresBackups,
-  pickRicherPlanilhasState,
   readAllPlanilhasLivresBackups,
   readPlanilhasLivresBackup,
 } from '@/utils/planilhasLivresBackup'
+import { pickNewestPlanilhasState } from '@/utils/planilhasLivresVersion'
 import { clearAllPlanilhaDrafts } from '@/utils/planilhaDraftStorage'
 import {
   invalidateSupabaseAppDataSyncGeneration,
@@ -1563,8 +1563,8 @@ function mergePlanilhasLivresMaps(
     const r = remote?.[clinicaId]
     const l = local?.[clinicaId]
     const backup = readPlanilhasLivresBackup(clinicaId)
-    const richer = pickRicherPlanilhasState(pickRicherPlanilhasState(r, l), backup)
-    if (richer) out[clinicaId] = richer
+    const newest = pickNewestPlanilhasState(pickNewestPlanilhasState(r, l), backup)
+    if (newest) out[clinicaId] = newest
   }
   return out
 }

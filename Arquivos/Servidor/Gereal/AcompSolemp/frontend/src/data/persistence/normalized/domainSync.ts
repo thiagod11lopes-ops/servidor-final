@@ -45,6 +45,11 @@ export function unchangedWriteGuard(
   }
 }
 
+/** Esquece a assinatura de uma chave (ex.: linha excluída no servidor) para a próxima gravação não ser pulada. */
+export function forgetUnchangedWriteGuard(key: string): void {
+  lastConfirmedWrite.delete(key)
+}
+
 /** Esquece as assinaturas (ex.: troca de tenant / wipe) para forçar regravação completa. */
 export function resetUnchangedWriteGuards(): void {
   lastConfirmedWrite.clear()

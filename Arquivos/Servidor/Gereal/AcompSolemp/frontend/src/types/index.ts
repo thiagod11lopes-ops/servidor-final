@@ -758,6 +758,11 @@ export interface ClinicaPlanilhasLivresState {
   devolvidosDivMaterialIds?: string[]
   /** Últimos filtros Todos/data das planilhas IMH e Div. Material. */
   planilhaFiltros?: import('@/utils/planilhaDataFiltro').PlanilhaFiltrosPersistidos
+  /**
+   * ISO da última edição (carimbado em saveState / merge). Critério de versão no cliente:
+   * a cópia mais nova vence — não a mais rica (exclusões precisam persistir após F5).
+   */
+  editedAt?: string
 }
 
 /** Comentário de envio de setor/clínica na timeline (histórico cumulativo). */
