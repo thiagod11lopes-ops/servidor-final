@@ -244,6 +244,16 @@ function assertGestorPodeExcluir(usuarioId: string, data: AppData): void {
     return
   }
 
+  // Demonstração como gestor (inclui o convidado sem login): os dados são locais (IndexedDB).
+  const demo = authService.getDemoMode()
+  if (
+    demo?.portal === 'gestor' &&
+    demo.authUser.id === usuarioId &&
+    canAccessGestorRoute(demo.authUser.perfil)
+  ) {
+    return
+  }
+
   throw new Error('Apenas o gestor pode excluir timelines.')
 }
 

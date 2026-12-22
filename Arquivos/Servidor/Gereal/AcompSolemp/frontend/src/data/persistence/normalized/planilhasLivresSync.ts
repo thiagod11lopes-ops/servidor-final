@@ -1,4 +1,5 @@
 import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
+import { isDemoDataSession } from '@/config/dataSource'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
 import {
@@ -54,6 +55,8 @@ async function readPlanilhasLivresRows(
 
 /** Grava planilhasLivres na tabela dedicada do servidor (além do app_state). */
 export async function dualWritePlanilhasLivres(data: AppData): Promise<void> {
+  // Demonstração: dados só no IndexedDB local — nunca grava na rede.
+  if (isDemoDataSession()) return
   const tenantId = getTenantId()
   if (!tenantId) return
   const map = data.planilhasLivres ?? {}
@@ -89,6 +92,7 @@ export async function dualWritePlanilhasLivres(data: AppData): Promise<void> {
 
 /** Remove planilha da tabela SQL (apagar tudo / clearState). */
 export async function deletePlanilhaLivresForClinica(clinicaId: string): Promise<void> {
+  if (isDemoDataSession()) return
   const tenantId = getTenantId()
   if (!tenantId || !clinicaId) return
   try {

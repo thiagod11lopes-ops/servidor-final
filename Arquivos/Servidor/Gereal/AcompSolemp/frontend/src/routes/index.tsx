@@ -226,7 +226,7 @@ export function AppRoutes() {
             <Route path="/gestor/demo/gestor/cadastros" element={<CadastrosPage />} />
             <Route path="/gestor/demo/gestor/workflow" element={<Navigate to="/gestor/demo/gestor/dashboard" replace />} />
             <Route path="/gestor/demo/gestor/relatorios" element={<LazyPage><RelatoriosPage /></LazyPage>} />
-            <Route path="/gestor/demo/gestor/configuracao" element={<Navigate to="/gestor/demo/gestor/dashboard" replace />} />
+            <Route path="/gestor/demo/gestor/configuracao" element={<ConfiguracaoPage />} />
             <Route path="/gestor/demo/gestor/reversoes" element={<LazyPage><GestorReversoesPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/timeline" element={<LazyPage><GestorTimelinesPage /></LazyPage>} />
             <Route path="/gestor/demo/gestor/timeline/:id" element={<LazyPage><GestorTimelineDetailPage /></LazyPage>} />

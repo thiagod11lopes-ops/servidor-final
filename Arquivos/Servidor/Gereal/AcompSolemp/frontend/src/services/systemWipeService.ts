@@ -1,4 +1,4 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isDemoDataSession, useCloudAppDataSync } from '@/config/dataSource'
 import { getSupabaseClient } from '@/supabase/client'
 import { STORAGE_KEYS, storageRemove } from '@/storage/indexedDb'
 import { clearAllPlanilhasLivresBackups } from '@/utils/planilhasLivresBackup'
@@ -24,12 +24,24 @@ function clearBrowserDomainData(): void {
   clearAllPlanilhaDrafts()
 }
 
+/** Apaga só o armazenamento local da demonstração (IndexedDB); a demo recria os exemplos ao recarregar. */
+export async function wipeDemoData(): Promise<void> {
+  const { wipeDemoAppDataStore } = await import('@/mocks/seed')
+  await wipeDemoAppDataStore()
+}
+
 /**
  * Exclui TODOS os dados do sistema (pedidos, planilhas, anexos, cadastros, chat, histórico…).
  * No servidor, a RPC `wipe_tenant_data` só aceita gestor/administrador da organização.
  * Não remove contas de login nem os cadastros HNMD do Dashboard.
  */
 export async function wipeAllSystemData(): Promise<void> {
+  // Demonstração: dados só no IndexedDB local — nunca toca o servidor nem os dados reais.
+  if (isDemoDataSession()) {
+    await wipeDemoData()
+    return
+  }
+
   if (useCloudAppDataSync()) {
     // Cancela uploads pendentes para o snapshot antigo não ressuscitar os dados.
     const { invalidateSupabaseAppDataSyncGeneration } = await import(

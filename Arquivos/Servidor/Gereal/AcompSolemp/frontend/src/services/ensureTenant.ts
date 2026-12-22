@@ -1,3 +1,4 @@
+import { isDemoDataSession } from '@/config/dataSource'
 import { getTenantId, setTenantId } from '@/services/tenantService'
 
 /**
@@ -9,6 +10,9 @@ export async function ensureTenantIdForSync(
   attempts = 5,
   delayMs = 400,
 ): Promise<string | null> {
+  // Demonstração roda só no IndexedDB local: não precisa (nem deve) resolver tenant na rede.
+  if (isDemoDataSession()) return null
+
   const current = getTenantId()
   if (current) return current
 
