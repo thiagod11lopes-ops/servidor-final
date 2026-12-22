@@ -386,20 +386,18 @@
     from 0deg,
     transparent 0deg,
     transparent 250deg,
-    var(--ring-color, var(--tl-blue)) 300deg,
+    var(--ring-color, var(--tl-orange)) 300deg,
     rgba(255, 255, 255, 0.9) 330deg,
-    var(--ring-color, var(--tl-blue)) 360deg
+    var(--ring-color, var(--tl-orange)) 360deg
   );
   animation: tl-border-rotate 2.8s linear infinite;
   opacity: 0.95;
 }
 
-.timeline-card-shell--error .timeline-card-rotate-ring {
-  --ring-color: var(--tl-red);
-}
-
+/* Pedido selecionado: borda animada sempre laranja (inclui erro/revisão). */
+.timeline-card-shell--error .timeline-card-rotate-ring,
 .timeline-card-shell--review .timeline-card-rotate-ring {
-  --ring-color: var(--tl-purple);
+  --ring-color: var(--tl-orange);
 }
 
 .timeline-card-shell--active::after {
@@ -433,20 +431,16 @@
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #fff;
-  background: linear-gradient(135deg, var(--tl-blue), #2563eb);
+  background: linear-gradient(135deg, var(--tl-orange), #e68a00);
   border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 0 12px rgba(59, 130, 246, 0.45);
+  box-shadow: 0 0 12px rgba(255, 159, 10, 0.45);
   animation: tl-badge-pulse 2s ease-in-out infinite;
 }
 
-.timeline-card-shell--error .timeline-card-active-badge {
-  background: linear-gradient(135deg, var(--tl-red), #dc2626);
-  box-shadow: 0 0 12px rgba(239, 68, 68, 0.45);
-}
-
+.timeline-card-shell--error .timeline-card-active-badge,
 .timeline-card-shell--review .timeline-card-active-badge {
-  background: linear-gradient(135deg, var(--tl-purple), #7c3aed);
-  box-shadow: 0 0 12px rgba(139, 92, 246, 0.45);
+  background: linear-gradient(135deg, var(--tl-orange), #e68a00);
+  box-shadow: 0 0 12px rgba(255, 159, 10, 0.45);
 }
 
 @keyframes tl-badge-pulse {
