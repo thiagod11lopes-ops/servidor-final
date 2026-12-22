@@ -77,6 +77,8 @@ interface ImhAbaPlanilhaPreviewProps {
   onExpandedChange?: (expanded: boolean) => void
   /** Rótulo do cabeçalho da coluna de checklist (padrão: IMH). */
   selecaoRotulo?: string
+  /** Marca uma linha por vez (sem agrupar linhas do mesmo NIP). */
+  selecaoPorLinha?: boolean
 }
 
 function dash(value: string): string {
@@ -159,6 +161,7 @@ export function ImhAbaPlanilhaPreview({
   onDataFiltroChange,
   onExpandedChange,
   selecaoRotulo = 'IMH',
+  selecaoPorLinha = false,
 }: ImhAbaPlanilhaPreviewProps) {
   const [gerarOpen, setGerarOpen] = useState(false)
   const [pendingRevertIds, setPendingRevertIds] = useState<string[] | null>(null)
@@ -349,6 +352,11 @@ export function ImhAbaPlanilhaPreview({
     }
     const clicked = selecionaveis.find((l) => l.id === linhaId)
     if (!clicked) return
+    // Checklist (Auditar/Indenizar): uma linha por vez, sem agrupar por NIP.
+    if (selecaoPorLinha) {
+      applySelectionForGrupo([clicked], checked)
+      return
+    }
     const nipKey = normalizeImhNipKey(clicked.nip)
     /** Mesmo NIP (grupo do VALOR TOTAL mesclado): marca/desmarca todos juntos. */
     const grupo = nipKey

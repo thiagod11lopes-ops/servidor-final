@@ -162,6 +162,7 @@ function ImhAbaPlanilhaModalBody({
       selectedImhIds={checklist?.marcados}
       onSelectedImhIdsChange={checklist?.onChange}
       selecaoRotulo={checklist ? PLANILHA_CHECKLIST_INFO[checklist.tipo].coluna : undefined}
+      selecaoPorLinha={Boolean(checklist)}
     />
   )
 }
