@@ -132,10 +132,11 @@ export function scheduleSupabaseAppDataSync(
   }
   pendingVersion = version
   if (syncTimer) clearTimeout(syncTimer)
+  // 400 ms: edições seguidas (planilha) viram um único upload; fluxos críticos chamam flush direto.
   syncTimer = setTimeout(() => {
     syncTimer = null
     void flushSupabaseAppDataSync()
-  }, 150)
+  }, 400)
 }
 
 export async function flushSupabaseAppDataSync(): Promise<void> {
@@ -155,7 +156,9 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
 
   // Se já há upload em andamento, espera e em seguida envia o snapshot mais recente
   // (evita descartar anexos/planilha gravados enquanto o flush anterior ainda rodava).
+  let waitedForInFlight = false
   if (flushPromise) {
+    waitedForInFlight = true
     try {
       await flushPromise
     } catch {
@@ -168,6 +171,10 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
     pendingData = null
     return
   }
+
+  // O upload que acabou de terminar já levou o estado mais recente (nenhuma mutação nova
+  // agendou pendingData; se ele falhou, pendingData foi restaurado): não reenvia tudo de novo.
+  if (waitedForInFlight && !pendingData) return
 
   // saveAppData agenda o sync via import() dinâmico — se flush rodar antes,
   // pendingData ainda é null e a gravação na nuvem era ignorada (1º cadastro sumia).
@@ -231,6 +238,37 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
     })
 
   return flushPromise
+}
+
+// Fechar/recarregar a aba com upload pendente perderia o envio recém-feito: avisa o usuário.
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', (event) => {
+    if (!isLocalAppDataSyncInFlight()) return
+    event.preventDefault()
+    event.returnValue = ''
+  })
+}
+
+/**
+ * Envia ao servidor com novas tentativas (rede instável / servidor ocupado).
+ * Resolve `true` quando sincronizou; `false` se esgotou as tentativas (o estado pendente é mantido).
+ */
+export async function flushSupabaseAppDataSyncWithRetry(
+  retryDelaysMs: number[] = [800, 2_500, 6_000],
+): Promise<boolean> {
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    try {
+      await flushSupabaseAppDataSync()
+      return true
+    } catch (error) {
+      if (attempt === retryDelaysMs.length) {
+        console.warn('[AcompOPMS] Sincronização com o servidor falhou após novas tentativas:', error)
+        return false
+      }
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]))
+    }
+  }
+  return false
 }
 
 /**

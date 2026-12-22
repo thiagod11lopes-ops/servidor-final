@@ -28,6 +28,8 @@ import { appendPedidoAuditoria } from '@/utils/pedidoAuditoria'
 export interface CreatePedidoInput {
   id?: string
   fluxo?: 'auditoria' | 'confeccao' | 'paralelo' | 'imh'
+  /** Não espera o envio ao servidor: quem chama faz um único sync no fim do fluxo. */
+  deferCloudSync?: boolean
   consumoRowIds?: string[]
   paciente: PacientePedido
   dadosClinica: DadosClinicaLancamento
@@ -167,8 +169,6 @@ export const clinicaPedidoService = {
     usuarioId: string,
     clinicaId: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
-
     if (usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
       await ensureDemoUserById(usuarioId)
     }
@@ -363,7 +363,7 @@ export const clinicaPedidoService = {
 
     notifySetoresEtapasAtivas(data, pedido.id)
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    if (useCloudAppDataSync() && !input.deferCloudSync) {
       try {
         await flushSupabaseAppDataSync()
       } catch (error) {
@@ -382,8 +382,8 @@ export const clinicaPedidoService = {
     fluxo: 'auditoria' | 'confeccao',
     usuarioId: string,
     clinicaId: string,
+    options?: { deferCloudSync?: boolean },
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 300)
 
     if (usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
       await ensureDemoUserById(usuarioId)
@@ -506,7 +506,7 @@ export const clinicaPedidoService = {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    if (useCloudAppDataSync() && !options?.deferCloudSync) {
       await flushSupabaseAppDataSync()
     }
 

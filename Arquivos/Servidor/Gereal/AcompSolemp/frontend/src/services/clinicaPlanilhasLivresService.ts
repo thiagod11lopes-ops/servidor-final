@@ -96,19 +96,30 @@ function rememberSticky(
   return richer
 }
 
-/** Garante app_state + tabela planilhas_livres no servidor. */
+/** Edições seguidas na planilha viram um único envio (digitação não dispara upload a cada tecla). */
+const PLANILHAS_SYNC_DEBOUNCE_MS = 1_000
+let planilhasSyncTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Garante app_state + tabela planilhas_livres no servidor (agrupado e só se houver algo pendente). */
 function syncPlanilhasToServer(): void {
   if (!useCloudAppDataSync()) return
-  void (async () => {
-    try {
-      const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
-      await ensureTenantIdForSync()
-      const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-      await flushSupabaseAppDataSync()
-    } catch (error) {
-      console.warn('[AcompOPMS] Falha ao sincronizar planilhas com o servidor:', error)
-    }
-  })()
+  if (planilhasSyncTimer) clearTimeout(planilhasSyncTimer)
+  planilhasSyncTimer = setTimeout(() => {
+    planilhasSyncTimer = null
+    void (async () => {
+      try {
+        const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
+        await ensureTenantIdForSync()
+        const { flushSupabaseAppDataSync, isLocalAppDataSyncInFlight } = await import(
+          '@/data/persistence/supabaseSync'
+        )
+        // saveAppData já agendou o upload; se ele já saiu, não reenvia o sistema inteiro.
+        if (isLocalAppDataSyncInFlight()) await flushSupabaseAppDataSync()
+      } catch (error) {
+        console.warn('[AcompOPMS] Falha ao sincronizar planilhas com o servidor:', error)
+      }
+    })()
+  }, PLANILHAS_SYNC_DEBOUNCE_MS)
 }
 
 function injectIntoAppData(clinicaId: string, state: ClinicaPlanilhasLivresState): void {

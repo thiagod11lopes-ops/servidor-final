@@ -168,38 +168,45 @@ export const pedidoAnexoService = {
     const criados: ArquivoAnexo[] = []
     const falhasStorage: string[] = []
 
-    for (const file of files) {
-      const id = createId()
-      const mimeType = guessMimeType(file.name, file.type)
-      let storagePath: string | undefined
-      let conteudoBase64: string | undefined
+    // Anexos sobem em paralelo (ordem original preservada).
+    const resultados = await Promise.all(
+      files.map(async (file): Promise<ArquivoAnexo | null> => {
+        const id = createId()
+        const mimeType = guessMimeType(file.name, file.type)
+        let storagePath: string | undefined
+        let conteudoBase64: string | undefined
 
-      if (cloud && tenantId) {
-        storagePath = (await uploadToStorage(tenantId, pedidoId, id, file, mimeType)) ?? undefined
-        if (!storagePath) falhasStorage.push(file.name)
-      } else {
-        // Local/demo: base64 no IndexedDB (não vai para o monolito Supabase).
-        try {
-          conteudoBase64 = await fileToBase64(file)
-        } catch (error) {
-          console.warn('[AcompOPMS] Falha ao ler anexo:', file.name, error)
+        if (cloud && tenantId) {
+          storagePath =
+            (await uploadToStorage(tenantId, pedidoId, id, file, mimeType)) ?? undefined
+          if (!storagePath) falhasStorage.push(file.name)
+        } else {
+          // Local/demo: base64 no IndexedDB (não vai para o monolito Supabase).
+          try {
+            conteudoBase64 = await fileToBase64(file)
+          } catch (error) {
+            console.warn('[AcompOPMS] Falha ao ler anexo:', file.name, error)
+          }
         }
-      }
 
-      // Cloud: só metadados + storagePath (Fase 1 — sem base64 no app_state).
-      if (cloud && !storagePath) continue
+        // Cloud: só metadados + storagePath (Fase 1 — sem base64 no app_state).
+        if (cloud && !storagePath) return null
 
-      criados.push({
-        id,
-        pedidoId,
-        nome: file.name,
-        tipo: 'OUTRO',
-        dataUpload: agora,
-        tamanhoKb: Math.max(1, Math.round(file.size / 1024)),
-        mimeType,
-        storagePath,
-        conteudoBase64: cloud ? undefined : conteudoBase64,
-      })
+        return {
+          id,
+          pedidoId,
+          nome: file.name,
+          tipo: 'OUTRO',
+          dataUpload: agora,
+          tamanhoKb: Math.max(1, Math.round(file.size / 1024)),
+          mimeType,
+          storagePath,
+          conteudoBase64: cloud ? undefined : conteudoBase64,
+        }
+      }),
+    )
+    for (const anexo of resultados) {
+      if (anexo) criados.push(anexo)
     }
 
     if (cloud && falhasStorage.length > 0 && criados.length === 0) {

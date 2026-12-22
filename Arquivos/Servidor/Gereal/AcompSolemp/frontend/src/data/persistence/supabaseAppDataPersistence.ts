@@ -11,25 +11,37 @@ import { getTenantId, setTenantId } from '@/services/tenantService'
 import { isImpersonationSession } from '@/config/dataSource'
 import { adminLoadAppState, adminSaveAppState } from '@/data/persistence/supabaseAdmin'
 
+type AuthProfileMeta = { tenantId: string; perfil: string }
+
+/** Perfil/tenant mudam raramente: evita 1–2 consultas `profiles` a cada salvamento. */
+const PROFILE_META_TTL_MS = 5 * 60_000
+let profileMetaCache: { userId: string; at: number; meta: AuthProfileMeta } | null = null
+
 /** Resolve tenant + perfil do Auth sem importar supabaseTenant (evita ciclo). */
-async function resolveAuthProfileMeta(): Promise<{
-  tenantId: string
-  perfil: string
-} | null> {
+async function resolveAuthProfileMeta(): Promise<AuthProfileMeta | null> {
   const client = getSupabaseClient()
   const { data: sessionData } = await client.auth.getSession()
   const userId = sessionData.session?.user?.id
   if (!userId) return null
+  if (
+    profileMetaCache &&
+    profileMetaCache.userId === userId &&
+    Date.now() - profileMetaCache.at < PROFILE_META_TTL_MS
+  ) {
+    return profileMetaCache.meta
+  }
   const { data, error } = await client
     .from('profiles')
     .select('tenant_id, perfil')
     .eq('id', userId)
     .maybeSingle()
   if (error || !data?.tenant_id) return null
-  return {
+  const meta: AuthProfileMeta = {
     tenantId: String(data.tenant_id),
     perfil: String(data.perfil || ''),
   }
+  profileMetaCache = { userId, at: Date.now(), meta }
+  return meta
 }
 
 async function resolveAuthProfileTenantId(): Promise<string | null> {
@@ -131,6 +143,33 @@ export async function saveAppDataToSupabase(
     omitEmptyConsumoPlanilha,
   } = await import('@/data/persistence/normalized/consumoPlanilhaSync')
   const { dualWriteAppKv } = await import('@/data/persistence/normalized/appKvSync')
+  const { dualWriteNormalizedDomains } = await import(
+    '@/data/persistence/normalized/dualWriteAll'
+  )
+
+  // Domínios normalizados (pedidos, anexos, histórico, cadastros…) não dependem do blob:
+  // sobem EM PARALELO com o restante e só os que mudaram (ver unchangedWriteGuard).
+  const domainsWrite = dualWriteNormalizedDomains(appDataLeve, {
+    skipSqlAlreadyWritten: true,
+  }).catch((error) => {
+    console.warn('[AcompOPMS] dual-write domínios:', error)
+  })
+
+  // Setor (não admin): já busca o estado remoto em paralelo para o merge de segurança.
+  let isAdminWriter = isImpersonationSession()
+  let existingSnapPromise: ReturnType<typeof loadAppDataFromSupabase> | null = null
+  if (!isAdminWriter) {
+    try {
+      const meta = await resolveAuthProfileMeta()
+      const { isAppStateAdminPerfil } = await import('@/data/persistence/appStateScopedMerge')
+      isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
+      if (!isAdminWriter) {
+        existingSnapPromise = loadAppDataFromSupabase(id).catch(() => null)
+      }
+    } catch {
+      // Sem meta: segue o payload; o RPC aplica o merge se existir.
+    }
+  }
 
   // 1) SQL primeiro (planilhas / consumo / kv) — antes do strip do blob.
   await Promise.all([
@@ -139,36 +178,37 @@ export async function saveAppDataToSupabase(
     dualWriteAppKv(appDataLeve),
   ])
 
-  // 2) Blob: sem cascas vazias; remescla o que já está na tabela SQL.
+  // 2) Blob: sem cascas vazias; remescla o que já está na tabela SQL (leituras em paralelo).
   const appDataBlob = omitEmptyConsumoPlanilha(
     omitEmptyPlanilhasLivres(stripNormalizedDomainsFromAppData(appDataLeve)),
   )
-  const appDataComPlanilhas = await mergeConsumoPlanilhaFromNormalized(
-    await mergePlanilhasLivresFromNormalized(appDataBlob),
-  )
+  const [comPlanilhasLivres, comConsumo] = await Promise.all([
+    mergePlanilhasLivresFromNormalized(appDataBlob),
+    mergeConsumoPlanilhaFromNormalized(appDataBlob),
+  ])
+  const appDataComPlanilhas: AppData = {
+    ...appDataBlob,
+    planilhasLivres: comPlanilhasLivres.planilhasLivres,
+    consumoPlanilha: comConsumo.consumoPlanilha,
+  }
 
   const snapshot = serializeAppData(appDataComPlanilhas, version)
   let payload = JSON.parse(snapshot.payload) as AppData
 
   // Defesa no cliente (espelha o merge do Postgres): setor não sobrescreve
   // config sensível nem apaga gestor — o RPC no servidor é a barreira final.
-  let isAdminWriter = isImpersonationSession()
-  if (!isAdminWriter) {
+  if (existingSnapPromise) {
     try {
-      const meta = await resolveAuthProfileMeta()
-      const { isAppStateAdminPerfil, mergeAppStatePayloadForRole } = await import(
-        '@/data/persistence/appStateScopedMerge'
-      )
-      isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
-      if (!isAdminWriter) {
-        const existingSnap = await loadAppDataFromSupabase(id)
-        if (existingSnap?.payload) {
-          const existing = JSON.parse(existingSnap.payload) as AppData
-          payload = mergeAppStatePayloadForRole(existing, payload, false)
-        }
+      const existingSnap = await existingSnapPromise
+      if (existingSnap?.payload) {
+        const { mergeAppStatePayloadForRole } = await import(
+          '@/data/persistence/appStateScopedMerge'
+        )
+        const existing = JSON.parse(existingSnap.payload) as AppData
+        payload = mergeAppStatePayloadForRole(existing, payload, false)
       }
     } catch {
-      // Sem meta/estado prévio: segue o payload; o RPC aplica o merge se existir.
+      // Sem estado prévio: segue o payload; o RPC aplica o merge se existir.
     }
   }
 
@@ -178,15 +218,12 @@ export async function saveAppDataToSupabase(
   )
   logAppDataPayloadMetrics(payload, `save tenant=${id}`)
 
-  // Dual-write dos demais domínios usa AppData leve + planilhas ricas.
-  const appDataDual = await mergePlanilhasLivresFromNormalized(appDataLeve)
+  // As tabelas já estão gravadas antes do app_state: quem recebe o evento realtime
+  // hidrata pedidos/anexos atualizados (sem janela com dados velhos).
+  await domainsWrite
 
   if (isImpersonationSession()) {
     await adminSaveAppState(id, snapshot.version, payload)
-    const { dualWriteNormalizedDomains } = await import(
-      '@/data/persistence/normalized/dualWriteAll'
-    )
-    await dualWriteNormalizedDomains(appDataDual)
     return
   }
 
@@ -200,10 +237,7 @@ export async function saveAppDataToSupabase(
   })
 
   if (!rpcError) {
-    const { dualWriteNormalizedDomains } = await import(
-      '@/data/persistence/normalized/dualWriteAll'
-    )
-    await dualWriteNormalizedDomains(appDataDual)
+    await domainsWrite
     return
   }
 
@@ -219,10 +253,7 @@ export async function saveAppDataToSupabase(
       { onConflict: 'tenant_id' },
     )
     if (error) throw new Error(error.message)
-    const { dualWriteNormalizedDomains } = await import(
-      '@/data/persistence/normalized/dualWriteAll'
-    )
-    await dualWriteNormalizedDomains(appDataDual)
+    await domainsWrite
     return
   }
 

@@ -1516,8 +1516,10 @@ export default function ClinicaNovoPedidoPage() {
 
       if (corrigirPedidoId && pedidos.some((p) => p.id === corrigirPedidoId)) {
         pedidoId = corrigirPedidoId
-        if (temImh) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria' })
-        if (temDiv) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'confeccao' })
+        if (temImh)
+          await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria', deferCloudSync: true })
+        if (temDiv)
+          await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'confeccao', deferCloudSync: true })
       } else {
         const pedidoExistente = findPedidoParaMesmasLinhas(
           pedidos,
@@ -1526,8 +1528,10 @@ export default function ClinicaNovoPedidoPage() {
         )
         if (pedidoExistente) {
           pedidoId = pedidoExistente.id
-          if (temImh) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria' })
-          if (temDiv) await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'confeccao' })
+          if (temImh)
+          await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'auditoria', deferCloudSync: true })
+          if (temDiv)
+          await adicionarFluxo.mutateAsync({ pedidoId, fluxo: 'confeccao', deferCloudSync: true })
         } else {
           pedidoId = createPedidoLoteId()
           const baseInput = temImh
@@ -1538,6 +1542,7 @@ export default function ClinicaNovoPedidoPage() {
             id: pedidoId,
             fluxo,
             consumoRowIds: rowIds,
+            deferCloudSync: true,
           })
         }
       }
@@ -1567,20 +1572,6 @@ export default function ClinicaNovoPedidoPage() {
         envioAnexosRef.current.length > 0 ? envioAnexosRef.current : envioAnexos
       if (anexosParaEnviar.length > 0) {
         await pedidoAnexoService.saveForPedido(pedidoId, anexosParaEnviar)
-      }
-
-      // Garante que planilha + anexos subam à nuvem para o próximo setor da timeline.
-      let syncAnexosFalhou = false
-      let syncNuvemFalhou = false
-      try {
-        const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-        await flushSupabaseAppDataSync()
-        // Segundo flush: cobre o caso em que o 1º ainda competia com o flush do createPedido.
-        await flushSupabaseAppDataSync()
-      } catch (error) {
-        console.error('[AcompOPMS] Falha ao sincronizar planilha/anexos:', error)
-        syncNuvemFalhou = true
-        syncAnexosFalhou = anexosParaEnviar.length > 0
       }
 
       const nextImh = temImh
@@ -1636,13 +1627,27 @@ export default function ClinicaNovoPedidoPage() {
       void clearEnvioAnexosDraft(resolvedClinicaId)
       setFeedback({
         open: true,
-        severity: syncAnexosFalhou || syncNuvemFalhou ? 'error' : 'success',
-        message: syncAnexosFalhou
-          ? `${partes.join(' · ')}. Atenção: anexos podem não ter sincronizado — verifique o Storage no Supabase.`
-          : syncNuvemFalhou
-            ? `${partes.join(' · ')}. Atenção: o pedido foi criado, mas a sincronização com o servidor falhou — a próxima ação tenta enviar de novo.`
-            : `${partes.join(' · ')}.`,
+        severity: 'success',
+        message: `${partes.join(' · ')}.`,
       })
+
+      // A tela responde na hora; o envio ao servidor (um único upload com tudo: pedido,
+      // linhas marcadas, comentário e anexos) segue em segundo plano com novas tentativas.
+      void import('@/data/persistence/supabaseSync')
+        .then(({ flushSupabaseAppDataSyncWithRetry }) => flushSupabaseAppDataSyncWithRetry())
+        .then((ok) => {
+          if (ok) return
+          setFeedback({
+            open: true,
+            severity: 'error',
+            message:
+              'Pedido criado, mas o servidor não confirmou o envio. Mantenha esta aba aberta — o sistema continua tentando.',
+          })
+        })
+        .catch((error) => {
+          console.error('[AcompOPMS] Falha ao sincronizar planilha/anexos:', error)
+        })
+
       navigatePortal(`/clinica/timeline/${pedidoId}`)
     } catch (error) {
       console.error('[AcompOPMS] Erro ao enviar planilhas:', error)

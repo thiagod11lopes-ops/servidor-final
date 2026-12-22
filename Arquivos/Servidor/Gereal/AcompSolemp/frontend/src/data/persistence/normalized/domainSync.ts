@@ -8,6 +8,48 @@ import { getTenantId } from '@/services/tenantService'
 
 type JsonRow = { id: string; data: unknown; pedido_id?: string }
 
+/** Rede fechada: reconfirma no servidor mesmo sem mudança só a cada 5 min (rede de segurança). */
+const FORCE_REWRITE_MS = 5 * 60_000
+const lastConfirmedWrite = new Map<string, { sig: string; at: number }>()
+
+function fastSignature(text: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `${text.length}:${hash >>> 0}`
+}
+
+/**
+ * Evita regravar no servidor um domínio que não mudou desde a última gravação CONFIRMADA.
+ * `commit()` só deve ser chamado depois de o servidor confirmar (sem erro).
+ */
+export function unchangedWriteGuard(
+  key: string,
+  payload: unknown,
+): { skip: boolean; commit: () => void } {
+  let sig = ''
+  try {
+    sig = fastSignature(JSON.stringify(payload))
+  } catch {
+    return { skip: false, commit: () => undefined }
+  }
+  const prev = lastConfirmedWrite.get(key)
+  const skip = Boolean(prev && prev.sig === sig && Date.now() - prev.at < FORCE_REWRITE_MS)
+  return {
+    skip,
+    commit: () => {
+      lastConfirmedWrite.set(key, { sig, at: Date.now() })
+    },
+  }
+}
+
+/** Esquece as assinaturas (ex.: troca de tenant / wipe) para forçar regravação completa. */
+export function resetUnchangedWriteGuards(): void {
+  lastConfirmedWrite.clear()
+}
+
 /**
  * Dual-write genérico via RPC `sync_domain_rows_from_appdata`.
  * Falhas são só warn — o monolito continua sendo a fonte de verdade até o cutover.
@@ -21,6 +63,10 @@ export async function dualWriteDomainRows(
   const tenantId = getTenantId()
   if (!tenantId) return
 
+  // Só regrava o que mudou desde a última gravação confirmada.
+  const guard = unchangedWriteGuard(`${tenantId}:${table}`, rows)
+  if (guard.skip) return
+
   try {
     const client = getSupabaseClient()
     const { error } = await client.rpc('sync_domain_rows_from_appdata', {
@@ -30,6 +76,8 @@ export async function dualWriteDomainRows(
     })
     if (error) {
       console.warn(`[AcompOPMS] dual-write ${domain}:`, error.message)
+    } else {
+      guard.commit()
     }
   } catch (error) {
     console.warn(`[AcompOPMS] dual-write ${domain} indisponível:`, error)

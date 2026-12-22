@@ -6,14 +6,26 @@ import { dualWritePlanilhasLivres } from '@/data/persistence/normalized/planilha
 import { dualWriteConsumoPlanilha } from '@/data/persistence/normalized/consumoPlanilhaSync'
 import { dualWriteAppKv } from '@/data/persistence/normalized/appKvSync'
 
-/** Orquestra dual-write de todos os domínios com flag ativa. */
-export async function dualWriteNormalizedDomains(data: AppData): Promise<void> {
+export interface DualWriteNormalizedOptions {
+  /** Planilhas livres / consumo / kv já foram gravados antes (evita gravar duas vezes). */
+  skipSqlAlreadyWritten?: boolean
+}
+
+/** Orquestra dual-write de todos os domínios com flag ativa (só regrava o que mudou). */
+export async function dualWriteNormalizedDomains(
+  data: AppData,
+  options: DualWriteNormalizedOptions = {},
+): Promise<void> {
   await Promise.all([
     dualWritePedidos(data),
     dualWriteAnexos(data),
-    dualWritePlanilhasLivres(data),
-    dualWriteConsumoPlanilha(data),
-    dualWriteAppKv(data),
+    ...(options.skipSqlAlreadyWritten
+      ? []
+      : [
+          dualWritePlanilhasLivres(data),
+          dualWriteConsumoPlanilha(data),
+          dualWriteAppKv(data),
+        ]),
     dualWriteSimpleArray('historico', 'pedido_historico', data.historico),
     dualWriteSimpleArray('chat', 'chat_mensagens', data.chatMensagens),
     dualWriteSimpleArray('reversoes', 'reversoes', data.reversoes),

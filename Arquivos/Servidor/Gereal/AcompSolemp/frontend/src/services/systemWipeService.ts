@@ -48,6 +48,11 @@ export async function wipeAllSystemData(): Promise<void> {
       '@/data/persistence/supabaseSync'
     )
     invalidateSupabaseAppDataSyncGeneration()
+    // As tabelas serão esvaziadas no servidor: esquece "já gravei isto" para regravar tudo.
+    const { resetUnchangedWriteGuards } = await import(
+      '@/data/persistence/normalized/domainSync'
+    )
+    resetUnchangedWriteGuards()
 
     const { error } = await getSupabaseClient().rpc('wipe_tenant_data')
     if (error) {

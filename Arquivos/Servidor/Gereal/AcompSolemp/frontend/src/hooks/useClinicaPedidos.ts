@@ -175,7 +175,11 @@ export function useAdicionarFluxoParalelo() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (params: { pedidoId: string; fluxo: 'auditoria' | 'confeccao' }) => {
+    mutationFn: async (params: {
+      pedidoId: string
+      fluxo: 'auditoria' | 'confeccao'
+      deferCloudSync?: boolean
+    }) => {
       if (!user) throw new Error('Usuário não autenticado.')
       let clinicaId = user.clinicaId || ''
       let userId = user.id
@@ -193,6 +197,7 @@ export function useAdicionarFluxoParalelo() {
         params.fluxo,
         userId,
         clinicaId,
+        { deferCloudSync: params.deferCloudSync },
       )
     },
     onSuccess: (pedido) => {

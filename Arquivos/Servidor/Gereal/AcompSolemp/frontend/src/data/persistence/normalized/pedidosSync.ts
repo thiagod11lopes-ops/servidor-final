@@ -5,12 +5,19 @@ import {
 } from '@/config/normalizedDataFlags'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
+import { unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
 
 /** Dual-write: espelha pedidos + planilha envio nas tabelas normalizadas. */
 export async function dualWritePedidos(data: AppData): Promise<void> {
   if (!isNormalizedDualWriteEnabled('pedidos')) return
   const tenantId = getTenantId()
   if (!tenantId) return
+
+  const guard = unchangedWriteGuard(`${tenantId}:pedidos`, [
+    data.pedidos ?? [],
+    data.pedidoPlanilhaEnvio ?? {},
+  ])
+  if (guard.skip) return
 
   try {
     const client = getSupabaseClient()
@@ -21,6 +28,8 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
     })
     if (error) {
       console.warn('[AcompOPMS] dual-write pedidos:', error.message)
+    } else {
+      guard.commit()
     }
   } catch (error) {
     console.warn('[AcompOPMS] dual-write pedidos indisponível:', error)
