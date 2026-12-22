@@ -1,6 +1,6 @@
 import CloseFullscreenRoundedIcon from '@mui/icons-material/CloseFullscreenRounded'
 import OpenInFullRoundedIcon from '@mui/icons-material/OpenInFullRounded'
-import { Dialog, IconButton } from '@mui/material'
+import { Button, Dialog } from '@mui/material'
 import { useState, type ReactNode } from 'react'
 import { EXCEL_SHEET } from '@/components/clinica/spreadsheetExcelTheme'
 
@@ -21,23 +21,26 @@ interface PlanilhaExpandButtonProps {
 export function PlanilhaExpandButton({
   expanded,
   onToggle,
-  labelExpand = 'Expandir planilha',
-  labelCollapse = 'Recolher planilha',
+  labelExpand = 'Editar Planilha',
+  labelCollapse = 'Recolher Planilha',
 }: PlanilhaExpandButtonProps) {
   return (
-    <IconButton
+    <Button
       size="small"
       aria-label={expanded ? labelCollapse : labelExpand}
       title={expanded ? labelCollapse : labelExpand}
       onClick={onToggle}
-      sx={{ color: 'text.secondary' }}
+      startIcon={
+        expanded ? (
+          <CloseFullscreenRoundedIcon fontSize="small" />
+        ) : (
+          <OpenInFullRoundedIcon fontSize="small" />
+        )
+      }
+      sx={{ color: 'text.secondary', textTransform: 'none', fontWeight: 600, whiteSpace: 'nowrap' }}
     >
-      {expanded ? (
-        <CloseFullscreenRoundedIcon fontSize="small" />
-      ) : (
-        <OpenInFullRoundedIcon fontSize="small" />
-      )}
-    </IconButton>
+      {expanded ? 'Recolher Planilha' : 'Editar Planilha'}
+    </Button>
   )
 }
 

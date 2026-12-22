@@ -503,7 +503,7 @@ export function DivMaterialPlanilhaPreview({
             <PlanilhaExpandButton
               expanded={expanded}
               onToggle={() => setExpanded((v) => !v)}
-              labelExpand="Expandir planilha Div. Material"
+              labelExpand="Editar Planilha Div. Material"
               labelCollapse="Recolher planilha Div. Material"
             />
             {onRequestClear ? (
