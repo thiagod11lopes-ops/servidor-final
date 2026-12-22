@@ -204,7 +204,6 @@ export const ordenadorService = {
       observacoes?: string
     },
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
     let data = initialData
@@ -406,7 +405,6 @@ export const ordenadorService = {
     destino: DestinoDevolucaoPlanilha,
     justificativa: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 400)
     const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
 

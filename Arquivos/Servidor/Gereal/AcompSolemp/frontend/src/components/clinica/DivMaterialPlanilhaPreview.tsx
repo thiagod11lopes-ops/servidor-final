@@ -25,6 +25,8 @@ import {
   Typography,
 } from '@mui/material'
 import {
+  useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -75,6 +77,8 @@ function formatDivMatCellText(colKey: string, raw: string): string {
 }
 
 const FORNECEDOR_TODOS = '__todos__'
+/** Linhas renderizadas por vez (o restante entra ao rolar ou em "Mostrar mais"). */
+const DIV_MAT_PAGE_SIZE = 100
 
 interface DivMaterialPlanilhaPreviewProps {
   linhas: DivMaterialLinha[]
@@ -243,7 +247,8 @@ export function DivMaterialPlanilhaPreview({
         : FORNECEDOR_TODOS,
     [filtroFornecedor, fornecedoresOptions],
   )
-  const buscaTrim = buscaGeral.trim()
+  // Busca adiada: a digitação (campo do pai) tem prioridade e a grade filtra em segundo plano.
+  const buscaTrim = useDeferredValue(buscaGeral).trim()
   const linhasFiltradas = useMemo(
     () =>
       linhas.filter((linha) => {
@@ -266,6 +271,33 @@ export function DivMaterialPlanilhaPreview({
     if (!ativa) return linhasFiltradas
     return [ativa, ...linhasFiltradas.filter((l) => l.id !== editingLinhaId)]
   }, [linhasFiltradas, editingLinhaId])
+
+  // Paginação incremental: só `visibleCount` linhas são montadas (a planilha grande não trava).
+  const filtroKey = `${buscaTrim}|${filtroFornecedorAtivo}|${JSON.stringify(dataFiltro)}`
+  const [pagina, setPagina] = useState({ key: filtroKey, count: DIV_MAT_PAGE_SIZE })
+  const visibleCount = pagina.key === filtroKey ? pagina.count : DIV_MAT_PAGE_SIZE
+  const linhasVisiveis = useMemo(
+    () => (linhasExibidas.length > visibleCount ? linhasExibidas.slice(0, visibleCount) : linhasExibidas),
+    [linhasExibidas, visibleCount],
+  )
+  const restantes = linhasExibidas.length - linhasVisiveis.length
+  const mostrarMais = useCallback(
+    () => setPagina({ key: filtroKey, count: visibleCount + DIV_MAT_PAGE_SIZE }),
+    [filtroKey, visibleCount],
+  )
+  const sentinelRef = useRef<HTMLTableRowElement | null>(null)
+  useEffect(() => {
+    const el = sentinelRef.current
+    if (!el || restantes <= 0 || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) mostrarMais()
+      },
+      { root: scrollContainerRef.current, rootMargin: '240px' },
+    )
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [restantes, mostrarMais])
 
   useEffect(() => {
     if (!expanded || !editingLinhaId) return
@@ -698,7 +730,7 @@ export function DivMaterialPlanilhaPreview({
                       </TableCell>
                     </TableRow>
                   ) : (
-                    linhasExibidas.map((linha, index) => {
+                    linhasVisiveis.map((linha, index) => {
                       const editing = editingLinhaId === linha.id
                       const finalizado = finalized.has(linha.id)
                       const devolvido = !finalizado && devolvidos.has(linha.id)
@@ -865,6 +897,15 @@ export function DivMaterialPlanilhaPreview({
                       )
                     })
                   )}
+                  {restantes > 0 ? (
+                    <TableRow ref={sentinelRef}>
+                      <TableCell colSpan={colCount} sx={{ ...cellSx, py: 1 }}>
+                        <Button size="small" onClick={mostrarMais} sx={{ textTransform: 'none' }}>
+                          {`Exibindo ${linhasVisiveis.length} de ${linhasExibidas.length} — mostrar mais ${Math.min(restantes, DIV_MAT_PAGE_SIZE)}`}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ) : null}
                 </TableBody>
               </Table>
             </Box>

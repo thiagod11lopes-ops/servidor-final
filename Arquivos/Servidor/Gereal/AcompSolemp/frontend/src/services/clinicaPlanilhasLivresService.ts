@@ -1,6 +1,6 @@
-import { loadAppData, saveAppData } from '@/mocks/seed'
+import { loadAppData, peekPlanilhaLivresSlice, savePlanilhasLivresSlices } from '@/mocks/seed'
 import { isCloudAppDataSync } from '@/config/dataSource'
-import type { ClinicaPlanilhasLivresState } from '@/types'
+import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
 import {
   ensureFixedPlanilhas,
   type PlanilhasModo,
@@ -161,27 +161,47 @@ function syncPlanilhasToServer(): void {
 }
 
 function injectIntoAppData(clinicaId: string, state: ClinicaPlanilhasLivresState): void {
-  const data = loadAppData()
-  if (!data.planilhasLivres) data.planilhasLivres = {}
-  const prev = data.planilhasLivres[clinicaId]
+  const prev = peekPlanilhaLivresSlice(clinicaId)
   if (!isPlanilhaNewer(state, prev)) return
-  data.planilhasLivres[clinicaId] = state
-  saveAppData(data)
+  savePlanilhasLivresSlices({ [clinicaId]: state })
+}
+
+/**
+ * Gravações pendentes (debounce da tela de planilhas): quem lê o estado precisa vê-las antes.
+ * Cada tela registra uma função que grava na hora o que ainda está esperando o debounce.
+ */
+const pendingFlushers = new Set<() => void>()
+let flushingPending = false
+
+export function registerPlanilhasPendingFlusher(flusher: () => void): () => void {
+  pendingFlushers.add(flusher)
+  return () => {
+    pendingFlushers.delete(flusher)
+  }
+}
+
+export function flushPendingPlanilhaWrites(): void {
+  if (flushingPending || pendingFlushers.size === 0) return
+  flushingPending = true
+  try {
+    for (const flusher of [...pendingFlushers]) flusher()
+  } finally {
+    flushingPending = false
+  }
 }
 
 /** Adota localmente os estados mesclados com edições de outras estações (resultado do conflito de versão). */
 function applyMergedPlanilhas(merged: Record<string, ClinicaPlanilhasLivresState>): void {
   const ids = Object.keys(merged)
   if (ids.length === 0) return
-  const data = loadAppData()
-  if (!data.planilhasLivres) data.planilhasLivres = {}
+  const updates: Record<string, ClinicaPlanilhasLivresState> = {}
   for (const id of ids) {
     const state = merged[id]
     if (!state) continue
-    data.planilhasLivres[id] = state
+    updates[id] = state
     stickyPlanilhasByClinica.set(id, state)
   }
-  saveAppData(data)
+  savePlanilhasLivresSlices(updates)
 }
 
 /** "Tentar de novo": reenvia exclusões, planilhas pendentes (inclui backups locais) e o app_state. */
@@ -227,8 +247,8 @@ export const clinicaPlanilhasLivresService = {
     clinicaId: string,
     modo: PlanilhasModo = 'clinica',
   ): ClinicaPlanilhasLivresState {
-    const data = loadAppData()
-    const fromApp = normalizeState(data.planilhasLivres?.[clinicaId], modo)
+    flushPendingPlanilhaWrites()
+    const fromApp = normalizeState(peekPlanilhaLivresSlice(clinicaId), modo)
 
     // Sempre considera sticky + backup local: evita perder import se o sync
     // na nuvem atrasar ou se o clinicaId HNMD acabou de ser vinculado.
@@ -244,7 +264,13 @@ export const clinicaPlanilhasLivresService = {
 
     if (planilhasLivresContentScore(richer) > 0) {
       stickyPlanilhasByClinica.set(clinicaId, richer)
-      writePlanilhasLivresBackup(clinicaId, richer)
+      // Backup só quando mudou (antes regravava o localStorage inteiro a cada leitura).
+      if (
+        !isCloudAppDataSync() &&
+        (!fromBackupRaw || (fromBackupRaw.editedAt ?? '') !== (richer.editedAt ?? ''))
+      ) {
+        writePlanilhasLivresBackup(clinicaId, richer)
+      }
       if (isPlanilhaNewer(richer, fromApp)) {
         injectIntoAppData(clinicaId, richer)
         syncPlanilhasToServer()
@@ -254,16 +280,36 @@ export const clinicaPlanilhasLivresService = {
     return richer
   },
 
+  /**
+   * Campos que a tela de planilhas não edita (gravados por outros fluxos), lidos da cópia mais
+   * recente sem normalizar a planilha inteira — usado a cada gravação da tela.
+   */
+  getStoredExtras(clinicaId: string): {
+    imhMedicamento: ReturnType<typeof normalizeImhMedicamentoForm>
+    listaMateriais: ReturnType<typeof normalizeListaMateriaisForm>
+  } {
+    const raw = pickNewestPlanilhasState(
+      pickNewestPlanilhasState(
+        peekPlanilhaLivresSlice(clinicaId),
+        readPlanilhasLivresBackup(clinicaId),
+      ),
+      stickyPlanilhasByClinica.get(clinicaId),
+    )
+    return {
+      imhMedicamento: normalizeImhMedicamentoForm(raw?.imhMedicamento),
+      listaMateriais: normalizeListaMateriaisForm(raw?.listaMateriais),
+    }
+  },
+
   saveState(
     clinicaId: string,
     state: ClinicaPlanilhasLivresState,
     modo: PlanilhasModo = 'clinica',
     options?: { allowEmptyOverwrite?: boolean },
   ): ClinicaPlanilhasLivresState {
-    const data = loadAppData()
-    if (!data.planilhasLivres) data.planilhasLivres = {}
+    flushPendingPlanilhaWrites()
     const next = normalizeState(state, modo)
-    const prev = data.planilhasLivres[clinicaId]
+    const prev = peekPlanilhaLivresSlice(clinicaId)
     const fromBackup = readPlanilhasLivresBackup(clinicaId)
     const fromSticky = stickyPlanilhasByClinica.get(clinicaId)
     const baseline =
@@ -275,8 +321,7 @@ export const clinicaPlanilhasLivresService = {
     if (options?.allowEmptyOverwrite && scoreNext <= 0) {
       stickyPlanilhasByClinica.delete(clinicaId)
       clearPlanilhasLivresBackup(clinicaId)
-      data.planilhasLivres[clinicaId] = next
-      saveAppData(data)
+      savePlanilhasLivresSlices({ [clinicaId]: next })
       if (isCloudAppDataSync()) void deleteOnServer(clinicaId)
       return next
     }
@@ -298,11 +343,12 @@ export const clinicaPlanilhasLivresService = {
         ? { ...next, editedAt: baselineNorm.editedAt }
         : next
       : { ...next, editedAt: nextPlanilhaEditedAt(baseline) }
-    data.planilhasLivres[clinicaId] = toSave
-    if (modo === 'medicamento' && toSave.listaMedicamentos) {
-      data.medicamentosPrecos = listaMedicamentosToPrecosRows(toSave.listaMedicamentos)
-    }
-    saveAppData(data)
+    savePlanilhasLivresSlices(
+      { [clinicaId]: toSave },
+      modo === 'medicamento' && toSave.listaMedicamentos
+        ? { medicamentosPrecos: listaMedicamentosToPrecosRows(toSave.listaMedicamentos) }
+        : undefined,
+    )
     // Cópia de segurança até o servidor confirmar (em nuvem é apagada após a confirmação).
     writePlanilhasLivresBackup(clinicaId, toSave, { pending: true })
     rememberSticky(clinicaId, toSave)
@@ -311,14 +357,13 @@ export const clinicaPlanilhasLivresService = {
   },
 
   clearState(clinicaId: string): void {
+    flushPendingPlanilhaWrites()
     stickyPlanilhasByClinica.delete(clinicaId)
-    const data = loadAppData()
-    if (!data.planilhasLivres?.[clinicaId]) {
+    if (!peekPlanilhaLivresSlice(clinicaId)) {
       clearPlanilhasLivresBackup(clinicaId)
       return
     }
-    delete data.planilhasLivres[clinicaId]
-    saveAppData(data)
+    savePlanilhasLivresSlices({ [clinicaId]: null })
     clearPlanilhasLivresBackup(clinicaId)
     if (isCloudAppDataSync()) {
       void deleteOnServer(clinicaId)
@@ -349,11 +394,9 @@ export const clinicaPlanilhasLivresService = {
       const { mergePlanilhasLivresFromNormalized } = await import(
         '@/data/persistence/normalized/planilhasLivresSync'
       )
+      // Só a fatia da clínica entra no merge (sem clonar o AppData inteiro).
       const merged = await mergePlanilhasLivresFromNormalized(
-        {
-          ...loadAppData(),
-          planilhasLivres: { [clinicaId]: local },
-        },
+        { planilhasLivres: { [clinicaId]: local } } as unknown as AppData,
         clinicaId,
       )
       const remoteRaw = merged.planilhasLivres?.[clinicaId]

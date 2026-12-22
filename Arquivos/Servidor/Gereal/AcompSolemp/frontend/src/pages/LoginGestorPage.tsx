@@ -165,14 +165,32 @@ export default function LoginGestorPage() {
       clearSenhaDom()
     }
 
+    // Por evento (sem polling): autofill dispara animationstart/input/change; ao voltar à aba ou
+    // restaurar a página (bfcache) e ao focar um campo, o DOM é revisto uma vez.
+    const onChangeCapture = (e: Event) => {
+      const t = e.target
+      if (t instanceof HTMLInputElement && t.name === 'hnmd-senha-acesso') clearSenhaDom()
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') scrub()
+    }
     document.addEventListener('animationstart', onAutoFillAnim, true)
     document.addEventListener('input', onInputCapture, true)
-    const poll = window.setInterval(clearSenhaDom, 300)
+    document.addEventListener('change', onChangeCapture, true)
+    document.addEventListener('focusin', clearSenhaDom)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('pageshow', scrub)
+    // Preenchimento logo após a montagem (antes do primeiro evento).
+    const raf = window.requestAnimationFrame(scrub)
 
     return () => {
       document.removeEventListener('animationstart', onAutoFillAnim, true)
       document.removeEventListener('input', onInputCapture, true)
-      window.clearInterval(poll)
+      document.removeEventListener('change', onChangeCapture, true)
+      document.removeEventListener('focusin', clearSenhaDom)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('pageshow', scrub)
+      window.cancelAnimationFrame(raf)
     }
   }, [authMode])
 

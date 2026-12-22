@@ -13,7 +13,6 @@ import type {
 } from '@/types'
 import { enrichPedido, enrichPedidoCached } from '@/utils/workflow'
 import {
-  delay,
   loadFreshAppData,
   loadFreshAppDataReadonly,
   peekDemoAppData,
@@ -712,7 +711,6 @@ export const pedidoService = {
   },
 
   async deleteById(pedidoId: string, usuarioId: string): Promise<void> {
-    await delay(null, 300)
 
     const demoSnapshot = peekDemoAppData()
     if (demoSnapshot?.pedidos.some((p) => p.id === pedidoId)) {

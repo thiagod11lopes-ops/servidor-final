@@ -1,7 +1,7 @@
 import type { User, UserRole } from '@/types'
 import { assertMarinhaEmail } from '@/utils/email'
 import { isSupabaseDataSource, isCloudAppDataSync } from '@/config/dataSource'
-import { delay, loadAppData, saveAppData } from '@/mocks/seed'
+import { loadAppData, saveAppData } from '@/mocks/seed'
 import { ensureUniqueLogin, slugLogin } from '@/utils/loginSlug'
 import { getTenantId } from '@/services/tenantService'
 import {
@@ -156,7 +156,6 @@ export const usuarioCadastroService = {
       throw new Error('Organização do gestor não encontrada. Faça login novamente.')
     }
 
-    await delay(null, 200)
 
     const data = loadAppData()
     const logins = getExistingLogins(data)
@@ -279,7 +278,6 @@ export const usuarioCadastroService = {
   },
 
   async deleteCadastro(input: { isEntidadeClinica: boolean; id: string }): Promise<void> {
-    await delay(null, 300)
     const data = loadAppData()
     const tenantId = getTenantId()
 

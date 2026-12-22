@@ -3,6 +3,19 @@ import type { ClinicaPlanilhasLivresState } from '@/types'
 
 const LS_PREFIX = 'acompopms:planilhas-livres:'
 
+/**
+ * Espelho em memória do backup (evita `localStorage.getItem` + `JSON.parse` de uma planilha grande
+ * a cada leitura). Mudanças feitas por OUTRA aba chegam pelo evento `storage` e invalidam a entrada.
+ */
+const memoryBackups = new Map<string, ClinicaPlanilhasLivresState | null>()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === null) memoryBackups.clear()
+    else if (event.key.startsWith(LS_PREFIX)) memoryBackups.delete(event.key.slice(LS_PREFIX.length))
+  })
+}
+
 /** Pontuação de conteúdo útil (import CONMED/IMH etc.). */
 export function planilhasLivresContentScore(
   state?: Partial<ClinicaPlanilhasLivresState> | null,
@@ -58,6 +71,7 @@ export function writePlanilhasLivresBackup(
   }
   try {
     localStorage.setItem(`${LS_PREFIX}${clinicaId}`, JSON.stringify(state))
+    memoryBackups.set(clinicaId, state)
   } catch (error) {
     console.warn('[AcompOPMS] Falha ao gravar backup local da planilha:', error)
   }
@@ -72,6 +86,7 @@ export function clearAllPlanilhasLivresBackups(): void {
       if (key?.startsWith(LS_PREFIX)) keys.push(key)
     }
     for (const key of keys) localStorage.removeItem(key)
+    memoryBackups.clear()
   } catch {
     /* private mode */
   }
@@ -104,10 +119,12 @@ export function readPlanilhasLivresBackup(
   clinicaId: string,
 ): ClinicaPlanilhasLivresState | null {
   if (!clinicaId) return null
+  if (memoryBackups.has(clinicaId)) return memoryBackups.get(clinicaId) ?? null
   try {
     const raw = localStorage.getItem(`${LS_PREFIX}${clinicaId}`)
-    if (!raw) return null
-    return JSON.parse(raw) as ClinicaPlanilhasLivresState
+    const parsed = raw ? (JSON.parse(raw) as ClinicaPlanilhasLivresState) : null
+    memoryBackups.set(clinicaId, parsed)
+    return parsed
   } catch {
     return null
   }
@@ -133,6 +150,7 @@ export function clearPlanilhasLivresBackup(clinicaId: string): void {
   if (!clinicaId) return
   try {
     localStorage.removeItem(`${LS_PREFIX}${clinicaId}`)
+    memoryBackups.set(clinicaId, null)
   } catch {
     /* ignore */
   }

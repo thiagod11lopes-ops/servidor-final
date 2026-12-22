@@ -342,7 +342,6 @@ export const authService = {
       return this.loginGestorSupabase(credentials)
     }
 
-    await delay(null, 600)
     const cred = resolveCredential(credentials.login, credentials.senha)
     if (!cred) {
       throw new Error('Login ou senha inválidos')

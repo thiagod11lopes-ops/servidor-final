@@ -520,7 +520,6 @@ export const clinicaPedidoService = {
     usuarioId: string,
     clinicaId: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 300)
 
     if (usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
       await ensureDemoUserById(usuarioId)
@@ -620,7 +619,6 @@ export const clinicaPedidoService = {
   },
 
   async executarAcao(input: ExecutarAcaoInput): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     let data = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === input.usuarioId)
     const pedido = data.pedidos.find(
@@ -702,7 +700,6 @@ export const clinicaPedidoService = {
     clinicaId: string,
     motivo: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     let data = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     const pedido = data.pedidos.find((p) => p.id === pedidoId && p.clinicaId === clinicaId)
@@ -745,7 +742,6 @@ export const clinicaPedidoService = {
   },
 
   async deleteAllByClinica(clinicaId: string): Promise<number> {
-    await delay(null, 400)
     const data = loadAppData()
     const pedidoIds = new Set(
       data.pedidos.filter((p) => p.clinicaId === clinicaId).map((p) => p.id),
@@ -761,7 +757,6 @@ export const clinicaPedidoService = {
   },
 
   async deletePedidosByIds(pedidoIds: string[]): Promise<number> {
-    await delay(null, 300)
     const data = loadAppData()
     const ids = new Set(pedidoIds)
     if (ids.size === 0) {

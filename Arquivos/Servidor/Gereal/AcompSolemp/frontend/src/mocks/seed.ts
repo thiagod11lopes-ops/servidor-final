@@ -944,7 +944,7 @@ function migrateRemoveActiveTimelines(data: AppData): AppData {
   return data
 }
 
-function cloneData(data: AppData): AppData {
+function cloneData<T>(data: T): T {
   try {
     if (typeof structuredClone === 'function') {
       return structuredClone(data)
@@ -952,7 +952,7 @@ function cloneData(data: AppData): AppData {
   } catch {
     // fallback abaixo
   }
-  return JSON.parse(JSON.stringify(data)) as AppData
+  return JSON.parse(JSON.stringify(data)) as T
 }
 
 /** Carrega dados do IndexedDB (local/demo) ou cache em memória (Supabase) */
@@ -1321,7 +1321,42 @@ export async function wipeDemoAppDataStore(): Promise<void> {
 }
 
 export function saveAppData(data: AppData): void {
-  const next = cloneData(data)
+  commitAppData(cloneData(data))
+}
+
+type PlanilhaSlice = NonNullable<AppData['planilhasLivres']>[string]
+
+/** Planilha de uma clínica direto da memória (sem clonar o AppData). Somente leitura. */
+export function peekPlanilhaLivresSlice(clinicaId: string): PlanilhaSlice | undefined {
+  if (!appDataCache) initAppData()
+  return appDataCache?.planilhasLivres?.[clinicaId]
+}
+
+/**
+ * Atualiza só `planilhasLivres[clinicaId]` (e opcionalmente `medicamentosPrecos`) sem clonar o
+ * AppData inteiro: o restante do cache é reaproveitado (imutável por convenção) e apenas as
+ * fatias recebidas são copiadas. `null` remove a clínica.
+ */
+export function savePlanilhasLivresSlices(
+  updates: Record<string, PlanilhaSlice | null>,
+  extra?: { medicamentosPrecos?: AppData['medicamentosPrecos'] },
+): void {
+  if (!appDataCache) initAppData()
+  const base = appDataCache
+  if (!base) return
+  const planilhasLivres = { ...(base.planilhasLivres ?? {}) }
+  for (const [clinicaId, state] of Object.entries(updates)) {
+    if (state === null) delete planilhasLivres[clinicaId]
+    else planilhasLivres[clinicaId] = cloneData(state)
+  }
+  const next: AppData = { ...base, planilhasLivres }
+  if (extra?.medicamentosPrecos !== undefined) {
+    next.medicamentosPrecos = cloneData(extra.medicamentosPrecos)
+  }
+  commitAppData(next)
+}
+
+function commitAppData(next: AppData): void {
   // Memória do navegador oca não pode apagar estado rico já hidratado do servidor.
   if (
     isCloudAppDataSync() &&

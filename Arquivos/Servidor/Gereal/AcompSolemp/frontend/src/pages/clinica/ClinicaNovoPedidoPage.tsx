@@ -2,15 +2,13 @@ import {
   Alert,
   Box,
   Button,
-  InputAdornment,
   Snackbar,
   Tab,
   Tabs,
-  TextField,
   Typography,
   alpha,
 } from '@mui/material'
-import SearchIcon from '@mui/icons-material/Search'
+import { PlanilhaBuscaField } from '@/components/clinica/PlanilhaBuscaField'
 import SendIcon from '@mui/icons-material/Send'
 import UploadFileOutlinedIcon from '@mui/icons-material/UploadFileOutlined'
 import {
@@ -47,7 +45,10 @@ import {
 import { ImhMedicamentoForm } from '@/components/clinica/ImhMedicamentoForm'
 import { ListaMedicamentosForm } from '@/components/clinica/ListaMedicamentosForm'
 import { PacientesPmeSpreadsheet } from '@/components/clinica/PacientesPmeSpreadsheet'
-import { clinicaPlanilhasLivresService } from '@/services/clinicaPlanilhasLivresService'
+import {
+  clinicaPlanilhasLivresService,
+  registerPlanilhasPendingFlusher,
+} from '@/services/clinicaPlanilhasLivresService'
 import { pedidoAnexoService } from '@/services/pedidoAnexoService'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import {
@@ -135,6 +136,8 @@ import { planilhasLivresContentScore } from '@/utils/planilhasLivresBackup'
 
 const IMH_ABA_ID = 'imh'
 const DIV_MATERIAL_ABA_ID = 'div-material'
+/** Edições seguidas na planilha viram uma gravação só (300–500 ms). */
+const PERSIST_DEBOUNCE_MS = 400
 const LISTA_MEDICAMENTOS_ABA_ID = 'lista-de-medicamentos'
 const PACIENTES_ABA_ID = 'pacientes'
 
@@ -540,7 +543,7 @@ export default function ClinicaNovoPedidoPage() {
     }
   }, [clinicaId, empresas, isMedicamento])
 
-  const persist = useCallback(
+  const persistNow = useCallback(
     (patch: PersistPayload = {}, options?: { allowEmptyOverwrite?: boolean }) => {
       const writeWithId = (id: string) => {
         // Antes da hidratação: só grava se for exclusão manual ou conteúdo real (import).
@@ -553,7 +556,7 @@ export default function ClinicaNovoPedidoPage() {
           })
           if (probe <= 0) return
         }
-        const stored = clinicaPlanilhasLivresService.getState(id, modoRef.current)
+        const stored = clinicaPlanilhasLivresService.getStoredExtras(id)
         const storedImh = stored.imhMedicamento
         clinicaPlanilhasLivresService.saveState(
           id,
@@ -608,6 +611,79 @@ export default function ClinicaNovoPedidoPage() {
     },
     [clinicaId, user],
   )
+
+  // Debounce das gravações: edições seguidas viram UMA gravação (um clone/serialização/backup por
+  // lote). Os valores vêm das refs, então o lote sempre grava o estado mais recente.
+  const pendingPersistRef = useRef<{ patch: PersistPayload; write: typeof persistNow } | null>(null)
+  const persistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const persistNowRef = useRef(persistNow)
+  persistNowRef.current = persistNow
+
+  /** Grava já o lote pendente. Devolve true se havia algo a gravar. */
+  const flushPersist = useCallback((): boolean => {
+    if (persistTimerRef.current) {
+      clearTimeout(persistTimerRef.current)
+      persistTimerRef.current = null
+    }
+    const pending = pendingPersistRef.current
+    if (!pending) return false
+    pendingPersistRef.current = null
+    pending.write(pending.patch)
+    return true
+  }, [])
+
+  const persist = useCallback(
+    (patch: PersistPayload = {}, options?: { allowEmptyOverwrite?: boolean }) => {
+      if (options?.allowEmptyOverwrite) {
+        // Exclusão manual: ordem preservada (o lote pendente sai antes) e sem espera.
+        flushPersist()
+        persistNowRef.current(patch, options)
+        return
+      }
+      const pending = pendingPersistRef.current
+      pendingPersistRef.current = {
+        patch: { ...(pending?.patch ?? {}), ...patch },
+        write: persistNowRef.current,
+      }
+      if (persistTimerRef.current) clearTimeout(persistTimerRef.current)
+      persistTimerRef.current = setTimeout(() => {
+        persistTimerRef.current = null
+        flushPersist()
+      }, PERSIST_DEBOUNCE_MS)
+    },
+    [flushPersist],
+  )
+
+  useEffect(() => {
+    // Leituras do serviço (getState/saveState/clearState) enxergam o que ainda espera o debounce.
+    const unregister = registerPlanilhasPendingFlusher(() => {
+      flushPersist()
+    })
+    // Sair da página/aba ou desmontar: grava o lote e empurra o envio ao servidor (o backup local
+    // pendente cobre o caso de a aba fechar antes de a rede responder).
+    const flushOnLeave = () => {
+      if (!flushPersist()) return
+      void import('@/data/persistence/supabaseSync')
+        .then(({ flushSupabaseAppDataSync }) => flushSupabaseAppDataSync())
+        .catch(() => {})
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flushOnLeave()
+    }
+    window.addEventListener('pagehide', flushOnLeave)
+    window.addEventListener('beforeunload', flushOnLeave)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flushOnLeave)
+      window.removeEventListener('beforeunload', flushOnLeave)
+      document.removeEventListener('visibilitychange', onVisibility)
+      unregister()
+      flushOnLeave()
+    }
+  }, [flushPersist])
+
+  // Troca de clínica/usuário: o lote pendente pertence à clínica anterior e sai antes de seguir.
+  useEffect(() => () => void flushPersist(), [clinicaId, flushPersist])
 
   const handleImhDataFiltroChange = useCallback(
     (next: PlanilhaDataFiltro) => {
@@ -1459,6 +1535,7 @@ export default function ClinicaNovoPedidoPage() {
   }
 
   const handleEnviarPlanilhas = async (comentarioEnvio = '') => {
+    flushPersist()
     if (!user) {
       setFeedback({
         open: true,
@@ -1622,6 +1699,8 @@ export default function ClinicaNovoPedidoPage() {
             }
           : {}),
       })
+      // O envio ao servidor logo abaixo precisa do estado já gravado.
+      flushPersist()
 
       if (temImh) {
         setSelectedImhIds((prev) => {
@@ -1920,25 +1999,9 @@ export default function ClinicaNovoPedidoPage() {
                 }}
               >
                 {abaAtivaId === DIV_MATERIAL_ABA_ID ? (
-                  <TextField
-                    size="small"
-                    placeholder="Buscar na planilha…"
+                  <PlanilhaBuscaField
                     value={buscaDivMaterial}
-                    onChange={(e) => setBuscaDivMaterial(e.target.value)}
-                    slotProps={{
-                      input: {
-                        startAdornment: (
-                          <InputAdornment position="start">
-                            <SearchIcon fontSize="small" />
-                          </InputAdornment>
-                        ),
-                        sx: {
-                          bgcolor: '#fff',
-                          fontSize: '0.8rem',
-                          height: 32,
-                        },
-                      },
-                    }}
+                    onCommit={setBuscaDivMaterial}
                     sx={{
                       minWidth: { xs: 160, sm: 220 },
                       maxWidth: 280,

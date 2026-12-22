@@ -134,7 +134,6 @@ export const financeiroService = {
       observacoes?: string
     },
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     let data = loadAppData()
     const usuario = data.usuarios.find(
       (u) => u.id === usuarioId && userHasPerfil(u, 'FINANCEIRO'),
@@ -154,7 +153,6 @@ export const financeiroService = {
     pedidoId: string,
     usuarioId: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 300)
     let data = loadAppData()
     const usuario = data.usuarios.find(
       (u) => u.id === usuarioId && userHasPerfil(u, 'FINANCEIRO'),
