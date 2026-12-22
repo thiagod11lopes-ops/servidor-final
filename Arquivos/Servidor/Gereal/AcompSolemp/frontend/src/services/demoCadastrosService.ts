@@ -492,6 +492,8 @@ export function ensureDemoMedicamentoDashboardExemplo(data: AppData): boolean {
 /** Grava o exemplo da PME no IndexedDB da sessão demo, se ainda não existir. */
 export async function persistDemoMedicamentoDashboardExemplo(): Promise<boolean> {
   if (!isDemoDataSession()) return false
+  // Só com "dados fictícios" ligado; a demonstração normal abre vazia.
+  if (storageGet(STORAGE_KEYS.FICTIONAL_ACTIVE) !== '1') return false
   const data = loadAppData()
   if (!ensureDemoMedicamentoDashboardExemplo(data)) return false
   await saveDemoAppDataAndWait(data)
@@ -532,15 +534,13 @@ export async function initDemoAppData(): Promise<void> {
   const data = loadAppData()
   const before = JSON.stringify({ clinicas: data.clinicas, usuarios: data.usuarios })
 
+  // Demonstração abre SEM dados: só os cadastros dos perfis de exemplo (para entrar como
+  // Clínica/Medicamento/Empenhado). Processos, planilhas e auditoria de exemplo só existem
+  // se o usuário ligar explicitamente "dados fictícios".
   seedDemoExampleCadastros(data)
-  const planilhaSeeded =
-    seedDemoExamplePlanilha(data) ||
-    seedDemoExampleMedicamentoPlanilha(data) ||
-    seedDemoExampleEmpenhadoPlanilha(data)
-  const dashboardSeeded = ensureDemoMedicamentoDashboardExemplo(data)
 
   const after = JSON.stringify({ clinicas: data.clinicas, usuarios: data.usuarios })
-  if (before !== after || data.clinicas.length === 0 || planilhaSeeded || dashboardSeeded) {
+  if (before !== after || data.clinicas.length === 0) {
     saveAppData(data)
   }
 }
@@ -553,13 +553,9 @@ export async function ensureDemoExampleCadastros(): Promise<void> {
   const before = JSON.stringify({ clinicas: data.clinicas, usuarios: data.usuarios })
 
   seedDemoExampleCadastros(data)
-  const planilhaSeeded =
-    seedDemoExamplePlanilha(data) ||
-    seedDemoExampleMedicamentoPlanilha(data) ||
-    seedDemoExampleEmpenhadoPlanilha(data)
 
   const after = JSON.stringify({ clinicas: data.clinicas, usuarios: data.usuarios })
-  if (before !== after || planilhaSeeded) {
+  if (before !== after) {
     saveAppData(data)
   }
 }
