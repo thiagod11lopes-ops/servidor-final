@@ -57,6 +57,8 @@ interface OrdenadorInteractiveTimelineProps {
   acaoAuditar?: PlanilhaFlowActionsProps['acaoChecklist']
   /** Botão "Indenizar" (checklist por linha) ao lado de Receber, na etapa IMH. */
   acaoIndenizar?: PlanilhaFlowActionsProps['acaoChecklist']
+  /** Confecção de Solemp: "Ver" abre a planilha após receber. */
+  onVerPlanilha?: () => void
 }
 
 export function OrdenadorInteractiveTimeline({
@@ -83,6 +85,7 @@ export function OrdenadorInteractiveTimeline({
   mensagemFluxoEncerrado = null,
   acaoAuditar,
   acaoIndenizar,
+  onVerPlanilha,
 }: OrdenadorInteractiveTimelineProps) {
   const { user } = useOrdenadorAuth()
   const [anexosModalOpen, setAnexosModalOpen] = useState(false)
@@ -227,6 +230,7 @@ export function OrdenadorInteractiveTimeline({
           onReceber={onReceberPlanilhaConfeccao}
           onEnviar={onEnviarConfeccao ?? onAssinar!}
           disabled={assinando}
+          onVerPlanilha={onVerPlanilha}
           {...acoesPlanilhaComuns}
         />
       )

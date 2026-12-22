@@ -641,6 +641,7 @@ export default function OrdenadorTimelineDetailPage() {
             mensagemFluxoEncerrado={mensagemFluxoEncerrado}
             acaoAuditar={isAuditoria ? acaoChecklistTimeline : undefined}
             acaoIndenizar={isContabilidade ? acaoChecklistTimeline : undefined}
+            onVerPlanilha={() => setPlanilhaOpen(true)}
           />
         }
       />

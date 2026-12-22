@@ -13,6 +13,8 @@ interface PlanilhaFlowActionsProps {
   anexosCount?: number
   onAbrirAnexos?: () => void
   onVisualizarDocumento?: () => void
+  /** Se informado, o botão "Ver" abre a planilha (ativo após receber) em vez do documento anexado. */
+  onVerPlanilha?: () => void
   /** Botão de checklist por linha (Auditar / Indenizar), ao lado de Receber. */
   acaoChecklist?: {
     label: string
@@ -52,6 +54,7 @@ export function PlanilhaFlowActions({
   anexosCount,
   onAbrirAnexos,
   onVisualizarDocumento,
+  onVerPlanilha,
   acaoChecklist,
 }: PlanilhaFlowActionsProps) {
   const receberOff = disabled || receberDisabled
@@ -155,11 +158,20 @@ export function PlanilhaFlowActions({
           {onVisualizarDocumento && (
             <PlanilhaButton
               tone="preview"
-              data-keep-drawer=""
-              onClick={onVisualizarDocumento}
-              disabled={!temAnexo}
-              aria-label="Visualizar documento"
-              title={temAnexo ? 'Visualizar documento' : 'Nenhum documento para visualizar'}
+              // Planilha abre em tela cheia: o drawer fecha (como em Receber).
+              data-keep-drawer={onVerPlanilha ? undefined : ''}
+              onClick={onVerPlanilha ?? onVisualizarDocumento}
+              disabled={onVerPlanilha ? !recebida : !temAnexo}
+              aria-label={onVerPlanilha ? 'Visualizar planilha' : 'Visualizar documento'}
+              title={
+                onVerPlanilha
+                  ? recebida
+                    ? 'Visualizar planilha'
+                    : 'Receba a planilha para poder visualizá-la'
+                  : temAnexo
+                    ? 'Visualizar documento'
+                    : 'Nenhum documento para visualizar'
+              }
             >
               <span className="planilha-flow-btn__icon" aria-hidden>
                 <Eye size={15} strokeWidth={2.2} />
