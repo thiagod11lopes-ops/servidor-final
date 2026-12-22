@@ -130,6 +130,7 @@ export default function ClinicaTimelineDetailPage() {
               pedido={pedido}
               etapas={etapas}
               somenteLeitura
+              destacarSetorClinica
             />
           }
         />

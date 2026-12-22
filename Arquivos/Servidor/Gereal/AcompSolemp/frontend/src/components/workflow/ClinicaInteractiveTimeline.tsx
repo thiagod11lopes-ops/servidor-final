@@ -21,6 +21,8 @@ interface ClinicaInteractiveTimelineProps {
   avancando?: boolean
   revertendo?: boolean
   somenteLeitura?: boolean
+  /** Portal da clínica: destaca em laranja a etapa ativa que cabe à clínica. */
+  destacarSetorClinica?: boolean
 }
 
 export function ClinicaInteractiveTimeline({
@@ -32,6 +34,7 @@ export function ClinicaInteractiveTimeline({
   avancando = false,
   revertendo = false,
   somenteLeitura = false,
+  destacarSetorClinica = false,
 }: ClinicaInteractiveTimelineProps) {
   const etapasVisiveis = filtrarEtapasParaTimeline(etapas)
   const etapasAtivasIds =
@@ -80,6 +83,11 @@ export function ClinicaInteractiveTimeline({
       header={header}
       sections={sections}
       renderNodeActions={renderNodeActions}
+      etapasSetorChaves={
+        destacarSetorClinica && !pedido.concluido
+          ? etapasAtivas.filter((e) => clinicaPodeAvancar(e.chave)).map((e) => e.chave)
+          : undefined
+      }
       alerts={
         <>
           {etapasAtivas.length > 0 && !pedido.concluido && (

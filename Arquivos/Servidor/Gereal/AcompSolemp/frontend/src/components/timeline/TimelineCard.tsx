@@ -1,4 +1,5 @@
-import { memo } from 'react'
+import { memo, useContext } from 'react'
+import { TimelineSetorContext } from './TimelineSetorContext'
 import { motion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import type { TimelineNodeData } from './types'
@@ -37,11 +38,14 @@ export const TimelineCard = memo(function TimelineCard({
     !isOrangeBand &&
     (node.isHighlighted || node.status === 'active' || node.status === 'error' || node.status === 'review')
   const showRotateRing = isActive && node.status !== 'completed'
+  const chavesSetor = useContext(TimelineSetorContext)
+  const isSetorSelecionado = showRotateRing && chavesSetor.includes(node.etapa.chave)
   const isPending = !isDispensavel && nodeNaoIniciada(node)
   const isCompleted = !isDispensavel && !isDevolvido && (node.statusBand === 'concluido' || node.status === 'completed')
 
   const shellClass = [
     activeShellClass(node.status, isActive),
+    isSetorSelecionado ? 'timeline-card-shell--setor' : '',
     isDispensavel ? 'timeline-card-shell--dispensavel' : '',
     isPending ? 'timeline-card-shell--pending' : '',
     isCompleted ? 'timeline-card-shell--completed' : '',

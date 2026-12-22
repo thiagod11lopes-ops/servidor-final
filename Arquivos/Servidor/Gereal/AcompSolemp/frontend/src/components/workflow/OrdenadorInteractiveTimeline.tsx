@@ -249,6 +249,7 @@ export function OrdenadorInteractiveTimeline({
         header={header}
         sections={sections}
         renderNodeActions={renderNodeActions}
+        etapasSetorChaves={chavePendente && !fluxoEncerrado ? [chavePendente] : undefined}
         alerts={
           <>
             {fluxoEncerrado && mensagemFluxoEncerrado && (

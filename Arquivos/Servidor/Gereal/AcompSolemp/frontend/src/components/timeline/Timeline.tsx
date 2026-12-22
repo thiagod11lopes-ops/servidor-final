@@ -16,6 +16,7 @@ import {
   flattenSections,
   sectionsToLanes,
 } from './mapTimelineNodes'
+import { TimelineSetorContext } from './TimelineSetorContext'
 import './timeline.css'
 
 export interface TimelineProps {
@@ -27,7 +28,11 @@ export interface TimelineProps {
   alerts?: React.ReactNode
   footer?: React.ReactNode
   renderNodeActions?: (node: TimelineNodeData) => React.ReactNode
+  /** Etapas do setor acessado pelo usuário: o cartão ativo delas recebe a borda laranja. */
+  etapasSetorChaves?: readonly string[]
 }
+
+const SEM_SETOR: readonly string[] = []
 
 export const Timeline = memo(function Timeline({
   pedido,
@@ -38,6 +43,7 @@ export const Timeline = memo(function Timeline({
   alerts,
   footer,
   renderNodeActions,
+  etapasSetorChaves = SEM_SETOR,
 }: TimelineProps) {
   const isMobile = useMediaQuery('(max-width:900px)')
   const [drawerDetail, setDrawerDetail] = useState<TimelineDrawerDetail | null>(null)
@@ -97,6 +103,7 @@ export const Timeline = memo(function Timeline({
   const closeDrawer = useCallback(() => setDrawerDetail(null), [])
 
   return (
+    <TimelineSetorContext.Provider value={etapasSetorChaves}>
     <div className="timeline-root">
       <div className="timeline-inner">
         <TimelineHeader model={header} />
@@ -135,6 +142,7 @@ export const Timeline = memo(function Timeline({
         actions={drawerDetail ? renderNodeActions?.(drawerDetail.node) : undefined}
       />
     </div>
+    </TimelineSetorContext.Provider>
   )
 })
 

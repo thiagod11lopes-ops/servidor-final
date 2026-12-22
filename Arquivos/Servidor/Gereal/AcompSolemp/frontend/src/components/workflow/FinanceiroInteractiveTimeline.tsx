@@ -7,6 +7,7 @@ import {
   financeiroPodeRegistrarPagamento,
 } from '@/utils/portal'
 import { filtrarEtapasParaTimeline } from '@/utils/timelineFlow'
+import { chavesEtapaParaPerfil } from '@/utils/perfilEtapa'
 import {
   Timeline,
   buildSectionedTimeline,
@@ -120,6 +121,7 @@ export function FinanceiroInteractiveTimeline({
       header={header}
       sections={sections}
       renderNodeActions={renderNodeActions}
+      etapasSetorChaves={chavesEtapaParaPerfil('FINANCEIRO')}
       alerts={
         <>
           {pagamentoConcluido && mensagemFluxoEncerrado && (
