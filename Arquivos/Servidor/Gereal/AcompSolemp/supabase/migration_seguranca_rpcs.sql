@@ -163,6 +163,8 @@ $$;
 
 -- ---------------------------------------------------------------------------
 -- 3) save_app_state_for_tenant canônica (com merge por papel)
+-- ATENÇÃO: migration_rev_registros.sql (passo 6) substitui esta função pela versão com p_expected_rev
+-- (4 args). Se reaplicar este arquivo depois, reaplique migration_rev_registros.sql em seguida.
 -- ---------------------------------------------------------------------------
 create or replace function public.save_app_state_for_tenant(
   p_tenant_id uuid,

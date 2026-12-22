@@ -11,7 +11,7 @@ grant all on t_res to public;
 insert into t_res
 select 'anon NAO executa ' || f, not has_function_privilege('anon', 'public.' || f, 'EXECUTE')
 from unnest(array[
-  'save_app_state_for_tenant(uuid,text,jsonb)',
+  'save_app_state_for_tenant(uuid,text,jsonb,bigint)',
   'sync_pedidos_from_appdata(uuid,jsonb,jsonb)',
   'sync_domain_rows_from_appdata(uuid,text,jsonb)',
   'save_planilha_livre_for_clinica(uuid,text,jsonb,bigint)',
@@ -58,7 +58,7 @@ from unnest(array[
   'list_active_gestores()',
   'list_gestor_team_emails(text)',
   'set_account_paused(text,boolean)',
-  'save_app_state_for_tenant(uuid,text,jsonb)',
+  'save_app_state_for_tenant(uuid,text,jsonb,bigint)',
   'claim_gestor_tenant_for_current_user()',
   'clear_orphan_team_profile_for_gestor()',
   'decline_team_email_invite(text)',
@@ -76,7 +76,7 @@ from unnest(array[
 insert into t_res values ('authenticated NAO executa transfer_gestor_tenant_ownership',
   not has_function_privilege('authenticated', 'public.transfer_gestor_tenant_ownership(text,text)', 'EXECUTE'));
 insert into t_res values ('service_role executa save_app_state_for_tenant',
-  has_function_privilege('service_role', 'public.save_app_state_for_tenant(uuid,text,jsonb)', 'EXECUTE'));
+  has_function_privilege('service_role', 'public.save_app_state_for_tenant(uuid,text,jsonb,bigint)', 'EXECUTE'));
 insert into t_res values ('nenhuma funcao public com EXECUTE para PUBLIC',
   not exists (
     select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
