@@ -53,6 +53,8 @@ insert into public.pedidos (tenant_id, id, data) values
 insert into public.pedidos (tenant_id, id, data) values
  -- já avançado da Auditoria para a IMH (histórico com Auditoria concluída)
  ('b0000000-0000-0000-0000-000000000001','pM','{"id":"pM","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_contabilidade_imh","etapasAtivasIds":["etapa-div_mat_contabilidade_imh"],"etapasHistorico":[{"etapaId":"etapa-div_mat_auditoria","dataConclusao":"2026-01-01"},{"etapaId":"etapa-div_mat_contabilidade_imh","dataConclusao":null}],"concluido":false,"v":1}');
+insert into public.pedidos (tenant_id, id, data) values
+ ('b0000000-0000-0000-0000-000000000001','pC','{"id":"pC","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_confeccao_solemp","etapasAtivasIds":["etapa-div_mat_confeccao_solemp"],"etapasHistorico":[],"concluido":false,"v":1}');
 insert into public.reversoes (tenant_id, id, data)
 values ('b0000000-0000-0000-0000-000000000001','rev0','{"id":"rev0","pedidoId":"pA1","status":"PENDENTE"}');
 
@@ -106,7 +108,7 @@ select pg_temp.chk('pedidos: auditoria altera pedido na etapa Auditoria', pg_tem
 select pg_temp.chk('pedidos: auditoria NAO altera pedido na etapa IMH', pg_temp.tr('4','pedidos','{"id":"pB1","data":{"id":"pB1","clinicaId":"clin-B","etapaAtualId":"etapa-div_mat_contabilidade_imh","etapasAtivasIds":["etapa-div_mat_contabilidade_imh"],"etapasHistorico":[],"concluido":false,"v":55}}'), 'denied');
 select pg_temp.chk('pedidos: auditoria NAO cria pedido', pg_temp.tr('4','pedidos','{"id":"pX","data":{"id":"pX","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_auditoria","etapasAtivasIds":[],"etapasHistorico":[],"concluido":false}}'), 'denied');
 select pg_temp.chk('pedidos: auditoria NAO troca a clinica do pedido', pg_temp.tr('4','pedidos','{"id":"pA3","data":{"id":"pA3","clinicaId":"clin-B","etapaAtualId":"etapa-div_mat_auditoria","etapasAtivasIds":["etapa-div_mat_auditoria"],"etapasHistorico":[],"concluido":false,"v":3}}'), 'denied');
-select pg_temp.chk('pedidos: perfil extra (funcoes) CONFECCAO age na etapa Confeccao', pg_temp.tr('4','pedidos','{"id":"pA3","data":{"id":"pA3","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_confeccao_solemp","etapasAtivasIds":["etapa-div_mat_confeccao_solemp"],"etapasHistorico":[],"concluido":false,"v":4}}'), 'ok');
+select pg_temp.chk('pedidos: perfil extra (funcoes) CONFECCAO age na etapa Confeccao', pg_temp.tr('4','pedidos','{"id":"pC","data":{"id":"pC","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_confeccao_solemp","etapasAtivasIds":["etapa-div_mat_confeccao_solemp"],"etapasHistorico":[],"concluido":false,"v":4}}'), 'ok');
 select pg_temp.chk('pedidos: IMH altera pedido na etapa IMH', pg_temp.tr('5','pedidos','{"id":"pB1","data":{"id":"pB1","clinicaId":"clin-B","etapaAtualId":"etapa-div_mat_contabilidade_imh","etapasAtivasIds":["etapa-div_mat_contabilidade_imh"],"etapasHistorico":[],"concluido":false,"v":4}}'), 'ok');
 select pg_temp.chk('pedidos: IMH NAO altera pedido na etapa Auditoria', pg_temp.tr('5','pedidos','{"id":"pA1","data":{"id":"pA1","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_auditoria","etapasAtivasIds":["etapa-div_mat_auditoria"],"etapasHistorico":[],"concluido":false,"v":88}}'), 'denied');
 select pg_temp.chk('pedidos: financeiro altera pedido em Aguardando NE', pg_temp.tr('6','pedidos','{"id":"pA2","data":{"id":"pA2","clinicaId":"clin-A","etapaAtualId":"etapa-div_mat_financas","etapasAtivasIds":["etapa-div_mat_financas"],"etapasHistorico":[],"concluido":false,"v":2}}'), 'ok');
@@ -159,7 +161,7 @@ select pg_temp.chk('empresas: setor NAO', pg_temp.tr('4','empresas','{"id":"e1",
 select pg_temp.chk('materiais: clinica NAO', pg_temp.tr('2','materiais','{"id":"m1","data":{"id":"m1"}}'), 'denied');
 
 -- =========================== reversoes
-select pg_temp.chk('reversoes: clinica solicita (insere)', pg_temp.tr('2','reversoes','{"id":"rev1","data":{"id":"rev1","pedidoId":"pA1","status":"PENDENTE"}}'), 'ok');
+select pg_temp.chk('reversoes: clinica NAO insere direto (passo 9: so via RPC de fluxo)', pg_temp.tr('2','reversoes','{"id":"rev1","data":{"id":"rev1","pedidoId":"pA1","status":"PENDENTE"}}'), 'denied');
 select pg_temp.chk('reversoes: setor NAO insere', pg_temp.tr('4','reversoes','{"id":"rev2","data":{"id":"rev2","pedidoId":"pA1","status":"PENDENTE"}}'), 'denied');
 select pg_temp.chk('reversoes: clinica NAO altera/responde existente', pg_temp.tr('2','reversoes','{"id":"rev0","data":{"id":"rev0","pedidoId":"pA1","status":"RESPONDIDO"}}'), 'denied');
 select pg_temp.chk('reversoes: gestor responde', pg_temp.tr('1','reversoes','{"id":"rev0","data":{"id":"rev0","pedidoId":"pA1","status":"RESPONDIDO"}}'), 'ok');

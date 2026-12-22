@@ -228,7 +228,10 @@ begin
   end if;
 
   if p_table = 'reversoes' then
-    return p_old is null and v_portal; -- clínica solicita; só o gestor responde (altera)
+    -- Passo 9: reversões nascem só dentro de advance_pedido_etapa/revert_pedido_etapa (devolução de
+    -- planilha por setor, reversão de etapa); a flag é transação-local e só as RPCs a ligam.
+    -- Só o gestor responde/altera.
+    return p_old is null and coalesce(current_setting('app.workflow_rpc', true), '') <> '';
   end if;
 
   if p_table in ('planilhas_livres','consumo_planilha') then
