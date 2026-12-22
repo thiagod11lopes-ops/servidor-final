@@ -7,6 +7,7 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { useSupabaseDataSource } from '@/config/dataSource'
 import { syncRemoteDataWhenAuthenticated } from '@/data/initDataLayer'
 import { authService } from '@/services/authService'
+import { DEMO_ENTRY_OVERVIEW_PATH } from '@/utils/portalPaths'
 import { getHomeRouteForPerfil } from '@/utils/perfilEtapa'
 import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
 
@@ -16,10 +17,11 @@ export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   const isSupabase = useSupabaseDataSource()
   const isDemoRoute = location.pathname.startsWith('/gestor/demo')
   // Demonstração (/gestor/demo/*) não exige login: aceita o gestor convidado da aba.
+  // Se faltar, cria o convidado local (somente /gestor/demo/*; nunca sessão real).
   const user =
     gestorUser ??
     authService.getGestorUser() ??
-    (isDemoRoute ? authService.getDemoGuestUser() : null)
+    (isDemoRoute ? authService.ensureDemoGuestUser() : null)
 
   useEffect(() => {
     if (!isSupabase || !user || isDemoRoute) return
@@ -69,6 +71,7 @@ export function ClinicaProtectedRoute({ children }: { children: ReactNode }) {
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -114,6 +117,7 @@ export function OrdenadorProtectedRoute({ children }: { children: ReactNode }) {
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -156,6 +160,7 @@ export function FinanceiroProtectedRoute({ children }: { children: ReactNode }) 
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 

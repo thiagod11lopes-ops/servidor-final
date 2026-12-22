@@ -48,7 +48,12 @@ export function ClinicaTopBar({ onMenuClick }: ClinicaTopBarProps) {
       window.close()
       return
     }
-    navigatePortal(isDemo ? '/gestor/dashboard' : '/clinica/timeline')
+    if (isDemo) {
+      // Demo encerrada: volta ao gestor real (fora da demonstração).
+      navigate('/gestor/dashboard', { replace: true })
+      return
+    }
+    navigatePortal('/clinica/timeline')
   }
 
   return (

@@ -36,7 +36,11 @@ export function FinanceiroTopBar({ onMenuClick }: FinanceiroTopBarProps) {
       window.close()
       return
     }
-    navigatePortal(isDemo ? '/gestor/dashboard' : '/clinica/timeline')
+    if (isDemo) {
+      navigate('/gestor/dashboard', { replace: true })
+      return
+    }
+    navigatePortal('/clinica/timeline')
   }
 
   return (

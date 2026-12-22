@@ -30,6 +30,7 @@ import { DRAWER_WIDTH } from './Sidebar'
 import { useSidebarRail } from '@/layouts/sidebarRail'
 import { TIPOS_NOTIFICACAO_REVERSAO, notificacaoPertenceAosTipos } from '@/utils/notificacoes'
 import { useNotifications } from '@/hooks/useCadastros'
+import { exitDemoTab } from '@/utils/portalPaths'
 import {
   isFictionalDashboardSeedActive,
   toggleFictionalDashboardSeed,
@@ -41,7 +42,7 @@ interface TopBarProps {
 
 export function TopBar({ onMenuClick }: TopBarProps) {
   const { user, logout } = useGestorAuth()
-  const { demoMode } = useAuth()
+  const { demoMode, endDemo } = useAuth()
   const { demoBannerHeight, mapPath, isDemo } = usePortalPaths()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -60,6 +61,11 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   const { width: drawerWidth } = useSidebarRail(DRAWER_WIDTH)
 
   const handleLogout = async () => {
+    // Na demonstração "Sair" encerra só a demo (nunca faz logout real nem abre o login).
+    if (isDemo) {
+      exitDemoTab(endDemo, () => navigate('/gestor/dashboard'))
+      return
+    }
     await logout()
     navigate('/login')
   }

@@ -50,6 +50,11 @@ export async function initDataLayer(): Promise<void> {
     return
   }
 
+  // Sobras de uma demonstração já fechada: dados da demo são temporários — limpa se não há demo aberta.
+  void import('@/services/demoSessionService')
+    .then(({ resetDemoDataIfNoLiveSession }) => resetDemoDataIfNoLiveSession())
+    .catch(() => undefined)
+
   if (!useCloudAppDataSync()) {
     initAppData()
     tryRestoreFictionalSnapshotIntoCache()

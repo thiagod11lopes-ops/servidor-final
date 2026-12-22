@@ -1,13 +1,16 @@
 import { useEffect } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
-import { authService } from '@/services/authService'
+import { startDemoHeartbeat } from '@/services/demoSessionService'
 import { DemoRouteProvider } from '@/contexts/DemoRouteContext'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { DemoModeBanner } from '@/components/gestor/DemoModeBanner'
 import { CADASTRO_PERFIS } from '@/types/cadastroPerfis'
 import { getHomeRouteForPerfil } from '@/utils/perfilEtapa'
-import { DEFAULT_APP_TITLE, DEMO_ROUTE_BASE, mapPortalPath, portalPathFromDemo } from '@/utils/portalPaths'
+import {
+  DEFAULT_APP_TITLE,
+  DEMO_ENTRY_OVERVIEW_PATH,
+  DEMO_ROUTE_BASE, mapPortalPath, portalPathFromDemo } from '@/utils/portalPaths'
 import type { Portal } from '@/utils/portal'
 import type { UserRole } from '@/types'
 import { userTemCadeiaSolemp } from '@/utils/userPerfis'
@@ -37,7 +40,7 @@ function resolveDemoDocumentTitle(demoMode: NonNullable<ReturnType<typeof useAut
 }
 
 export function GestorDemoShell() {
-  const { gestorUser, demoMode, isLoading } = useAuth()
+  const { demoMode, isLoading } = useAuth()
   const location = useLocation()
 
   useEffect(() => {
@@ -49,15 +52,16 @@ export function GestorDemoShell() {
     }
   }, [demoMode])
 
+  // Enquanto esta aba demo estiver aberta, os dados da demonstração são mantidos;
+  // sem nenhuma aba demo viva, são apagados na próxima abertura.
+  useEffect(() => startDemoHeartbeat(), [])
+
   if (isLoading) return <LoadingSpinner />
 
-  // Demonstração não exige login: o gestor convidado da aba também entra.
-  if (!gestorUser && !authService.getDemoGuestUser()) {
-    return <Navigate to="/login" replace />
-  }
-
+  // Demonstração nunca exige login: sem sessão demo nesta aba (F5, link direto, aba nova),
+  // a entrada recria o gestor convidado local e abre a demonstração.
   if (!demoMode) {
-    return <Navigate to="/gestor/dashboard" replace />
+    return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
   }
 
   const portalPath = portalPathFromDemo(location.pathname)

@@ -39,7 +39,11 @@ export function OrdenadorTopBar({ onMenuClick }: OrdenadorTopBarProps) {
       window.close()
       return
     }
-    navigatePortal(isDemo ? '/gestor/dashboard' : '/clinica/timeline')
+    if (isDemo) {
+      navigate('/gestor/dashboard', { replace: true })
+      return
+    }
+    navigatePortal('/clinica/timeline')
   }
 
   return (

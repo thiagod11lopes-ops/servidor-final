@@ -1,4 +1,7 @@
 export const DEMO_ROUTE_BASE = '/gestor/demo'
+
+/** Entrada da demonstração (gestor): cria a sessão demo local — nunca passa pelo login. */
+export const DEMO_ENTRY_OVERVIEW_PATH = '/gestor/demo/entrar?userId=__gestor_demo_overview__'
 export const DEFAULT_APP_TITLE = 'AcompOPMS'
 
 const PORTAL_PREFIXES = ['/clinica', '/ordenador', '/financeiro', '/gestor'] as const

@@ -16,7 +16,8 @@ export default function DemoEntryPage() {
   const { startDemo, startDemoGestorOverview, isLoading } = useAuth()
   const [erro, setErro] = useState('')
 
-  const userId = params.get('userId')
+  // Sem userId, abre a demonstração do gestor (nunca redireciona ao login).
+  const userId = params.get('userId') || DEMO_GESTOR_OVERVIEW_USER_ID
   const titulo = params.get('titulo')
 
   useEffect(() => {
@@ -26,6 +27,12 @@ export default function DemoEntryPage() {
       try {
         // Demonstração não exige login: sem sessão de gestor, usa o convidado local da aba.
         if (!authService.getGestorUser()) authService.ensureDemoGuestUser()
+
+        // Demo nova nesta aba: os dados são temporários — começa zerada se não houver outra demo aberta.
+        if (!authService.getDemoMode()) {
+          const { resetDemoDataIfNoLiveSession } = await import('@/services/demoSessionService')
+          await resetDemoDataIfNoLiveSession()
+        }
 
         if (userId === DEMO_GESTOR_OVERVIEW_USER_ID) {
           const { route } = await startDemoGestorOverview(titulo ?? undefined)
