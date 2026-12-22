@@ -15,13 +15,22 @@ vi.mock('@/config/dataSource', () => ({
 vi.mock('@/services/tenantService', () => ({ getTenantId: () => 'tenant-1' }))
 vi.mock('@/supabase/client', () => ({
   getSupabaseClient: () => ({
-    from: () => ({
-      select: () => ({ eq: async () => ({ data: null, error: { message: 'Failed to fetch' } }) }),
-    }),
+    from: () => {
+      const failing: Record<string, unknown> = {}
+      failing.select = () => failing
+      failing.eq = () => failing
+      failing.order = () => failing
+      failing.range = async () => ({ data: null, error: { message: 'Failed to fetch' } })
+      return failing
+    },
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (failNetwork) return { data: null, error: { message: 'Failed to fetch' } }
       if (fn === 'fetch_planilhas_livres_for_tenant') {
         return { data: [...server.values()], error: null }
+      }
+      if (fn === 'fetch_planilha_livre_for_clinica') {
+        const row = server.get(String(args.p_clinica_id))
+        return { data: row ? [row] : [], error: null }
       }
       if (fn === 'save_planilha_livre_for_clinica') {
         const clinica = String(args.p_clinica_id)

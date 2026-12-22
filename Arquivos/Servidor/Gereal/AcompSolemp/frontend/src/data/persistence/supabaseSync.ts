@@ -4,7 +4,7 @@ import {
   loadAppDataFromSupabase,
   saveAppDataToSupabase,
 } from '@/data/persistence/supabaseAppDataPersistence'
-import { APP_DATA_SEED_VERSION } from '@/data/persistence/types'
+import { APP_DATA_SEED_VERSION, createAppDataSnapshot } from '@/data/persistence/types'
 import type { AppData } from '@/types'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
@@ -177,12 +177,9 @@ export function scheduleSupabaseAppDataSync(
   if (seq < latestScheduleSeq) return
   latestScheduleSeq = seq
   lastLocalMutationAtMs = Date.now()
-  // Clone profundo: evita que mutações/strip no cache alterem o snapshot pendente.
-  try {
-    pendingData = JSON.parse(JSON.stringify(data)) as AppData
-  } catch {
-    pendingData = data
-  }
+  // Sem novo clone: `saveAppData` já entrega uma cópia isolada (única clonagem por mutação) e o
+  // cache/uploads só a substituem, nunca a alteram no lugar.
+  pendingData = data
   pendingVersion = version
   if (syncTimer) clearTimeout(syncTimer)
   // 400 ms: edições seguidas (planilha) viram um único upload; fluxos críticos chamam flush direto.
@@ -233,11 +230,7 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
   // pendingData ainda é null e a gravação na nuvem era ignorada (1º cadastro sumia).
   if (!pendingData) {
     const { loadAppData } = await import('@/mocks/seed')
-    try {
-      pendingData = JSON.parse(JSON.stringify(loadAppData())) as AppData
-    } catch {
-      pendingData = loadAppData()
-    }
+    pendingData = loadAppData() // já devolve uma cópia isolada
     pendingVersion = APP_DATA_SEED_VERSION
   }
 
@@ -246,13 +239,8 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
   pendingData = null
   const epoch = writeEpoch
 
-  // Segundo clone na borda do upload (strip faz shallow copy de planilhasLivres).
-  let dataToSave = data
-  try {
-    dataToSave = JSON.parse(JSON.stringify(data)) as AppData
-  } catch {
-    dataToSave = data
-  }
+  // O caminho de upload (strip/omitEmpty/merge) só faz cópias rasas e nunca altera `data`.
+  const dataToSave = data
 
   // Proteção: não sobrescrever restore/servidor rico com memória oca do navegador.
   try {
@@ -384,14 +372,12 @@ export function subscribeAppStateRealtime(
         try {
           const updatedAt = row.updated_at ?? new Date().toISOString()
           const updatedAtMs = Date.parse(updatedAt)
-          const snapshot = {
-            version: row.version ?? APP_DATA_SEED_VERSION,
-            payload:
-              typeof row.payload === 'string'
-                ? row.payload
-                : JSON.stringify(row.payload),
+          // Payload já vem como objeto do realtime: sem re-serializar para parsear de novo.
+          const snapshot = createAppDataSnapshot(
+            row.version ?? APP_DATA_SEED_VERSION,
+            row.payload,
             updatedAt,
-          }
+          )
           const remoteData = deserializeAppData(snapshot)
           // Wipe/restore global do Dashboard: nunca ignorar por janela de mutação local.
           const authority =

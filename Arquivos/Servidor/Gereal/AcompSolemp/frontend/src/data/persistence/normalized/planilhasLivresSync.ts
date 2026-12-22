@@ -3,6 +3,7 @@ import { isDemoDataSession } from '@/config/dataSource'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
 import {
+  fetchAllRows,
   forgetUnchangedWriteGuard,
   markDomainWritten,
   unchangedWriteGuard,
@@ -70,12 +71,23 @@ export function resetPlanilhasLivresServerSnapshots(): void {
   serverSnapshots.clear()
 }
 
+function isMissingRpcError(message: string): boolean {
+  return /could not find the function|does not exist|PGRST202/i.test(message)
+}
+
 function toRev(value: unknown): number | undefined {
   const n = typeof value === 'string' ? Number(value) : value
   return typeof n === 'number' && Number.isFinite(n) ? n : undefined
 }
 
-async function readPlanilhasLivresRows(tenantId: string): Promise<PlanilhaRow[]> {
+/**
+ * Lê planilhas do servidor. Com `clinicaId` busca só aquela clínica (RPC com parâmetro,
+ * depois filtro no banco); sem ele, todas (paginado).
+ */
+async function readPlanilhasLivresRows(
+  tenantId: string,
+  clinicaId?: string,
+): Promise<PlanilhaRow[]> {
   const client = getSupabaseClient()
 
   const toRows = (rows: unknown[]): PlanilhaRow[] => {
@@ -94,32 +106,40 @@ async function readPlanilhasLivresRows(tenantId: string): Promise<PlanilhaRow[]>
     return parsed
   }
 
-  // Preferência: RPC security definer (robusto após F5).
+  // Preferência: RPC security definer (robusto após F5). Uma clínica => RPC com parâmetro.
+  const rpcName = clinicaId ? 'fetch_planilha_livre_for_clinica' : 'fetch_planilhas_livres_for_tenant'
   const { data: rpcRows, error: rpcError } = await client.rpc(
-    'fetch_planilhas_livres_for_tenant',
-    { p_tenant_id: tenantId },
+    rpcName,
+    clinicaId ? { p_tenant_id: tenantId, p_clinica_id: clinicaId } : { p_tenant_id: tenantId },
   )
   if (!rpcError && Array.isArray(rpcRows)) return toRows(rpcRows)
-  if (rpcError && !/could not find the function|does not exist|PGRST202/i.test(rpcError.message)) {
-    console.warn('[AcompOPMS] RPC planilhas_livres:', rpcError.message)
+  if (rpcError && !isMissingRpcError(rpcError.message)) {
+    console.warn(`[AcompOPMS] RPC ${rpcName}:`, rpcError.message)
   }
 
-  const withRev = await client
-    .from('planilhas_livres')
-    .select('clinica_id, data, rev')
-    .eq('tenant_id', tenantId)
-  if (!withRev.error) return toRows(withRev.data ?? [])
+  // Fallback: tabela (paginada; filtrada por clínica quando pedido).
+  const selectTable = async (columns: string) => {
+    const result = await fetchAllRows<unknown>((from, to, withCount) => {
+      let query = client
+        .from('planilhas_livres')
+        .select(columns, withCount ? { count: 'exact' } : undefined)
+        .eq('tenant_id', tenantId)
+      if (clinicaId) query = query.eq('clinica_id', clinicaId)
+      return query.order('clinica_id').range(from, to)
+    })
+    return result
+  }
+
+  const withRev = await selectTable('clinica_id, data, rev')
+  if (!withRev.error) return toRows(withRev.rows)
 
   // Migration de rev ainda não aplicada: lê sem versão.
-  const { data: rows, error } = await client
-    .from('planilhas_livres')
-    .select('clinica_id, data')
-    .eq('tenant_id', tenantId)
-  if (error) {
-    console.warn('[AcompOPMS] read planilhas_livres:', error.message)
+  const plain = await selectTable('clinica_id, data')
+  if (plain.error) {
+    console.warn('[AcompOPMS] read planilhas_livres:', plain.error)
     return []
   }
-  return toRows(rows ?? [])
+  return toRows(plain.rows)
 }
 
 export interface PlanilhasWriteResult {
@@ -139,9 +159,6 @@ type SaveRpcRow = {
 
 let conditionalRpcMissing = false
 
-function isMissingRpcError(message: string): boolean {
-  return /could not find the function|does not exist|PGRST202/i.test(message)
-}
 
 type WriteOutcome =
   | { ok: true; state: ClinicaPlanilhasLivresState; changed: boolean }
@@ -159,7 +176,7 @@ async function writeClinicaConditional(
 
   // Base desconhecida (ex.: nada lido ainda nesta sessão): busca a versão do servidor antes de gravar.
   if (!serverSnapshots.has(key)) {
-    await readPlanilhasLivresRows(tenantId)
+    await readPlanilhasLivresRows(tenantId, clinicaId)
     const firstContact = serverSnapshots.get(key)
     // Sem base comum não há merge confiável: a cópia do servidor mais nova que a minha é adotada.
     if (firstContact && isPlanilhaNewer(firstContact.state, current)) {
@@ -321,13 +338,19 @@ export async function deletePlanilhaLivresForClinica(clinicaId: string): Promise
   }
 }
 
-/** Mescla planilhas da tabela SQL no AppData (fonte servidor): vence a edição mais recente. */
-export async function mergePlanilhasLivresFromNormalized(data: AppData): Promise<AppData> {
+/**
+ * Mescla planilhas da tabela SQL no AppData (fonte servidor): vence a edição mais recente.
+ * Com onlyClinicaId lê só essa clínica do servidor.
+ */
+export async function mergePlanilhasLivresFromNormalized(
+  data: AppData,
+  onlyClinicaId?: string,
+): Promise<AppData> {
   const tenantId = getTenantId()
   if (!tenantId) return data
 
   try {
-    const rows = await readPlanilhasLivresRows(tenantId)
+    const rows = await readPlanilhasLivresRows(tenantId, onlyClinicaId)
     if (!rows.length) return omitEmptyPlanilhasLivres(data)
 
     const next: Record<string, ClinicaPlanilhasLivresState> = {
@@ -369,7 +392,7 @@ export async function fetchPlanilhaLivresForClinica(
   const tenantId = getTenantId()
   if (!tenantId || !clinicaId) return null
   try {
-    const rows = await readPlanilhasLivresRows(tenantId)
+    const rows = await readPlanilhasLivresRows(tenantId, clinicaId)
     const row = rows.find((r) => r.clinica_id === clinicaId)
     return row?.data ?? null
   } catch (error) {

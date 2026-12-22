@@ -349,10 +349,13 @@ export const clinicaPlanilhasLivresService = {
       const { mergePlanilhasLivresFromNormalized } = await import(
         '@/data/persistence/normalized/planilhasLivresSync'
       )
-      const merged = await mergePlanilhasLivresFromNormalized({
-        ...loadAppData(),
-        planilhasLivres: { [clinicaId]: local },
-      })
+      const merged = await mergePlanilhasLivresFromNormalized(
+        {
+          ...loadAppData(),
+          planilhasLivres: { [clinicaId]: local },
+        },
+        clinicaId,
+      )
       const remoteRaw = merged.planilhasLivres?.[clinicaId]
       if (!remoteRaw) return local
       const richer = normalizeState(remoteRaw, modo)

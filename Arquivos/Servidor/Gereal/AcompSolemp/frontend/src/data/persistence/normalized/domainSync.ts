@@ -5,6 +5,7 @@ import {
 } from '@/config/normalizedDataFlags'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
+import { fastSignature } from '@/utils/fastHash'
 
 type JsonRow = { id: string; data: unknown; pedido_id?: string }
 
@@ -12,14 +13,6 @@ type JsonRow = { id: string; data: unknown; pedido_id?: string }
 const FORCE_REWRITE_MS = 5 * 60_000
 const lastConfirmedWrite = new Map<string, { sig: string; at: number }>()
 
-function fastSignature(text: string): string {
-  let hash = 2166136261
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i)
-    hash = Math.imul(hash, 16777619)
-  }
-  return `${text.length}:${hash >>> 0}`
-}
 
 /**
  * Evita regravar no servidor um domínio que não mudou desde a última gravação CONFIRMADA.
@@ -72,6 +65,14 @@ export function forgetUnchangedWriteGuard(key: string): void {
 /** Esquece as assinaturas (ex.: troca de tenant / wipe) para forçar regravação completa. */
 export function resetUnchangedWriteGuards(): void {
   lastConfirmedWrite.clear()
+  for (const reset of guardResetHooks) reset()
+}
+
+const guardResetHooks = new Set<() => void>()
+
+/** Outros módulos com assinaturas próprias (ex.: pedidos por linha) se limpam junto. */
+export function registerGuardResetHook(hook: () => void): void {
+  guardResetHooks.add(hook)
 }
 
 /**
@@ -109,7 +110,41 @@ export async function dualWriteDomainRows(
   }
 }
 
-/** Lê linhas `data` de uma tabela normalizada. */
+/** Tamanho de página das leituras (o PostgREST do Supabase limita a resposta a `max_rows`, padrão 1000). */
+export const READ_PAGE_SIZE = 1000
+
+export interface PageResult<T> {
+  data: T[] | null
+  error: { message: string } | null
+  count?: number | null
+}
+
+/**
+ * Lê TODAS as linhas de uma consulta paginando com `.range()`.
+ * Sem isso, tabelas com mais linhas que o `max_rows` do servidor voltam truncadas em silêncio.
+ * A 1ª página pede `count` exato: se o servidor devolver páginas menores que o pedido
+ * (max_rows menor que `pageSize`), continua até completar o total.
+ */
+export async function fetchAllRows<T>(
+  fetchPage: (from: number, to: number, withCount: boolean) => PromiseLike<PageResult<T>>,
+  pageSize: number = READ_PAGE_SIZE,
+): Promise<{ rows: T[]; error: string | null }> {
+  const rows: T[] = []
+  let total: number | null = null
+  for (let guard = 0; guard < 10_000; guard += 1) {
+    const from = rows.length
+    const { data, error, count } = await fetchPage(from, from + pageSize - 1, total === null)
+    if (error) return { rows, error: error.message }
+    const page = data ?? []
+    if (total === null) total = typeof count === 'number' ? count : null
+    rows.push(...page)
+    if (page.length === 0) break
+    if (total !== null ? rows.length >= total : page.length < pageSize) break
+  }
+  return { rows, error: null }
+}
+
+/** Lê linhas `data` de uma tabela normalizada (paginado). */
 export async function readDomainRows<T>(
   domain: NormalizedDomain,
   table: string,
@@ -120,15 +155,20 @@ export async function readDomainRows<T>(
 
   try {
     const client = getSupabaseClient()
-    const { data, error } = await client
-      .from(table)
-      .select('id, data')
-      .eq('tenant_id', tenantId)
+    const { rows, error } = await fetchAllRows<{ id: string; data: unknown }>(
+      (from, to, withCount) =>
+        client
+          .from(table)
+          .select('id, data', withCount ? { count: 'exact' } : undefined)
+          .eq('tenant_id', tenantId)
+          .order('id')
+          .range(from, to),
+    )
     if (error) {
-      console.warn(`[AcompOPMS] read ${domain}:`, error.message)
+      console.warn(`[AcompOPMS] read ${domain}:`, error)
       return null
     }
-    return (data ?? [])
+    return rows
       .map((row) => row.data as T)
       .filter((row) => row != null)
   } catch (error) {

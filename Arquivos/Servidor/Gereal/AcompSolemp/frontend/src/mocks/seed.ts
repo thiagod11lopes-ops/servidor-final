@@ -1076,8 +1076,9 @@ function persistAppData(data: AppData, options?: { silent?: boolean }): void {
     void Promise.all([
       import('@/services/tenantService'),
       import('@/data/persistence/cloudAppDataCache'),
-    ]).then(([{ getTenantId }, { writeCloudAppDataCache }]) => {
-      writeCloudAppDataCache(getTenantId(), data)
+    ]).then(([{ getTenantId }, { scheduleCloudAppDataCacheWrite }]) => {
+      // Debounce: rajadas de edição gravam o espelho uma única vez (última versão).
+      scheduleCloudAppDataCacheWrite(getTenantId(), data)
     })
     // Notifica abas locais imediatamente; outras sessões entram via realtime.
     if (!options?.silent) notifyAppDataChanged()
@@ -1936,6 +1937,22 @@ export async function loadFreshAppData(): Promise<AppData> {
   // ter gravado pedidos/anexos que o cache em memória desta aba ainda não viu.
   await storageReloadKey(getAppDataStorageKey())
   return reloadAppDataFromStorage()
+}
+
+/**
+ * Como `loadFreshAppData`, mas em nuvem devolve o cache em memória SEM clonar (listagens/KPIs
+ * só leem). O chamador NÃO pode alterar o objeto; para gravar, use `loadAppData()` (cópia).
+ * As referências são estáveis entre leituras, o que permite cachear o enriquecimento dos pedidos.
+ */
+export async function loadFreshAppDataReadonly(): Promise<AppData> {
+  if (
+    isCloudAppDataSync() &&
+    appDataCache &&
+    storageGet(STORAGE_KEYS.FICTIONAL_ACTIVE) !== '1'
+  ) {
+    return appDataCache
+  }
+  return loadFreshAppData()
 }
 
 /**

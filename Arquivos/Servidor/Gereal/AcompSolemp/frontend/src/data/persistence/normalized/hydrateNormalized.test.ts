@@ -8,6 +8,8 @@ function chain(table: string) {
   const builder: Record<string, unknown> = {}
   builder.select = () => builder
   builder.eq = () => builder
+  builder.order = () => builder
+  builder.range = () => builder
   builder.then = (resolve: (value: unknown) => unknown) => {
     calls.push(table)
     return Promise.resolve(result).then(resolve)

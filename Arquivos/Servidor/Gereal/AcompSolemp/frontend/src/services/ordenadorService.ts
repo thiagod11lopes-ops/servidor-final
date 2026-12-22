@@ -8,8 +8,14 @@ import {
   DEMO_EXEMPLO_USER_PREFIX,
   ensureDemoUserById,
 } from '@/services/demoCadastrosService'
-import { delay, loadAppData, loadFreshAppData, loadLatestAppData, saveAppData } from '@/mocks/seed'
-import { enrichPedido } from '@/utils/workflow'
+import {
+  delay,
+  loadAppData,
+  loadFreshAppDataReadonly,
+  loadLatestAppData,
+  saveAppData,
+} from '@/mocks/seed'
+import { enrichPedido, enrichPedidoCached } from '@/utils/workflow'
 import { advancePedidoEtapa, assinarSolempForPedido } from '@/utils/workflowAdvance'
 import {
   devolverPlanilhaParaDestino,
@@ -88,7 +94,8 @@ async function resolveDataForSetor(
         // segue com a memória
       }
     }
-    data = await loadFreshAppData()
+    // Leitura sem clonar o AppData inteiro (somente leitura; ações usam reload)
+    data = await loadFreshAppDataReadonly()
   }
   let usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
 
@@ -155,7 +162,7 @@ export const ordenadorService = {
     const ctx = getContext(data)
     return data.pedidos
       .filter((p) => isPendentePerfil(p, data, usuario))
-      .map((p) => enrichPedido(p, ctx))
+      .map((p) => enrichPedidoCached(p, ctx))
       .filter((p): p is PedidoComDetalhes => p !== null)
       .sort((a, b) => new Date(b.dataSolicitacao).getTime() - new Date(a.dataSolicitacao).getTime())
   },
@@ -169,7 +176,7 @@ export const ordenadorService = {
     const ctx = getContext(data)
     return data.pedidos
       .filter((p) => isRelacionadoPerfil(p, data, usuario))
-      .map((p) => enrichPedido(p, ctx))
+      .map((p) => enrichPedidoCached(p, ctx))
       .filter((p): p is PedidoComDetalhes => p !== null)
       .sort((a, b) => new Date(b.dataSolicitacao).getTime() - new Date(a.dataSolicitacao).getTime())
   },
@@ -181,7 +188,7 @@ export const ordenadorService = {
 
     const pedido = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedido || !isRelacionadoPerfil(pedido, data, usuario)) return null
-    return enrichPedido(pedido, getContext(data))
+    return enrichPedidoCached(pedido, getContext(data))
   },
 
   async executarAcao(

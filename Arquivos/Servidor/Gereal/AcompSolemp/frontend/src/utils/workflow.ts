@@ -166,17 +166,87 @@ export function calcularDiasRestantes(diasNaEtapa: number, prazoDias: number): n
   return prazoDias - diasNaEtapa
 }
 
+export interface EnrichContext {
+  clinicas: Clinica[]
+  empresas: Empresa[]
+  materiais: Material[]
+  etapas: WorkflowEtapa[]
+  usuarios: User[]
+  solemp: Solemp[]
+  notasFiscais: NotaFiscal[]
+}
+
+interface EnrichLookup {
+  usuarioById: Map<string, User>
+  solempByPedido: Map<string, Solemp>
+  notaByPedido: Map<string, NotaFiscal>
+}
+
+function sameEnrichContext(a: EnrichContext, b: EnrichContext): boolean {
+  return (
+    a.clinicas === b.clinicas &&
+    a.empresas === b.empresas &&
+    a.materiais === b.materiais &&
+    a.etapas === b.etapas &&
+    a.usuarios === b.usuarios &&
+    a.solemp === b.solemp &&
+    a.notasFiscais === b.notasFiscais
+  )
+}
+
+/** Índices por id (primeira ocorrência vence, como o `find` original): O(1) por pedido. */
+function buildEnrichLookup(context: EnrichContext): EnrichLookup {
+  const usuarioById = new Map<string, User>()
+  for (const u of context.usuarios) if (!usuarioById.has(u.id)) usuarioById.set(u.id, u)
+  const solempByPedido = new Map<string, Solemp>()
+  for (const s of context.solemp) if (!solempByPedido.has(s.pedidoId)) solempByPedido.set(s.pedidoId, s)
+  const notaByPedido = new Map<string, NotaFiscal>()
+  for (const n of context.notasFiscais) if (!notaByPedido.has(n.pedidoId)) notaByPedido.set(n.pedidoId, n)
+  return { usuarioById, solempByPedido, notaByPedido }
+}
+
+let lastLookup: { context: EnrichContext; lookup: EnrichLookup } | null = null
+
+function lookupFor(context: EnrichContext): EnrichLookup {
+  if (lastLookup && sameEnrichContext(lastLookup.context, context)) return lastLookup.lookup
+  const lookup = buildEnrichLookup(context)
+  lastLookup = { context, lookup }
+  return lookup
+}
+
+interface EnrichCacheEntry {
+  context: EnrichContext
+  /** `diasNaEtapa`/prazo dependem do dia corrente. */
+  day: string
+  value: PedidoComDetalhes | null
+}
+
+/**
+ * Cache por pedido. Os snapshots do AppData são imutáveis (cada gravação gera novos objetos),
+ * então a identidade do pedido + das listas de contexto + o dia equivale a "id + updatedAt":
+ * qualquer alteração (ou nova gravação) invalida a entrada automaticamente.
+ */
+const enrichCache = new WeakMap<Pedido, EnrichCacheEntry>()
+
+function todayKey(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+/** Versão com cache de `enrichPedido` (use em listagens; o resultado é compartilhado: não altere). */
+export function enrichPedidoCached(pedido: Pedido, context: EnrichContext): PedidoComDetalhes | null {
+  const day = todayKey()
+  const hit = enrichCache.get(pedido)
+  if (hit && hit.day === day && sameEnrichContext(hit.context, context)) return hit.value
+  const value = enrichPedido(pedido, context, lookupFor(context))
+  enrichCache.set(pedido, { context, day, value })
+  return value
+}
+
 export function enrichPedido(
   pedido: Pedido,
-  context: {
-    clinicas: Clinica[]
-    empresas: Empresa[]
-    materiais: Material[]
-    etapas: WorkflowEtapa[]
-    usuarios: User[]
-    solemp: Solemp[]
-    notasFiscais: NotaFiscal[]
-  },
+  context: EnrichContext,
+  lookup?: EnrichLookup,
 ): PedidoComDetalhes | null {
   const clinica = resolveClinica(pedido, context.clinicas)
   const empresa = resolveEmpresa(pedido, context.empresas)
@@ -185,8 +255,9 @@ export function enrichPedido(
 
   if (!clinica || !empresa || !material || !etapaAtual) return null
 
-  const responsavelAtual =
-    context.usuarios.find((u) => u.id === pedido.responsavelAtualId) ?? null
+  const responsavelAtual = lookup
+    ? (lookup.usuarioById.get(pedido.responsavelAtualId as string) ?? null)
+    : (context.usuarios.find((u) => u.id === pedido.responsavelAtualId) ?? null)
   const diasNaEtapa = calcularDiasNaEtapa(pedido)
   const alertaVencimentoDias = resolveAlertaVencimentoDias(
     etapaAtual.alertaVencimentoDias,
@@ -205,8 +276,12 @@ export function enrichPedido(
     prazoStatus,
     diasNaEtapa,
     diasRestantes,
-    solemp: context.solemp.find((s) => s.pedidoId === pedido.id) ?? null,
-    notaFiscal: context.notasFiscais.find((n) => n.pedidoId === pedido.id) ?? null,
+    solemp: lookup
+      ? (lookup.solempByPedido.get(pedido.id) ?? null)
+      : (context.solemp.find((s) => s.pedidoId === pedido.id) ?? null),
+    notaFiscal: lookup
+      ? (lookup.notaByPedido.get(pedido.id) ?? null)
+      : (context.notasFiscais.find((n) => n.pedidoId === pedido.id) ?? null),
   }
 }
 

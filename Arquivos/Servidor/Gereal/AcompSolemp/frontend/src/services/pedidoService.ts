@@ -6,14 +6,16 @@ import type {
   DashboardMetrics,
   DashboardPedidoItem,
   EmpenhadoMesTotal,
+  Pedido,
   PedidoComDetalhes,
   PedidoFilters,
   WorkflowEtapa,
 } from '@/types'
-import { enrichPedido } from '@/utils/workflow'
+import { enrichPedido, enrichPedidoCached } from '@/utils/workflow'
 import {
   delay,
   loadFreshAppData,
+  loadFreshAppDataReadonly,
   peekDemoAppData,
   saveAppData,
   saveDemoAppData,
@@ -43,7 +45,6 @@ import { parseValorBrasileiro } from '@/utils/consumoMaterialOds'
 import {
   resolveCorretorPerfil,
   resolveStatusPrazoCorrecao,
-  syncPrazoCorrecaoNotifications,
 } from '@/utils/prazoCorrecao'
 
 function resolveSetorOrigem(pedido: PedidoComDetalhes): Pick<
@@ -222,15 +223,51 @@ function getContext(data: AppData) {
   }
 }
 
-function enrichAll(data: AppData): PedidoComDetalhes[] {
+/**
+ * Enriquece (com cache por pedido) só o que passa em `rawFilter`, aplicado ANTES do
+ * enriquecimento sobre os campos crus do pedido. Deduplica por id mantendo a 1ª ocorrência.
+ */
+function enrichAll(data: AppData, rawFilter?: (pedido: Pedido) => boolean): PedidoComDetalhes[] {
   const context = getContext(data)
   const byId = new Map<string, PedidoComDetalhes>()
+  const skipped = new Set<string>()
   for (const p of data.pedidos) {
-    const enriched = enrichPedido(p, context)
+    if (byId.has(p.id) || skipped.has(p.id)) continue
+    if (rawFilter && !rawFilter(p)) {
+      skipped.add(p.id)
+      continue
+    }
+    const enriched = enrichPedidoCached(p, context)
     if (!enriched) continue
-    if (!byId.has(enriched.id)) byId.set(enriched.id, enriched)
+    byId.set(enriched.id, enriched)
   }
   return [...byId.values()]
+}
+
+/** Parte do filtro que depende só de campos crus do pedido (vai antes do enriquecimento). */
+function rawPedidoFilter(
+  filters?: PedidoFilters,
+  clinicaId?: string | null,
+): ((pedido: Pedido) => boolean) | undefined {
+  if (!filters && !clinicaId) return undefined
+  const inicio = filters?.dataInicio ? parseISO(filters.dataInicio) : null
+  const fim = filters?.dataFim ? parseISO(filters.dataFim) : null
+  return (p) => {
+    if (clinicaId && p.clinicaId !== clinicaId) return false
+    if (!filters) return true
+    if (filters.clinicaId && p.clinicaId !== filters.clinicaId) return false
+    if (filters.empresaId && p.empresaId !== filters.empresaId) return false
+    if (filters.responsavelId && p.responsavelAtualId !== filters.responsavelId) return false
+    if (filters.etapaId && p.etapaAtualId !== filters.etapaId) return false
+    if (filters.materialId && p.materialId !== filters.materialId) return false
+    if (filters.status === 'CONCLUIDO' && !p.concluido) return false
+    if (filters.status === 'EM_ANDAMENTO' && p.concluido) return false
+    if (filters.valorMin !== undefined && p.valor < filters.valorMin) return false
+    if (filters.valorMax !== undefined && p.valor > filters.valorMax) return false
+    if (inicio && parseISO(p.dataSolicitacao) < inicio) return false
+    if (fim && parseISO(p.dataSolicitacao) > fim) return false
+    return true
+  }
 }
 
 function assertGestorPodeExcluir(usuarioId: string, data: AppData): void {
@@ -297,27 +334,23 @@ function filterPedidos(pedidos: PedidoComDetalhes[], filters?: PedidoFilters) {
 export const pedidoService = {
   async list(filters?: PedidoFilters, clinicaId?: string | null): Promise<PedidoComDetalhes[]> {
     // Sem delay artificial: listagens do gestor precisam ser responsivas.
-    const data = await loadFreshAppData()
-    let pedidos = enrichAll(data)
-
-    if (clinicaId) {
-      pedidos = pedidos.filter((p) => p.clinicaId === clinicaId)
-    }
-
+    const data = await loadFreshAppDataReadonly()
+    // Filtra pelos campos crus ANTES de enriquecer; o resto (prazo, busca por nome) depois.
+    const pedidos = enrichAll(data, rawPedidoFilter(filters, clinicaId))
     return filterPedidos(pedidos, filters)
   },
 
   async getById(id: string): Promise<PedidoComDetalhes | null> {
-    const data = await loadFreshAppData()
+    const data = await loadFreshAppDataReadonly()
     const pedido = data.pedidos.find((p) => p.id === id)
     if (!pedido) return null
-    return enrichPedido(pedido, getContext(data))
+    return enrichPedidoCached(pedido, getContext(data))
   },
 
   async listDemo(filters?: PedidoFilters): Promise<PedidoComDetalhes[]> {
     const data = peekDemoAppData()
     if (!data) return []
-    return filterPedidos(enrichAll(data), filters)
+    return filterPedidos(enrichAll(data, rawPedidoFilter(filters)), filters)
   },
 
   async getDemoById(id: string): Promise<PedidoComDetalhes | null> {
@@ -329,17 +362,10 @@ export const pedidoService = {
   },
 
   async getDashboardMetrics(clinicaId?: string | null): Promise<DashboardMetrics> {
-    const data = await loadFreshAppData()
-    const beforeNotif = data.notificacoes.length
-    syncPrazoCorrecaoNotifications(data)
-    if (data.notificacoes.length !== beforeNotif) {
-      saveAppData(data)
-    }
-    let pedidos = enrichAll(data)
-
-    if (clinicaId) {
-      pedidos = pedidos.filter((p) => p.clinicaId === clinicaId)
-    }
+    // Só leitura: as notificações de prazo de correção NÃO são mais geradas/gravadas aqui.
+    // Elas nascem na hidratação (normalizeAppData) e no ciclo único de notificationService.list.
+    const data = await loadFreshAppDataReadonly()
+    const pedidos = enrichAll(data, rawPedidoFilter(undefined, clinicaId))
 
     const emAndamento = pedidos.filter((p) => !p.concluido)
     const concluidos = pedidos.filter((p) => p.concluido)

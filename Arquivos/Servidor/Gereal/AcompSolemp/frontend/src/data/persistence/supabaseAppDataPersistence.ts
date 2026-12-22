@@ -1,6 +1,7 @@
 import type { AppData } from '@/types'
 import {
   APP_DATA_SEED_VERSION,
+  createAppDataSnapshot,
   deserializeAppData,
   serializeAppData,
   type AppDataPersistence,
@@ -69,11 +70,7 @@ export async function loadAppDataFromSupabase(
   if (isImpersonationSession()) {
     const snapshot = await adminLoadAppState(id)
     if (!snapshot) return null
-    return {
-      version: snapshot.version,
-      payload: JSON.stringify(snapshot.payload),
-      updatedAt: new Date().toISOString(),
-    }
+    return createAppDataSnapshot(snapshot.version, snapshot.payload, new Date().toISOString())
   }
 
   const { data, error } = await getSupabaseClient()
@@ -85,12 +82,8 @@ export async function loadAppDataFromSupabase(
   if (error) throw new Error(error.message)
   if (!data) return null
 
-  return {
-    version: data.version as string,
-    payload:
-      typeof data.payload === 'string' ? data.payload : JSON.stringify(data.payload),
-    updatedAt: data.updated_at as string,
-  }
+  // Sem JSON.stringify -> JSON.parse: o jsonb já chegou como objeto.
+  return createAppDataSnapshot(data.version as string, data.payload, data.updated_at as string)
 }
 
 export async function saveAppDataToSupabase(
@@ -134,29 +127,33 @@ export async function saveAppDataToSupabase(
     throw new Error('Tenant não definido para salvar AppData no Supabase.')
   }
 
+  // Módulos carregados em paralelo (antes eram 6 imports dinâmicos em sequência).
+  const [
+    { stripAnexoBase64FromAppData },
+    { stripNormalizedDomainsFromAppData },
+    {
+      dualWritePlanilhasLivres,
+      mergePlanilhasLivresFromNormalized,
+      omitEmptyPlanilhasLivres,
+    },
+    {
+      dualWriteConsumoPlanilha,
+      mergeConsumoPlanilhaFromNormalized,
+      omitEmptyConsumoPlanilha,
+    },
+    { dualWriteAppKv },
+    { dualWriteNormalizedDomains },
+  ] = await Promise.all([
+    import('@/data/persistence/appDataAnexoSanitize'),
+    import('@/data/persistence/normalized/stripFromBlob'),
+    import('@/data/persistence/normalized/planilhasLivresSync'),
+    import('@/data/persistence/normalized/consumoPlanilhaSync'),
+    import('@/data/persistence/normalized/appKvSync'),
+    import('@/data/persistence/normalized/dualWriteAll'),
+  ])
   // Fase 1: nunca persistir conteudoBase64 no monolito cloud (Storage + storagePath).
-  const { stripAnexoBase64FromAppData } = await import(
-    '@/data/persistence/appDataAnexoSanitize'
-  )
   // Fase 9: dual-write primeiro precisa do AppData completo; o blob salva versão enxuta.
   let appDataLeve = stripAnexoBase64FromAppData(appData)
-  const { stripNormalizedDomainsFromAppData } = await import(
-    '@/data/persistence/normalized/stripFromBlob'
-  )
-  const {
-    dualWritePlanilhasLivres,
-    mergePlanilhasLivresFromNormalized,
-    omitEmptyPlanilhasLivres,
-  } = await import('@/data/persistence/normalized/planilhasLivresSync')
-  const {
-    dualWriteConsumoPlanilha,
-    mergeConsumoPlanilhaFromNormalized,
-    omitEmptyConsumoPlanilha,
-  } = await import('@/data/persistence/normalized/consumoPlanilhaSync')
-  const { dualWriteAppKv } = await import('@/data/persistence/normalized/appKvSync')
-  const { dualWriteNormalizedDomains } = await import(
-    '@/data/persistence/normalized/dualWriteAll'
-  )
 
   // Domínios normalizados (pedidos, anexos, histórico, cadastros…) não dependem do blob:
   // sobem EM PARALELO com o restante e só os que mudaram (ver unchangedWriteGuard).
@@ -201,14 +198,15 @@ export async function saveAppDataToSupabase(
     consumoPlanilha: comConsumo.consumoPlanilha,
   }
 
-  const snapshot = serializeAppData(appDataComPlanilhas, version)
-  const payload = JSON.parse(snapshot.payload) as AppData
+  // Cópia rasa basta (o RPC serializa uma única vez): antes era stringify + parse só para clonar.
+  const payload: AppData = { ...appDataComPlanilhas }
+  const snapshot = { version, updatedAt: new Date().toISOString() }
 
-  // Fase 0: inventário de tamanho do monolito (diagnóstico de egress).
-  const { logAppDataPayloadMetrics } = await import(
-    '@/data/persistence/appDataPayloadMetrics'
-  )
-  logAppDataPayloadMetrics(payload, `save tenant=${id}`)
+  // Fase 0: inventário de tamanho do monolito (diagnóstico). Custa uma serialização extra: só em dev.
+  if (import.meta.env.DEV) {
+    const { logAppDataPayloadMetrics } = await import('@/data/persistence/appDataPayloadMetrics')
+    logAppDataPayloadMetrics(payload, `save tenant=${id}`)
+  }
 
   // As tabelas já estão gravadas antes do app_state: quem recebe o evento realtime
   // hidrata pedidos/anexos atualizados (sem janela com dados velhos).
@@ -263,12 +261,12 @@ export async function saveAppDataToSupabase(
       }
       if (!isAdminWriter) {
         const existingSnap = await loadAppDataFromSupabase(id)
-        if (existingSnap?.payload) {
+        if (existingSnap?.payloadObject ?? existingSnap?.payload) {
           const { mergeAppStatePayloadForRole } = await import(
             '@/data/persistence/appStateScopedMerge'
           )
           payloadToWrite = mergeAppStatePayloadForRole(
-            JSON.parse(existingSnap.payload) as AppData,
+            (existingSnap.payloadObject ?? JSON.parse(existingSnap.payload)) as AppData,
             payload,
             false,
           )
