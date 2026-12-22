@@ -75,6 +75,8 @@ interface ImhAbaPlanilhaPreviewProps {
   onDataFiltroChange: (next: PlanilhaDataFiltro) => void
   /** Notifica o pai quando a planilha entra/sai do modo expandido. */
   onExpandedChange?: (expanded: boolean) => void
+  /** Rótulo do cabeçalho da coluna de checklist (padrão: IMH). */
+  selecaoRotulo?: string
 }
 
 function dash(value: string): string {
@@ -156,6 +158,7 @@ export function ImhAbaPlanilhaPreview({
   dataFiltro,
   onDataFiltroChange,
   onExpandedChange,
+  selecaoRotulo = 'IMH',
 }: ImhAbaPlanilhaPreviewProps) {
   const [gerarOpen, setGerarOpen] = useState(false)
   const [pendingRevertIds, setPendingRevertIds] = useState<string[] | null>(null)
@@ -662,7 +665,7 @@ export function ImhAbaPlanilhaPreview({
                               letterSpacing: 0.4,
                             }}
                           >
-                            IMH
+                            {selecaoRotulo}
                           </Typography>
                           <Checkbox
                             size="small"

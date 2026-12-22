@@ -817,6 +817,12 @@ export interface PedidoPlanilhaEnvioState {
   recebidaEmpenhadoEm?: string
   /** Planilha arquivada pela IMH ao finalizar */
   arquivadaEm?: string
+  /** IDs das linhas já conferidas pela Auditoria (checklist "Auditar"). */
+  auditadasLinhaIds?: string[]
+  /** IDs das linhas já conferidas pela IMH (checklist "Indenizar"). */
+  indenizadasLinhaIds?: string[]
+  /** ISO da última alteração dos checklists (resolve conflito entre estações). */
+  checklistEm?: string
 }
 
 export interface ProcessoArquivado {

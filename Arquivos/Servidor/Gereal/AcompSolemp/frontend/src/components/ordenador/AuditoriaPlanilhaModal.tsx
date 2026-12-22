@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+﻿import { useState, type ReactNode } from 'react'
 import { Button, Dialog, AppBar, Toolbar, Typography, IconButton, Box } from '@mui/material'
 import DescriptionIcon from '@mui/icons-material/Description'
 import CloseIcon from '@mui/icons-material/Close'
@@ -8,9 +8,10 @@ import { ImhAbaPlanilhaPreview } from '@/components/clinica/ImhAbaPlanilhaPrevie
 import { ImhMedicamentoPlanilhaPreview } from '@/components/clinica/ImhMedicamentoPlanilhaPreview'
 import { DivMaterialPlanilhaPreview } from '@/components/clinica/DivMaterialPlanilhaPreview'
 import { DevolverPlanilhaButton } from '@/components/ordenador/DevolverPlanilhaButton'
+import { PLANILHA_CHECKLIST_INFO, type PlanilhaChecklistTipo } from '@/utils/planilhaChecklist'
 import type { ImhAbaFormData, PedidoPlanilhaEnvioState } from '@/types'
 import { calcImhSomasValorEIndenizar } from '@/utils/imhAbaForm'
-import { calcImhMedicamentoTotalGeral } from '@/utils/imhMedicamentoForm'
+import { calcImhMedicamentoTotalGeral, linhaImhMedicamentoHasContent } from '@/utils/imhMedicamentoForm'
 import { formatValorBrasileiro } from '@/utils/consumoMaterialOds'
 import {
   createDefaultPlanilhaDataFiltro,
@@ -26,6 +27,26 @@ interface AuditoriaPlanilhaModalProps {
   /** Preferência de visualização quando o pedido tem vários formatos. */
   preferFormato?: 'imh' | 'controleSolemp' | 'divMaterial'
   onDevolver?: () => void
+  /** Checklist por linha (Auditar / Indenizar). */
+  checklist?: PlanilhaChecklistProps
+}
+
+export interface PlanilhaChecklistProps {
+  tipo: PlanilhaChecklistTipo
+  marcados: Set<string>
+  onChange: (next: Set<string>) => void
+}
+
+function subtituloChecklist(
+  base: string,
+  checklist: PlanilhaChecklistProps | undefined,
+  total: number,
+  idsValidos: string[],
+): string {
+  if (!checklist) return base
+  const marcadas = idsValidos.filter((id) => checklist.marcados.has(id)).length
+  const { participio } = PLANILHA_CHECKLIST_INFO[checklist.tipo]
+  return `${base} · ${marcadas} de ${total} ${participio}(s)`
 }
 
 function PlanilhaFullscreenShell({
@@ -99,8 +120,10 @@ function PlanilhaFullscreenShell({
 
 function DivMaterialPlanilhaModalBody({
   linhas,
+  checklist,
 }: {
   linhas: NonNullable<PedidoPlanilhaEnvioState['divMaterialLinhas']>
+  checklist?: PlanilhaChecklistProps
 }) {
   const [dataFiltro, setDataFiltro] = useState<PlanilhaDataFiltro>(() => ({
     ...createDefaultPlanilhaDataFiltro(),
@@ -112,11 +135,20 @@ function DivMaterialPlanilhaModalBody({
       linhas={linhas}
       dataFiltro={dataFiltro}
       onDataFiltroChange={setDataFiltro}
+      selectedIds={checklist?.marcados}
+      onSelectedIdsChange={checklist?.onChange}
+      selecaoRotulo={checklist ? PLANILHA_CHECKLIST_INFO[checklist.tipo].coluna : undefined}
     />
   )
 }
 
-function ImhAbaPlanilhaModalBody({ value }: { value: ImhAbaFormData }) {
+function ImhAbaPlanilhaModalBody({
+  value,
+  checklist,
+}: {
+  value: ImhAbaFormData
+  checklist?: PlanilhaChecklistProps
+}) {
   const [dataFiltro, setDataFiltro] = useState<PlanilhaDataFiltro>(() => ({
     ...createDefaultPlanilhaDataFiltro(),
     mostrarTodos: true,
@@ -127,6 +159,9 @@ function ImhAbaPlanilhaModalBody({ value }: { value: ImhAbaFormData }) {
       value={value}
       dataFiltro={dataFiltro}
       onDataFiltroChange={setDataFiltro}
+      selectedImhIds={checklist?.marcados}
+      onSelectedImhIdsChange={checklist?.onChange}
+      selecaoRotulo={checklist ? PLANILHA_CHECKLIST_INFO[checklist.tipo].coluna : undefined}
     />
   )
 }
@@ -139,6 +174,7 @@ export function AuditoriaPlanilhaModal({
   title,
   preferFormato,
   onDevolver,
+  checklist,
 }: AuditoriaPlanilhaModalProps) {
   if (!planilha) return null
 
@@ -153,12 +189,23 @@ export function AuditoriaPlanilhaModal({
         open={open}
         onClose={onClose}
         title={modalTitle}
-        subtitle={`${pmeLinhas.length} lançamento(s)${
-          total > 0 ? ` · Total ${formatValorBrasileiro(total)}` : ''
-        }`}
+        subtitle={subtituloChecklist(
+          `${pmeLinhas.length} lançamento(s)${
+            total > 0 ? ` · Total ${formatValorBrasileiro(total)}` : ''
+          }`,
+          checklist,
+          pmeLinhas.filter((l) => linhaImhMedicamentoHasContent(l)).length,
+          pmeLinhas.filter((l) => linhaImhMedicamentoHasContent(l)).map((l) => l.id),
+        )}
         onDevolver={onDevolver}
       >
-        <ImhMedicamentoPlanilhaPreview value={{ linhas: pmeLinhas }} readOnly />
+        <ImhMedicamentoPlanilhaPreview
+          value={{ linhas: pmeLinhas }}
+          readOnly
+          selectedImhIds={checklist?.marcados}
+          onSelectedImhIdsChange={checklist?.onChange}
+          checklistRotulo={checklist ? PLANILHA_CHECKLIST_INFO[checklist.tipo].coluna : undefined}
+        />
       </PlanilhaFullscreenShell>
     )
   }
@@ -183,12 +230,17 @@ export function AuditoriaPlanilhaModal({
         open={open}
         onClose={onClose}
         title={modalTitle}
-        subtitle={`IMH · ${imhAbaLinhas.length} lançamento(s)${
-          somas.valorTotal > 0 ? ` · Total ${formatValorBrasileiro(somas.valorTotal)}` : ''
-        }`}
+        subtitle={subtituloChecklist(
+          `IMH · ${imhAbaLinhas.length} lançamento(s)${
+            somas.valorTotal > 0 ? ` · Total ${formatValorBrasileiro(somas.valorTotal)}` : ''
+          }`,
+          checklist,
+          imhAbaLinhas.length,
+          imhAbaLinhas.map((l) => l.id),
+        )}
         onDevolver={onDevolver}
       >
-        <ImhAbaPlanilhaModalBody value={formValue} />
+        <ImhAbaPlanilhaModalBody value={formValue} checklist={checklist} />
       </PlanilhaFullscreenShell>
     )
   }
@@ -205,10 +257,15 @@ export function AuditoriaPlanilhaModal({
         open={open}
         onClose={onClose}
         title={modalTitle}
-        subtitle={`Div. de Material · ${divLinhas.length} lançamento(s)`}
+        subtitle={subtituloChecklist(
+          `Div. de Material · ${divLinhas.length} lançamento(s)`,
+          checklist,
+          divLinhas.length,
+          divLinhas.map((l) => l.id),
+        )}
         onDevolver={onDevolver}
       >
-        <DivMaterialPlanilhaModalBody linhas={divLinhas} />
+        <DivMaterialPlanilhaModalBody linhas={divLinhas} checklist={checklist} />
       </PlanilhaFullscreenShell>
     )
   }

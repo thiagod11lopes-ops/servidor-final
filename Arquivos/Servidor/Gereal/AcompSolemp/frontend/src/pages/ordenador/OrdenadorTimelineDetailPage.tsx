@@ -38,6 +38,12 @@ import { listarDestinosDevolucaoPlanilha, type DestinoDevolucaoPlanilha } from '
 import type { PedidoPlanilhaEnvioState } from '@/types'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { etapasNavPermitidas } from '@/utils/setorNav'
+import { PlanilhaChecklistAvisoModal } from '@/components/ordenador/PlanilhaChecklistAvisoModal'
+import {
+  PLANILHA_CHECKLIST_INFO,
+  linhasDoChecklist,
+  type PlanilhaChecklistTipo,
+} from '@/utils/planilhaChecklist'
 
 export default function OrdenadorTimelineDetailPage() {
   const { id = '' } = useParams()
@@ -214,6 +220,39 @@ export default function OrdenadorTimelineDetailPage() {
     setPlanilhaOpen(true)
   }, [pedido, searchParams])
 
+  // Checklist por linha: Auditar (Auditoria) / Indenizar (IMH).
+  const [auditadas, setAuditadas] = useState<Set<string>>(() => new Set())
+  const [indenizadas, setIndenizadas] = useState<Set<string>>(() => new Set())
+  const [avisoChecklist, setAvisoChecklist] = useState<{
+    tipo: PlanilhaChecklistTipo
+    pendentes: number
+    total: number
+    seguir: () => void
+  } | null>(null)
+  const pedidoIdChecklist = pedido?.id
+  const envioEmChecklist = planilhaEnvio?.enviadoEm
+  useEffect(() => {
+    if (!pedidoIdChecklist) return
+    const stored = pedidoPlanilhaEnvioService.getForPedido(pedidoIdChecklist)
+    setAuditadas(new Set(stored?.auditadasLinhaIds ?? []))
+    setIndenizadas(new Set(stored?.indenizadasLinhaIds ?? []))
+  }, [pedidoIdChecklist, envioEmChecklist])
+
+  const checklistTipo: PlanilhaChecklistTipo | null = isAuditoria
+    ? 'auditoria'
+    : isContabilidade
+      ? 'indenizacao'
+      : null
+  const checklistInfo = useMemo(
+    () => linhasDoChecklist(planilhaEnvio, preferFormatoPlanilha),
+    [planilhaEnvio, preferFormatoPlanilha],
+  )
+  const checklistMarcados = checklistTipo === 'indenizacao' ? indenizadas : auditadas
+  const checklistRecebida = checklistTipo === 'indenizacao' ? planilhaRecebidaImh : planilhaRecebida
+  const checklistMarcadas = checklistInfo
+    ? checklistInfo.ids.filter((linhaId) => checklistMarcados.has(linhaId)).length
+    : 0
+
   const destinosDevolucao = useMemo(() => {
     if (!pedido || !chavePerfil) return []
     return listarDestinosDevolucaoPlanilha(pedido, etapas, planilhaEnvio, chavePerfil)
@@ -285,7 +324,7 @@ export default function OrdenadorTimelineDetailPage() {
         return
       }
       if (!planilhaRecebidaImh) setPlanilhaRecebidaImh(true)
-      setContabilidadeOpen(true)
+      verificarChecklistAntesDeEnviar('indenizacao', indenizadas, () => setContabilidadeOpen(true))
       return
     }
     if (isConfeccaoEtapa) {
@@ -405,6 +444,31 @@ export default function OrdenadorTimelineDetailPage() {
     )
   }
 
+  const handleChecklistChange = (next: Set<string>) => {
+    if (!checklistTipo) return
+    if (checklistTipo === 'auditoria') setAuditadas(next)
+    else setIndenizadas(next)
+    pedidoPlanilhaEnvioService.setChecklist(pedido.id, checklistTipo, [...next])
+  }
+
+  /** Avisa (sem bloquear de vez) quando há linhas sem marca no checklist do setor. */
+  const verificarChecklistAntesDeEnviar = (
+    tipo: PlanilhaChecklistTipo,
+    marcados: Set<string>,
+    seguir: () => void,
+  ) => {
+    if (!checklistInfo) {
+      seguir()
+      return
+    }
+    const pendentes = checklistInfo.ids.filter((linhaId) => !marcados.has(linhaId)).length
+    if (pendentes === 0) {
+      seguir()
+      return
+    }
+    setAvisoChecklist({ tipo, pendentes, total: checklistInfo.ids.length, seguir })
+  }
+
   const handleEncaminharImh = () => {
     if (
       !planilhaRecebida ||
@@ -412,8 +476,18 @@ export default function OrdenadorTimelineDetailPage() {
     ) {
       return
     }
-    setAuditoriaOpen(true)
+    verificarChecklistAntesDeEnviar('auditoria', auditadas, () => setAuditoriaOpen(true))
   }
+
+  const acaoChecklistTimeline =
+    checklistTipo && checklistInfo && checklistInfo.ids.length > 0
+      ? {
+          label: PLANILHA_CHECKLIST_INFO[checklistTipo].botao,
+          onClick: () => setPlanilhaOpen(true),
+          concluida: checklistMarcadas >= checklistInfo.ids.length,
+          progresso: `${checklistMarcadas}/${checklistInfo.ids.length}`,
+        }
+      : undefined
 
   const handleConfirmarContabilidade = (anotacoes: string) => {
     envioProgress.start()
@@ -565,6 +639,8 @@ export default function OrdenadorTimelineDetailPage() {
             fluxoDiretoImh={fluxoDiretoImh}
             fluxoEncerrado={fluxoEncerrado}
             mensagemFluxoEncerrado={mensagemFluxoEncerrado}
+            acaoAuditar={isAuditoria ? acaoChecklistTimeline : undefined}
+            acaoIndenizar={isContabilidade ? acaoChecklistTimeline : undefined}
           />
         }
       />
@@ -587,7 +663,32 @@ export default function OrdenadorTimelineDetailPage() {
         title={planilhaTitle}
         onClose={() => setPlanilhaOpen(false)}
         onDevolver={handleAbrirDevolver}
+        checklist={
+          checklistTipo && checklistRecebida && checklistInfo
+            ? { tipo: checklistTipo, marcados: checklistMarcados, onChange: handleChecklistChange }
+            : undefined
+        }
       />
+
+      {avisoChecklist ? (
+        <PlanilhaChecklistAvisoModal
+          open
+          tipo={avisoChecklist.tipo}
+          pedidoNumero={pedido.numero}
+          pendentes={avisoChecklist.pendentes}
+          total={avisoChecklist.total}
+          onCancelar={() => setAvisoChecklist(null)}
+          onConferir={() => {
+            setAvisoChecklist(null)
+            setPlanilhaOpen(true)
+          }}
+          onEnviarMesmoAssim={() => {
+            const { seguir } = avisoChecklist
+            setAvisoChecklist(null)
+            seguir()
+          }}
+        />
+      ) : null}
 
       <DevolverPlanilhaModal
         open={devolverOpen}

@@ -188,6 +188,11 @@ function baseSnapshotFrom(
     arquivadaEm: current?.arquivadaEm,
     devolvidaEm: current?.devolvidaEm,
     devolvidaParaChave: current?.devolvidaParaChave,
+    auditadasLinhaIds: current?.auditadasLinhaIds ? [...current.auditadasLinhaIds] : undefined,
+    indenizadasLinhaIds: current?.indenizadasLinhaIds
+      ? [...current.indenizadasLinhaIds]
+      : undefined,
+    checklistEm: current?.checklistEm,
   }
 }
 
@@ -478,7 +483,33 @@ export const pedidoPlanilhaEnvioService = {
       recebidaRascunhoEm: snapshot.recebidaRascunhoEm,
       recebidaEmpenhadoEm: snapshot.recebidaEmpenhadoEm,
       arquivadaEm: snapshot.arquivadaEm,
+      auditadasLinhaIds: snapshot.auditadasLinhaIds ? [...snapshot.auditadasLinhaIds] : undefined,
+      indenizadasLinhaIds: snapshot.indenizadasLinhaIds
+        ? [...snapshot.indenizadasLinhaIds]
+        : undefined,
+      checklistEm: snapshot.checklistEm,
     }
+  },
+
+  /** Grava o checklist de conferência (Auditar / Indenizar) das linhas do snapshot. */
+  setChecklist(
+    pedidoId: string,
+    tipo: 'auditoria' | 'indenizacao',
+    linhaIds: string[],
+  ): PedidoPlanilhaEnvioState | null {
+    const data = readPlanilhaData()
+    const current = data.pedidoPlanilhaEnvio?.[pedidoId]
+    if (!current) return null
+    if (!data.pedidoPlanilhaEnvio) data.pedidoPlanilhaEnvio = {}
+    const ids = [...new Set(linhaIds)]
+    const next: PedidoPlanilhaEnvioState = {
+      ...baseSnapshotFrom(current),
+      ...(tipo === 'auditoria' ? { auditadasLinhaIds: ids } : { indenizadasLinhaIds: ids }),
+      checklistEm: new Date().toISOString(),
+    }
+    data.pedidoPlanilhaEnvio[pedidoId] = next
+    saveAppData(data)
+    return next
   },
 
   /** True somente após o setor clicar em Receber Planilha. */

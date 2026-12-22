@@ -93,6 +93,8 @@ interface DivMaterialPlanilhaPreviewProps {
   onDataFiltroChange: (next: PlanilhaDataFiltro) => void
   /** Busca geral nas células (controlada pelo pai, ao lado de Enviar planilha). */
   buscaGeral?: string
+  /** Rótulo do cabeçalho da coluna de checklist (padrão: DM). */
+  selecaoRotulo?: string
   /** Notifica o pai quando a planilha entra/sai do modo expandido. */
   onExpandedChange?: (expanded: boolean) => void
 }
@@ -216,6 +218,7 @@ export function DivMaterialPlanilhaPreview({
   dataFiltro,
   onDataFiltroChange,
   buscaGeral = '',
+  selecaoRotulo = 'DM',
   onExpandedChange,
 }: DivMaterialPlanilhaPreviewProps) {
   const [gerarOpen, setGerarOpen] = useState(false)
@@ -635,7 +638,7 @@ export function DivMaterialPlanilhaPreview({
                               letterSpacing: 0.4,
                             }}
                           >
-                            DM
+                            {selecaoRotulo}
                           </Typography>
                           <Checkbox
                             size="small"

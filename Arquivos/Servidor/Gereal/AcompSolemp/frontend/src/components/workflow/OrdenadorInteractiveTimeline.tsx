@@ -20,7 +20,10 @@ import {
   type TimelineNodeData,
 } from '@/components/timeline'
 import { TimelineActionButton } from '@/components/timeline/TimelineActionButton'
-import { PlanilhaFlowActions } from '@/components/timeline/PlanilhaFlowActions'
+import {
+  PlanilhaFlowActions,
+  type PlanilhaFlowActionsProps,
+} from '@/components/timeline/PlanilhaFlowActions'
 import { DocumentoAnexoEscolherModal } from '@/components/clinica/DocumentoAnexoEscolherModal'
 import { DocumentoAnexoPreviewModal } from '@/components/clinica/DocumentoAnexoPreviewModal'
 import { PlanilhaAnexosModal } from '@/components/clinica/PlanilhaAnexosModal'
@@ -50,6 +53,10 @@ interface OrdenadorInteractiveTimelineProps {
   fluxoDiretoImh?: boolean
   fluxoEncerrado?: boolean
   mensagemFluxoEncerrado?: string | null
+  /** Botão "Auditar" (checklist por linha) ao lado de Receber, na etapa Auditoria. */
+  acaoAuditar?: PlanilhaFlowActionsProps['acaoChecklist']
+  /** Botão "Indenizar" (checklist por linha) ao lado de Receber, na etapa IMH. */
+  acaoIndenizar?: PlanilhaFlowActionsProps['acaoChecklist']
 }
 
 export function OrdenadorInteractiveTimeline({
@@ -74,6 +81,8 @@ export function OrdenadorInteractiveTimeline({
   fluxoDiretoImh = false,
   fluxoEncerrado = false,
   mensagemFluxoEncerrado = null,
+  acaoAuditar,
+  acaoIndenizar,
 }: OrdenadorInteractiveTimelineProps) {
   const { user } = useOrdenadorAuth()
   const [anexosModalOpen, setAnexosModalOpen] = useState(false)
@@ -181,6 +190,7 @@ export function OrdenadorInteractiveTimeline({
           onReceber={onReceberPlanilha}
           onEnviar={onEncaminharImh}
           disabled={assinando}
+          acaoChecklist={acaoAuditar}
           {...acoesPlanilhaComuns}
         />
       )
@@ -200,6 +210,7 @@ export function OrdenadorInteractiveTimeline({
           onEnviar={onAssinar}
           disabled={assinando}
           receberDisabled={!planilhaDisponivel}
+          acaoChecklist={acaoIndenizar}
           {...acoesPlanilhaComuns}
         />
       )

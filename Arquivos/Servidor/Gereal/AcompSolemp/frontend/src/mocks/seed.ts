@@ -1496,6 +1496,28 @@ function mergePlanilhaEnvioSnapshots(
       remoteSnap.recebidaEmpenhadoEm,
     ),
     arquivadaEm: pickNewerIso(localSnap.arquivadaEm, remoteSnap.arquivadaEm),
+    // Checklists Auditar/Indenizar: vale o conjunto da alteração mais recente.
+    ...((): Pick<
+      PedidoPlanilhaEnvioState,
+      'auditadasLinhaIds' | 'indenizadasLinhaIds' | 'checklistEm'
+    > => {
+      const localEm = localSnap.checklistEm ? Date.parse(localSnap.checklistEm) : 0
+      const remoteEm = remoteSnap.checklistEm ? Date.parse(remoteSnap.checklistEm) : 0
+      // Reenvio da clínica (snapshot mais novo que o checklist) zera as marcas.
+      const origem = localEm >= remoteEm ? localSnap : remoteSnap
+      const enviadoEm = Date.parse(
+        pickNewerIso(localSnap.enviadoEm, remoteSnap.enviadoEm) ?? '',
+      )
+      const em = origem.checklistEm ? Date.parse(origem.checklistEm) : 0
+      if (!em || (Number.isFinite(enviadoEm) && enviadoEm > em)) {
+        return { auditadasLinhaIds: undefined, indenizadasLinhaIds: undefined, checklistEm: undefined }
+      }
+      return {
+        auditadasLinhaIds: origem.auditadasLinhaIds,
+        indenizadasLinhaIds: origem.indenizadasLinhaIds,
+        checklistEm: origem.checklistEm,
+      }
+    })(),
     // Se o local reenviou depois da devolução remota, não ressuscita a devolução.
     ...((): Pick<PedidoPlanilhaEnvioState, 'devolvidaEm' | 'devolvidaParaChave'> => {
       const localEnvio = localSnap.enviadoEm ? Date.parse(localSnap.enviadoEm) : 0

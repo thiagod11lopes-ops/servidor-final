@@ -72,6 +72,8 @@ interface ImhMedicamentoPlanilhaPreviewProps {
   onDeleteLinha?: (linhaId: string) => void
   /** Visualização sem checklist, envio, importação ou ações. */
   readOnly?: boolean
+  /** Em readOnly: mostra só a coluna de checklist (Auditar / Indenizar) com este rótulo. */
+  checklistRotulo?: string
   listaMedicamentos?: ListaMedicamentosFormData
   /** Todas as linhas IMH (sem filtro de dia) para totais mensais de saída. */
   todasLinhasImh?: ImhMedicamentoLinha[]
@@ -136,6 +138,7 @@ function ImhMedicamentoPlanilhaPreviewInner({
   onEditLinha,
   onDeleteLinha,
   readOnly = false,
+  checklistRotulo,
   listaMedicamentos,
   todasLinhasImh,
   filtroMes,
@@ -185,7 +188,9 @@ function ImhMedicamentoPlanilhaPreviewInner({
     }
     return map
   }, [value.linhas, listaMedicamentos, linhasEstoqueBase, mesEstoque, anoEstoque])
-  const colCount = colunas.length + (readOnly ? 0 : 2)
+  const checklistReadOnly = Boolean(readOnly && onSelectedImhIdsChange)
+  const showSelectionColumn = !readOnly || checklistReadOnly
+  const colCount = colunas.length + (readOnly ? (checklistReadOnly ? 1 : 0) : 2)
   /** Editar só na planilha expandida; excluir permanece nos dois modos. */
   const editEnabled = Boolean(!readOnly && expanded && onEditLinha)
   const deleteEnabled = Boolean(!readOnly && onDeleteLinha)
@@ -521,7 +526,7 @@ function ImhMedicamentoPlanilhaPreviewInner({
               >
                 <TableHead sx={isEditingMode ? dimmedSx : undefined}>
                   <TableRow>
-                    {!readOnly ? (
+                    {showSelectionColumn ? (
                       <TableCell
                         sx={{
                           ...headerSx,
@@ -552,7 +557,7 @@ function ImhMedicamentoPlanilhaPreviewInner({
                               letterSpacing: 0.4,
                             }}
                           >
-                            IMH
+                            {checklistRotulo ?? 'IMH'}
                           </Typography>
                           <Checkbox
                             size="small"
@@ -641,7 +646,7 @@ function ImhMedicamentoPlanilhaPreviewInner({
                           },
                         }}
                       >
-                        {!readOnly ? (
+                        {showSelectionColumn ? (
                           <TableCell
                             sx={{
                               ...cellSx,

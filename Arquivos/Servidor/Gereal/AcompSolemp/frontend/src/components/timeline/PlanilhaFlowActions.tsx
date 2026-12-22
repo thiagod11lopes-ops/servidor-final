@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
-import { Check, Eye, Inbox, Paperclip, Send } from 'lucide-react'
+import { Check, ClipboardCheck, Eye, Inbox, Paperclip, Send } from 'lucide-react'
 
 interface PlanilhaFlowActionsProps {
   recebida: boolean
@@ -13,10 +13,19 @@ interface PlanilhaFlowActionsProps {
   anexosCount?: number
   onAbrirAnexos?: () => void
   onVisualizarDocumento?: () => void
+  /** Botão de checklist por linha (Auditar / Indenizar), ao lado de Receber. */
+  acaoChecklist?: {
+    label: string
+    onClick: () => void
+    /** Todas as linhas já marcadas. */
+    concluida?: boolean
+    /** Ex.: "3 de 10" */
+    progresso?: string
+  }
 }
 
 type PlanilhaButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  tone: 'receive' | 'receive-done' | 'send' | 'anexo' | 'preview'
+  tone: 'receive' | 'receive-done' | 'send' | 'anexo' | 'preview' | 'checklist' | 'checklist-done'
 }
 
 function PlanilhaButton({ tone, className, children, ...props }: PlanilhaButtonProps) {
@@ -43,6 +52,7 @@ export function PlanilhaFlowActions({
   anexosCount,
   onAbrirAnexos,
   onVisualizarDocumento,
+  acaoChecklist,
 }: PlanilhaFlowActionsProps) {
   const receberOff = disabled || receberDisabled
   const enviarOff = disabled || enviarDisabled || !recebida
@@ -78,6 +88,31 @@ export function PlanilhaFlowActions({
           </span>
           <span>{recebida ? 'Recebida' : 'Receber planilha'}</span>
         </PlanilhaButton>
+
+        {acaoChecklist && (
+          <PlanilhaButton
+            tone={acaoChecklist.concluida ? 'checklist-done' : 'checklist'}
+            onClick={acaoChecklist.onClick}
+            disabled={disabled || !recebida}
+            title={
+              !recebida
+                ? 'Receba a planilha primeiro para poder conferir as linhas'
+                : `${acaoChecklist.label}: abrir a planilha e marcar cada linha`
+            }
+          >
+            <span className="planilha-flow-btn__icon" aria-hidden>
+              {acaoChecklist.concluida ? (
+                <Check size={15} strokeWidth={2.4} />
+              ) : (
+                <ClipboardCheck size={15} strokeWidth={2.2} />
+              )}
+            </span>
+            <span>
+              {acaoChecklist.label}
+              {acaoChecklist.progresso ? ` (${acaoChecklist.progresso})` : ''}
+            </span>
+          </PlanilhaButton>
+        )}
 
         <PlanilhaButton
           tone="send"
