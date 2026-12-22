@@ -8,6 +8,7 @@ import { APP_DATA_SEED_VERSION, createAppDataSnapshot } from '@/data/persistence
 import type { AppData } from '@/types'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
+import { noteAppStateRev } from '@/data/persistence/appStateRev'
 import { STORAGE_KEYS, storageGet } from '@/storage/indexedDb'
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null
@@ -367,6 +368,7 @@ export function subscribeAppStateRealtime(
           payload?: unknown
           version?: string
           updated_at?: string
+          rev?: unknown
         } | null
         if (!row?.payload) return
         try {
@@ -388,6 +390,8 @@ export function subscribeAppStateRealtime(
           const restoreId = String(authority?.systemRestoreId || '').trim()
           if (!wipeId && !restoreId && shouldIgnoreRemoteAppData(updatedAtMs)) return
           noteRemoteAppStateSeen(updatedAtMs)
+          // Remoto aplicado: a versão (rev) e o payload viram a base da próxima gravação condicional.
+          noteAppStateRev(row.rev, row.payload)
           onRemote(remoteData, updatedAtMs, readSyncMeta(row.payload))
         } catch (error) {
           console.warn('[AcompOPMS] Falha ao aplicar app_state remoto', error)

@@ -1,15 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppData, Pedido } from '@/types'
 
-const rpcCalls: Array<{ fn: string; args: { p_pedidos: Pedido[]; p_planilha_envio: Record<string, unknown> } }> = []
+type RowsArgs = { p_table: string; p_rows: Array<{ id: string; base_rev: number | null }> }
+const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = []
 let rpcError: { message: string } | null = null
+let missingRevRpc = false
 
 vi.mock('@/services/tenantService', () => ({ getTenantId: () => 'tenant-1' }))
 vi.mock('@/supabase/client', () => ({
   getSupabaseClient: () => ({
-    rpc: async (fn: string, args: never) => {
+    rpc: async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args })
-      return { data: null, error: rpcError }
+      if (fn === 'save_rows_with_rev' && missingRevRpc) {
+        return { data: null, error: { message: 'Could not find the function public.save_rows_with_rev (PGRST202)' } }
+      }
+      if (rpcError) return { data: null, error: rpcError }
+      if (fn === 'save_rows_with_rev') {
+        const rows = (args as unknown as RowsArgs).p_rows
+        return {
+          data: rows.map((r) => ({ row_id: r.id, status: 'ok', rev: (r.base_rev ?? 0) + 1, data: null })),
+          error: null,
+        }
+      }
+      return { data: null, error: null }
     },
   }),
 }))
@@ -23,30 +36,37 @@ const makePedidos = (n: number): Pedido[] =>
 const dataWith = (pedidos: Pedido[], envio: Record<string, unknown> = {}): AppData =>
   ({ pedidos, pedidoPlanilhaEnvio: envio }) as unknown as AppData
 
+const rowCalls = (table: string) =>
+  rpcCalls
+    .filter((c) => c.fn === 'save_rows_with_rev' && (c.args as unknown as RowsArgs).p_table === table)
+    .map((c) => (c.args as unknown as RowsArgs).p_rows)
+
 beforeEach(() => {
   rpcCalls.length = 0
   rpcError = null
+  missingRevRpc = false
   resetUnchangedWriteGuards()
 })
 
-describe('dualWritePedidos (apenas alterados)', () => {
+describe('dualWritePedidos (apenas alterados, com rev)', () => {
   it('1º envio manda tudo; depois só o pedido editado e a planilha-envio alterada', async () => {
     const pedidos = makePedidos(450)
     await dualWritePedidos(dataWith(pedidos, { p1: { v: 1 }, p2: { v: 1 } }))
     // 450 pedidos em lotes de 200
-    expect(rpcCalls.map((c) => c.args.p_pedidos.length)).toEqual([200, 200, 50])
-    expect(rpcCalls.flatMap((c) => Object.keys(c.args.p_planilha_envio)).sort()).toEqual(['p1', 'p2'])
+    expect(rowCalls('pedidos').map((rows) => rows.length)).toEqual([200, 200, 50])
+    expect(rowCalls('pedido_planilha_envio').flat().map((r) => r.id).sort()).toEqual(['p1', 'p2'])
 
     rpcCalls.length = 0
     await dualWritePedidos(dataWith(pedidos.map((p) => ({ ...p })), { p1: { v: 1 }, p2: { v: 1 } }))
-    expect(rpcCalls).toHaveLength(0) // nada mudou
+    expect(rpcCalls).toHaveLength(0) // nada mudou (gravação sem conflito não faz chamada extra)
 
     const edited = pedidos.map((p) => ({ ...p }))
     edited[7].valor = 999
     await dualWritePedidos(dataWith(edited, { p1: { v: 1 }, p2: { v: 2 } }))
-    expect(rpcCalls).toHaveLength(1)
-    expect(rpcCalls[0].args.p_pedidos.map((p) => p.id)).toEqual(['p7'])
-    expect(Object.keys(rpcCalls[0].args.p_planilha_envio)).toEqual(['p2'])
+    expect(rowCalls('pedidos').flat().map((r) => r.id)).toEqual(['p7'])
+    expect(rowCalls('pedido_planilha_envio').flat().map((r) => r.id)).toEqual(['p2'])
+    // a rev conhecida (1) segue como base da regravação
+    expect(rowCalls('pedidos').flat()[0].base_rev).toBe(1)
   })
 
   it('falha do servidor não confirma: a alteração é reenviada na próxima vez', async () => {
@@ -60,7 +80,15 @@ describe('dualWritePedidos (apenas alterados)', () => {
     await dualWritePedidos(dataWith(edited))
     rpcError = null
     await dualWritePedidos(dataWith(edited))
-    expect(rpcCalls).toHaveLength(2)
-    expect(rpcCalls[1].args.p_pedidos.map((p) => p.id)).toEqual(['p1'])
+    expect(rowCalls('pedidos')).toHaveLength(2)
+    expect(rowCalls('pedidos')[1].map((r) => r.id)).toEqual(['p1'])
+  })
+
+  it('servidor sem save_rows_with_rev: usa a RPC antiga (sync_pedidos_from_appdata)', async () => {
+    missingRevRpc = true
+    await dualWritePedidos(dataWith(makePedidos(3), { p1: { v: 1 } }))
+    const legacy = rpcCalls.filter((c) => c.fn === 'sync_pedidos_from_appdata')
+    expect(legacy).toHaveLength(1)
+    expect((legacy[0].args.p_pedidos as Pedido[]).map((p) => p.id)).toEqual(['p0', 'p1', 'p2'])
   })
 })

@@ -5,7 +5,13 @@ import {
 } from '@/config/normalizedDataFlags'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
-import { fetchAllRows, markDomainWritten, registerGuardResetHook } from '@/data/persistence/normalized/domainSync'
+import {
+  fetchRowsWithRev,
+  markDomainWritten,
+  registerGuardResetHook,
+} from '@/data/persistence/normalized/domainSync'
+import { saveRowsWithRev } from '@/data/persistence/normalized/rowRevSync'
+import { clearSyncConflict, markSyncConflict } from '@/utils/syncConflictStatus'
 import { jsonSignature } from '@/utils/fastHash'
 
 /**
@@ -59,25 +65,56 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
   }
 
   try {
-    const client = getSupabaseClient()
-    const batches = Math.max(
-      Math.ceil(changedPedidos.length / PEDIDOS_BATCH),
-      Math.ceil(changedEnvio.length / PEDIDOS_BATCH),
+    // Gravação condicional por rev (conflito => merge + nova tentativa; ver rowRevSync).
+    const pedidosOut = await saveRowsWithRev(
+      tenantId,
+      'pedidos',
+      changedPedidos.map((item) => ({ id: item.row.id, data: item.row })),
     )
-    for (let i = 0; i < batches; i += 1) {
-      const pedidos = changedPedidos.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
-      const envio = changedEnvio.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
-      const { error } = await client.rpc('sync_pedidos_from_appdata', {
-        p_tenant_id: tenantId,
-        p_pedidos: pedidos.map((item) => item.row),
-        p_planilha_envio: Object.fromEntries(envio.map((item) => [item.id, item.row])),
-      })
-      if (error) {
-        console.warn('[AcompOPMS] dual-write pedidos:', error.message)
-        return
-      }
-      for (const item of [...pedidos, ...envio]) confirmedRowSigs.set(item.key, item.sig)
+    if (pedidosOut.unsupported) {
+      await dualWritePedidosLegacy(tenantId, changedPedidos, changedEnvio, fullResync)
+      return
     }
+    const envioOut = await saveRowsWithRev(
+      tenantId,
+      'pedido_planilha_envio',
+      changedEnvio.map((item) => ({ id: item.id, data: item.row })),
+    )
+    if (envioOut.unsupported) {
+      await dualWritePedidosLegacy(tenantId, changedPedidos, changedEnvio, fullResync)
+      return
+    }
+
+    const confirmRows = (
+      items: Array<{ key: string; sig: string }>,
+      ids: string[],
+      out: typeof pedidosOut,
+    ) => {
+      items.forEach((item, index) => {
+        if (!out.confirmed.has(ids[index])) return
+        // Adotada/mesclada: o estado local passa a ser a versão final (assinatura própria).
+        confirmedRowSigs.set(
+          item.key,
+          out.merged.has(ids[index]) ? jsonSignature(out.confirmed.get(ids[index])) : item.sig,
+        )
+      })
+    }
+    confirmRows(changedPedidos, changedPedidos.map((i) => i.row.id), pedidosOut)
+    confirmRows(changedEnvio, changedEnvio.map((i) => i.id), envioOut)
+
+    if (pedidosOut.merged.size > 0 || envioOut.merged.size > 0) {
+      const { applyMergedRows } = await import('@/data/persistence/normalized/mergedRowsApply')
+      await applyMergedRows('pedidos', pedidosOut.merged)
+      await applyMergedRows('pedido_planilha_envio', envioOut.merged)
+    }
+
+    const failed = [...pedidosOut.failed.values(), ...envioOut.failed.values()]
+    if (failed.length > 0) {
+      console.warn('[AcompOPMS] dual-write pedidos:', failed[0].message)
+      if (failed.some((f) => f.conflict)) markSyncConflict('pedidos', failed[0].message)
+      return
+    }
+    clearSyncConflict('pedidos')
     if (fullResync) lastFullPedidosSyncAt = Date.now()
     markDomainWritten('pedidos')
   } catch (error) {
@@ -85,6 +122,35 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
   }
 }
 
+/** Servidor sem a migration de rev: upsert sem condição (RPC antiga). */
+async function dualWritePedidosLegacy(
+  tenantId: string,
+  changedPedidos: Array<{ key: string; sig: string; row: Pedido }>,
+  changedEnvio: Array<{ key: string; sig: string; id: string; row: PedidoPlanilhaEnvioState }>,
+  fullResync: boolean,
+): Promise<void> {
+  const client = getSupabaseClient()
+  const batches = Math.max(
+    Math.ceil(changedPedidos.length / PEDIDOS_BATCH),
+    Math.ceil(changedEnvio.length / PEDIDOS_BATCH),
+  )
+  for (let i = 0; i < batches; i += 1) {
+    const pedidos = changedPedidos.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
+    const envio = changedEnvio.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
+    const { error } = await client.rpc('sync_pedidos_from_appdata', {
+      p_tenant_id: tenantId,
+      p_pedidos: pedidos.map((item) => item.row),
+      p_planilha_envio: Object.fromEntries(envio.map((item) => [item.id, item.row])),
+    })
+    if (error) {
+      console.warn('[AcompOPMS] dual-write pedidos:', error.message)
+      return
+    }
+    for (const item of [...pedidos, ...envio]) confirmedRowSigs.set(item.key, item.sig)
+  }
+  if (fullResync) lastFullPedidosSyncAt = Date.now()
+  markDomainWritten('pedidos')
+}
 /** Leitura normalizada com fallback — mescla no AppData se a flag de read estiver on. */
 export async function mergePedidosFromNormalized(data: AppData): Promise<AppData> {
   if (!isNormalizedReadEnabled('pedidos')) return data
@@ -92,27 +158,16 @@ export async function mergePedidosFromNormalized(data: AppData): Promise<AppData
   if (!tenantId) return data
 
   try {
-    const client = getSupabaseClient()
     // Paginado: o servidor limita a resposta a `max_rows` (padrão 1000) e truncaria em silêncio.
+    // Cada linha lida registra `rev` + dados (base das gravações condicionais).
     const [pedidosRes, planilhaRes] = await Promise.all([
-      fetchAllRows<{ id: string; data: unknown }>((from, to, withCount) =>
-        client
-          .from('pedidos')
-          .select('id, data', withCount ? { count: 'exact' } : undefined)
-          .eq('tenant_id', tenantId)
-          .order('id')
-          .range(from, to),
-      ),
-      fetchAllRows<{ pedido_id: string; data: unknown }>((from, to, withCount) =>
-        client
-          .from('pedido_planilha_envio')
-          .select('pedido_id, data', withCount ? { count: 'exact' } : undefined)
-          .eq('tenant_id', tenantId)
-          .order('pedido_id')
-          .range(from, to),
+      fetchRowsWithRev<{ id: string; data: unknown }>('pedidos', 'id', tenantId),
+      fetchRowsWithRev<{ pedido_id: string; data: unknown }>(
+        'pedido_planilha_envio',
+        'pedido_id',
+        tenantId,
       ),
     ])
-
     if (pedidosRes.error) {
       console.warn('[AcompOPMS] read pedidos:', pedidosRes.error)
       return data

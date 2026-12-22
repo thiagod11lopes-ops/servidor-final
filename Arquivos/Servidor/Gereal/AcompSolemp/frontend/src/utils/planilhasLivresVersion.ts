@@ -169,3 +169,11 @@ export function mergePlanilhasLivresStates(
     editedAt: new Date(editedAtMs).toISOString(),
   }
 }
+
+/**
+ * Merge de 3 vias genérico (objetos por chave; arrays com `id` por id; conflito escalar: `mine` vence).
+ * `base` = última versão conhecida do servidor (pode ser undefined: então só há "mine" x "theirs").
+ */
+export function mergeJsonThreeWay(base: unknown, mine: unknown, theirs: unknown): unknown {
+  return mergeValue(base, mine, theirs)
+}

@@ -14,7 +14,16 @@ import { adminLoadAppState, adminSaveAppState } from '@/data/persistence/supabas
 import {
   consumeWrittenDomains,
   peekWrittenDomains,
+  registerGuardResetHook,
 } from '@/data/persistence/normalized/domainSync'
+import {
+  noteAppStateRev,
+  resetAppStateRev,
+  saveAppStateWithRev,
+} from '@/data/persistence/appStateRev'
+
+// Troca de tenant / wipe: esquece a versão conhecida do app_state.
+registerGuardResetHook(resetAppStateRev)
 
 /** Identifica esta aba/sessão como escritora do app_state (para detectar eventos perdidos). */
 const SYNC_WRITER_ID =
@@ -73,19 +82,30 @@ export async function loadAppDataFromSupabase(
     return createAppDataSnapshot(snapshot.version, snapshot.payload, new Date().toISOString())
   }
 
-  const { data, error } = await getSupabaseClient()
-    .from('app_state')
-    .select('version, payload, updated_at')
-    .eq('tenant_id', id)
-    .maybeSingle()
+  const client = getSupabaseClient()
+  const readState = (columns: string) =>
+    client.from('app_state').select(columns).eq('tenant_id', id).maybeSingle()
+  let { data, error } = await readState('version, payload, updated_at, rev')
+  if (error && /\brev\b/i.test(error.message)) {
+    // Servidor sem a migration de rev: lê sem versão.
+    ;({ data, error } = await readState('version, payload, updated_at'))
+  }
 
   if (error) throw new Error(error.message)
   if (!data) return null
 
-  // Sem JSON.stringify -> JSON.parse: o jsonb já chegou como objeto.
-  return createAppDataSnapshot(data.version as string, data.payload, data.updated_at as string)
-}
+  const row = data as unknown as {
+    version: string
+    payload: unknown
+    updated_at: string
+    rev?: unknown
+  }
+  // Versão lida + payload: base da gravação condicional e do merge em caso de conflito.
+  noteAppStateRev(row.rev, row.payload)
 
+  // Sem JSON.stringify -> JSON.parse: o jsonb já chegou como objeto.
+  return createAppDataSnapshot(row.version, row.payload, row.updated_at)
+}
 export async function saveAppDataToSupabase(
   appData: AppData,
   version: string = APP_DATA_SEED_VERSION,
@@ -235,23 +255,18 @@ export async function saveAppDataToSupabase(
   const client = getSupabaseClient()
 
   // RPC security definer: evita RLS no INSERT do upsert (Novo cadastro / sync).
-  const { error: rpcError } = await client.rpc('save_app_state_for_tenant', {
-    p_tenant_id: id,
-    p_version: snapshot.version,
-    p_payload: payload,
-  })
-
-  if (!rpcError) {
-    await domainsWrite
-    confirmSent()
-    return
-  }
-
+  // Condicional por rev: conflito => merge com a versão do servidor + nova tentativa (até 3).
   // Sem RPC o servidor não aplica o merge por papel nem a checagem de permissão: não há gravação direta
   // em app_state (a escrita direta foi revogada no banco). Aplique supabase/migration_app_state_scoped_write.sql.
-  throw new Error(rpcError.message)
+  await saveAppStateWithRev({
+    rpc: (rpcArgs) => client.rpc('save_app_state_for_tenant', rpcArgs),
+    tenantId: id,
+    version: snapshot.version,
+    payload,
+  })
+  await domainsWrite
+  confirmSent()
 }
-
 export function createSupabaseAppDataPersistence(
   resolveTenantId: () => string | null = getTenantId,
 ): AppDataPersistence {

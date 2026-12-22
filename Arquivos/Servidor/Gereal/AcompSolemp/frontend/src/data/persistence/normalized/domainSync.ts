@@ -6,8 +6,16 @@ import {
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
 import { fastSignature } from '@/utils/fastHash'
+import {
+  filterChangedRows,
+  markRowTableLoaded,
+  rememberRowIfAbsent,
+  resetRowRevRegistry,
+  saveRowsWithRev,
+} from '@/data/persistence/normalized/rowRevSync'
+import { clearSyncConflict, markSyncConflict } from '@/utils/syncConflictStatus'
 
-type JsonRow = { id: string; data: unknown; pedido_id?: string }
+type JsonRow = { id: string; data: unknown; pedido_id?: string; storage_path?: string }
 
 /** Rede fechada: reconfirma no servidor mesmo sem mudança só a cada 5 min (rede de segurança). */
 const FORCE_REWRITE_MS = 5 * 60_000
@@ -75,6 +83,8 @@ export function registerGuardResetHook(hook: () => void): void {
   guardResetHooks.add(hook)
 }
 
+registerGuardResetHook(resetRowRevRegistry)
+
 /**
  * Dual-write genérico via RPC `sync_domain_rows_from_appdata`.
  * Falhas são só warn — o monolito continua sendo a fonte de verdade até o cutover.
@@ -93,6 +103,39 @@ export async function dualWriteDomainRows(
   if (guard.skip) return
 
   try {
+    // Gravação condicional por rev: só as linhas novas/alteradas; conflito => merge + nova tentativa.
+    const changed = filterChangedRows(tenantId, table, rows)
+    if (changed.length === 0) {
+      guard.commit()
+      return
+    }
+    const outcome = await saveRowsWithRev(
+      tenantId,
+      table,
+      changed.map(({ id, data, ...extra }) => ({ id, data, extra })),
+    )
+
+    if (!outcome.unsupported) {
+      if (outcome.merged.size > 0) {
+        forgetUnchangedWriteGuard(`${tenantId}:${table}`)
+        const { applyMergedRows } = await import('@/data/persistence/normalized/mergedRowsApply')
+        await applyMergedRows(table, outcome.merged)
+      }
+      if (outcome.failed.size > 0) {
+        const conflict = [...outcome.failed.values()].some((f) => f.conflict)
+        const first = [...outcome.failed.values()][0]?.message ?? ''
+        console.warn(`[AcompOPMS] dual-write ${domain}:`, first)
+        if (conflict) markSyncConflict(table, first)
+        // Sem confirmar: a próxima gravação tenta de novo o que falhou (o rascunho local permanece).
+        return
+      }
+      clearSyncConflict(table)
+      if (outcome.merged.size === 0) guard.commit()
+      markDomainWritten(domain)
+      return
+    }
+
+    // Servidor sem a migration de rev: caminho antigo (upsert sem condição).
     const client = getSupabaseClient()
     const { error } = await client.rpc('sync_domain_rows_from_appdata', {
       p_tenant_id: tenantId,
@@ -144,6 +187,41 @@ export async function fetchAllRows<T>(
   return { rows, error: null }
 }
 
+/**
+ * Lê (paginado) as linhas de uma tabela normalizada com a versão (`rev`).
+ * Registra rev + dados de cada linha como base das próximas gravações condicionais.
+ * Servidor sem a coluna `rev` (migration não aplicada): lê sem versão e as gravações seguem sem condição.
+ */
+export async function fetchRowsWithRev<T extends { data: unknown }>(
+  table: string,
+  keyColumn: string,
+  tenantId: string,
+): Promise<{ rows: Array<T & { rev?: number }>; error: string | null }> {
+  const client = getSupabaseClient()
+  const select = async (columns: string) =>
+    (await fetchAllRows<unknown>((from, to, withCount) =>
+      client
+        .from(table)
+        .select(columns, withCount ? { count: 'exact' } : undefined)
+        .eq('tenant_id', tenantId)
+        .order(keyColumn)
+        .range(from, to),
+    )) as { rows: Array<T & { rev?: number }>; error: string | null }
+
+  let result = await select(`${keyColumn}, data, rev`)
+  if (result.error && /\brev\b/i.test(result.error)) {
+    result = await select(`${keyColumn}, data`)
+  }
+  if (!result.error) {
+    markRowTableLoaded(tenantId, table)
+    for (const row of result.rows) {
+      const id = String((row as Record<string, unknown>)[keyColumn] ?? '')
+      if (id) rememberRowIfAbsent(tenantId, table, id, row.rev, row.data)
+    }
+  }
+  return result
+}
+
 /** Lê linhas `data` de uma tabela normalizada (paginado). */
 export async function readDomainRows<T>(
   domain: NormalizedDomain,
@@ -154,15 +232,10 @@ export async function readDomainRows<T>(
   if (!tenantId) return null
 
   try {
-    const client = getSupabaseClient()
-    const { rows, error } = await fetchAllRows<{ id: string; data: unknown }>(
-      (from, to, withCount) =>
-        client
-          .from(table)
-          .select('id, data', withCount ? { count: 'exact' } : undefined)
-          .eq('tenant_id', tenantId)
-          .order('id')
-          .range(from, to),
+    const { rows, error } = await fetchRowsWithRev<{ id: string; data: unknown }>(
+      table,
+      'id',
+      tenantId,
     )
     if (error) {
       console.warn(`[AcompOPMS] read ${domain}:`, error)
