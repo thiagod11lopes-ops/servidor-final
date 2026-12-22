@@ -1,4 +1,4 @@
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { STORAGE_KEYS, storageGet } from '@/storage/indexedDb'
 import { clearPlanilhasLivresBackup } from '@/utils/planilhasLivresBackup'
 import { clearAllPlanilhaDrafts } from '@/utils/planilhaDraftStorage'
@@ -99,6 +99,6 @@ export async function resetDemoDataIfNoLiveSession(): Promise<boolean> {
     clearPlanilhasLivresBackup(id)
   }
   // Com servidor na rede, rascunhos locais só existem da demo (o real nunca os grava).
-  if (useSupabaseDataSource()) clearAllPlanilhaDrafts()
+  if (isSupabaseDataSource()) clearAllPlanilhaDrafts()
   return true
 }

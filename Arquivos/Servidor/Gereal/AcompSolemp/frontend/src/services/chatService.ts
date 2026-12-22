@@ -6,7 +6,7 @@ import {
   saveAppData,
   getRoleLabel,
 } from '@/mocks/seed'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { shortClinicaDisplayName } from '@/utils/clinicaDisplayName'
 import { canonicalizeHnmdCodigo } from '@/utils/hnmdCodigo'
 import {
@@ -368,7 +368,7 @@ function peerSubtitle(data: AppData, user: User): string {
 
 async function persistChatSend(data: AppData): Promise<void> {
   saveAppData(data)
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   try {
     const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
     await flushSupabaseAppDataSync()

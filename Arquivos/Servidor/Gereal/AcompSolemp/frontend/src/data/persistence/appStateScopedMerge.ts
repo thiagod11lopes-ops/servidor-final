@@ -83,15 +83,16 @@ export function mergeAppStatePayloadForRole(
   if (isAdmin || !existing) return incoming
 
   const merged: AppData = { ...incoming }
+  const mergedByKey = merged as unknown as Record<string, unknown>
 
   for (const key of APP_STATE_ADMIN_ONLY_KEYS) {
     if (Object.prototype.hasOwnProperty.call(existing, key)) {
       const value = existing[key]
       if (value !== undefined) {
-        ;(merged as Record<string, unknown>)[key] = value
+        mergedByKey[key] = value
       }
     } else {
-      delete (merged as Record<string, unknown>)[key]
+      delete mergedByKey[key]
     }
   }
 

@@ -1,5 +1,5 @@
 import { loadAppData, saveAppData } from '@/mocks/seed'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import type { ClinicaPlanilhasLivresState } from '@/types'
 import {
   ensureFixedPlanilhas,
@@ -102,7 +102,7 @@ let planilhasSyncTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Garante app_state + tabela planilhas_livres no servidor (agrupado e só se houver algo pendente). */
 function syncPlanilhasToServer(): void {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   if (planilhasSyncTimer) clearTimeout(planilhasSyncTimer)
   planilhasSyncTimer = setTimeout(() => {
     planilhasSyncTimer = null
@@ -189,7 +189,7 @@ export const clinicaPlanilhasLivresService = {
       clearPlanilhasLivresBackup(clinicaId)
       data.planilhasLivres[clinicaId] = next
       saveAppData(data)
-      if (useCloudAppDataSync()) {
+      if (isCloudAppDataSync()) {
         void (async () => {
           try {
             const { deletePlanilhaLivresForClinica } = await import(
@@ -270,7 +270,7 @@ export const clinicaPlanilhasLivresService = {
     delete data.planilhasLivres[clinicaId]
     saveAppData(data)
     clearPlanilhasLivresBackup(clinicaId)
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       void (async () => {
         try {
           const { deletePlanilhaLivresForClinica } = await import(
@@ -297,7 +297,7 @@ export const clinicaPlanilhasLivresService = {
     modo: PlanilhasModo = 'clinica',
   ): Promise<ClinicaPlanilhasLivresState> {
     const local = this.getState(clinicaId, modo)
-    if (!useCloudAppDataSync()) return local
+    if (!isCloudAppDataSync()) return local
 
     try {
       const { getTenantId } = await import('@/services/tenantService')

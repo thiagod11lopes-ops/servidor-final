@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { applyRemoteAppData, subscribeAppDataChanged } from '@/mocks/seed'
 import { loadAppDataFromSupabase } from '@/data/persistence/supabaseAppDataPersistence'
 
@@ -45,7 +45,7 @@ const FOCUS_HYDRATE_MIN_MS = 20_000
 
 export function useLiveAppDataSync(): void {
   const queryClient = useQueryClient()
-  const cloud = useCloudAppDataSync()
+  const cloud = isCloudAppDataSync()
   const lastRemoteUpdatedAt = useRef<string | null>(null)
   const lastFocusHydrateAt = useRef(0)
 

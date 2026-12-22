@@ -23,7 +23,6 @@ export function EnvioProgressModal({
   return (
     <Dialog
       open={open}
-      disableEscapeKeyDown
       onClose={() => undefined}
       maxWidth="xs"
       fullWidth

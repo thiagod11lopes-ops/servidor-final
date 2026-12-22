@@ -1,5 +1,5 @@
 import type { DadosClinicaLancamento, PacientePedido, PedidoComDetalhes } from '@/types'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import {
   DEMO_EXEMPLO_USER_PREFIX,
@@ -363,7 +363,7 @@ export const clinicaPedidoService = {
 
     notifySetoresEtapasAtivas(data, pedido.id)
     saveAppData(data)
-    if (useCloudAppDataSync() && !input.deferCloudSync) {
+    if (isCloudAppDataSync() && !input.deferCloudSync) {
       try {
         await flushSupabaseAppDataSync()
       } catch (error) {
@@ -506,7 +506,7 @@ export const clinicaPedidoService = {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
     saveAppData(data)
-    if (useCloudAppDataSync() && !options?.deferCloudSync) {
+    if (isCloudAppDataSync() && !options?.deferCloudSync) {
       await flushSupabaseAppDataSync()
     }
 
@@ -610,7 +610,7 @@ export const clinicaPedidoService = {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
 

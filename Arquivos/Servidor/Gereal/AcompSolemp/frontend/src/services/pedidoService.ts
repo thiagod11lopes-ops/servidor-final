@@ -18,7 +18,7 @@ import {
   saveAppData,
   saveDemoAppData,
 } from '@/mocks/seed'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import { differenceInCalendarDays, format, isValid, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
@@ -704,7 +704,7 @@ export const pedidoService = {
 
     removePedidosFromAppData(data, new Set([pedidoId]))
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
   },

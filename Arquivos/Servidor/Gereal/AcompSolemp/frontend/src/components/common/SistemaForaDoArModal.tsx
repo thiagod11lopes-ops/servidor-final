@@ -27,7 +27,6 @@ export function SistemaForaDoArModal({
   return (
     <Dialog
       open={open}
-      disableEscapeKeyDown
       onClose={() => undefined}
       fullWidth
       maxWidth="xs"
@@ -87,7 +86,7 @@ export function SistemaForaDoArModal({
           não funciona sem a rede local.
         </Typography>
 
-        <Stack spacing={1.25} alignItems="center">
+        <Stack spacing={1.25} sx={{ alignItems: 'center' }}>
           {checking ? (
             <CircularProgress size={22} thickness={4} />
           ) : (

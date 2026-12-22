@@ -6,7 +6,7 @@ import {
   normalizeEmailKey,
   passwordResetRedirectUrl,
 } from '@/utils/email'
-import { clearLegacyOpenAccessFlag, useSupabaseDataSource } from '@/config/dataSource'
+import { clearLegacyOpenAccessFlag, isSupabaseDataSource } from '@/config/dataSource'
 import { assertAllowedGestorEmail } from '@/config/env'
 import {
   applyRemoteAppData,
@@ -306,7 +306,7 @@ export const authService = {
       setSession('financeiro', null)
       writeImpersonation(null)
       writeDemoMode(null)
-      if (useSupabaseDataSource()) {
+      if (isSupabaseDataSource()) {
         setTenantId(null)
         setStoredOrgCode(null)
         void supabaseAuthAdapter.signOut()
@@ -317,7 +317,7 @@ export const authService = {
   },
 
   usesSupabaseAuth(): boolean {
-    return useSupabaseDataSource()
+    return isSupabaseDataSource()
   },
 
   getOrgCode(): string | null {
@@ -338,7 +338,7 @@ export const authService = {
   async login(credentials: LoginCredentials, portal: Portal): Promise<AuthUser> {
     clearLegacyOpenAccessFlag()
 
-    if (useSupabaseDataSource() && portal === 'gestor') {
+    if (isSupabaseDataSource() && portal === 'gestor') {
       return this.loginGestorSupabase(credentials)
     }
 
@@ -430,7 +430,7 @@ export const authService = {
     cleared: boolean
     reason?: string
   }> {
-    if (!useSupabaseDataSource()) return { cleared: false }
+    if (!isSupabaseDataSource()) return { cleared: false }
 
     const portals: Portal[] = ['gestor', 'clinica', 'ordenador', 'financeiro']
     const sessions = portals
@@ -913,19 +913,19 @@ export const authService = {
 
   /** Se o e-mail foi liberado em Cadastros pelo gestor, retorna o acesso da Timeline. */
   async getTeamEmailAccess(email: string) {
-    if (!useSupabaseDataSource()) return null
+    if (!isSupabaseDataSource()) return null
     return getEmailAccess(assertMarinhaEmail(email))
   },
 
   /** Status do e-mail no login (equipe / gestor / não cadastrado). */
   async getLoginEmailStatus(email: string) {
-    if (!useSupabaseDataSource()) return { status: 'gestor' as const, gestorEmail: null }
+    if (!isSupabaseDataSource()) return { status: 'gestor' as const, gestorEmail: null }
     return fetchLoginEmailStatus(assertMarinhaEmail(email))
   },
 
   /** Recusa o convite: remove o e-mail do Cadastros do gestor. */
   async declineTeamInvite(email: string) {
-    if (!useSupabaseDataSource()) {
+    if (!isSupabaseDataSource()) {
       throw new Error('Disponível apenas com autenticação em nuvem (Supabase).')
     }
     const marinhaEmail = assertMarinhaEmail(email)
@@ -939,7 +939,7 @@ export const authService = {
   ): Promise<TimelineLoginResult> {
     const marinhaEmail = assertMarinhaEmail(email)
 
-    if (useSupabaseDataSource()) {
+    if (isSupabaseDataSource()) {
       if (!password || password.length < 6) {
         throw new Error('Informe a senha (mínimo 6 caracteres)')
       }
@@ -989,7 +989,7 @@ export const authService = {
     expectedPerfil?: UserRole,
   ): Promise<TimelineLoginResult> {
     const marinhaEmail = assertMarinhaEmail(email)
-    if (!useSupabaseDataSource()) {
+    if (!isSupabaseDataSource()) {
       throw new Error('O cadastro com senha está disponível apenas com autenticação em nuvem.')
     }
     assertPasswordPolicy(password)
@@ -1128,7 +1128,7 @@ export const authService = {
   async logout(portal: Portal): Promise<void> {
     await delay(null, 100)
     const current = readStoredUser(sessionKey(portal))
-    if (useSupabaseDataSource() && current && portal === 'gestor') {
+    if (isSupabaseDataSource() && current && portal === 'gestor') {
       const codigo =
         auditCodigoFromLogin(current.email || '') ||
         String((current as { codigo?: string }).codigo || '')
@@ -1167,7 +1167,7 @@ export const authService = {
       this.clearClinicaOrdenadorSessions()
       setSession('gestor', null)
       clearLegacyOpenAccessFlag()
-      if (useSupabaseDataSource()) {
+      if (isSupabaseDataSource()) {
         setTenantId(null)
         setStoredOrgCode(null)
         await supabaseAuthAdapter.signOut()
@@ -1179,7 +1179,7 @@ export const authService = {
       clearLegacyOpenAccessFlag()
     }
 
-    if (!useSupabaseDataSource()) return
+    if (!isSupabaseDataSource()) return
 
     if (portal === 'gestor') {
       setTenantId(null)
@@ -1466,14 +1466,14 @@ export const authService = {
     if (readImpersonation()) return
 
     this.clearClinicaOrdenadorSessions()
-    if (useSupabaseDataSource()) {
+    if (isSupabaseDataSource()) {
       await supabaseAuthAdapter.signOut()
     }
   },
 
   async requestPasswordReset(email: string): Promise<void> {
     const marinhaEmail = assertMarinhaEmail(email)
-    if (!useSupabaseDataSource()) {
+    if (!isSupabaseDataSource()) {
       throw new Error(
         'A recuperação de senha está disponível apenas com autenticação em nuvem (Supabase).',
       )
@@ -1492,7 +1492,7 @@ export const authService = {
   },
 
   async completePasswordReset(newPassword: string): Promise<void> {
-    if (!useSupabaseDataSource()) {
+    if (!isSupabaseDataSource()) {
       throw new Error(
         'A recuperação de senha está disponível apenas com autenticação em nuvem (Supabase).',
       )

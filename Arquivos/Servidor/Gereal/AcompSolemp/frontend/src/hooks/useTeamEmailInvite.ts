@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { authService } from '@/services/authService'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { env } from '@/config/env'
 import { isMarinhaEmail, normalizeEmailKey } from '@/utils/email'
 import { loginPerfilLabel } from '@/utils/loginPerfis'
@@ -63,7 +63,7 @@ export function useTeamEmailInvite(
   options: UseTeamEmailInviteOptions = {},
 ) {
   const unregisteredModalEnabled = options.unregisteredModal !== false
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const [teamModalOpen, setTeamModalOpen] = useState(false)
   const [unregisteredModalOpen, setUnregisteredModalOpen] = useState(false)
   const [recognizedEmail, setRecognizedEmail] = useState('')

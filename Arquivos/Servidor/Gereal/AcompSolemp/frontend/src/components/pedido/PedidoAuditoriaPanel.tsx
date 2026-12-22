@@ -62,11 +62,9 @@ export function PedidoAuditoriaPanel({ pedidoId }: PedidoAuditoriaPanelProps) {
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1.5}
-        alignItems={{ sm: 'center' }}
-        justifyContent="space-between"
-        sx={{ mb: 2 }}
+        sx={{ mb: 2, alignItems: { sm: 'center' }, justifyContent: 'space-between' }}
       >
-        <Stack direction="row" spacing={1} alignItems="center">
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <HistoryEduRoundedIcon color="primary" />
           <Box>
             <Typography variant="h6" sx={{ fontWeight: 800, lineHeight: 1.2 }}>
@@ -112,11 +110,15 @@ export function PedidoAuditoriaPanel({ pedidoId }: PedidoAuditoriaPanelProps) {
               <Stack
                 direction={{ xs: 'column', sm: 'row' }}
                 spacing={1}
-                justifyContent="space-between"
-                alignItems={{ sm: 'flex-start' }}
+                sx={{ justifyContent: 'space-between', alignItems: { sm: 'flex-start' } }}
               >
                 <Box sx={{ minWidth: 0, flex: 1 }}>
-                  <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                  >
                     <Chip
                       size="small"
                       label={labelAcaoAuditoria(ev.acao)}

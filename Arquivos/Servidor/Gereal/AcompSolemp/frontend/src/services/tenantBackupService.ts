@@ -2,7 +2,7 @@ import { zipSync, unzipSync, strToU8, strFromU8 } from 'fflate'
 import type { AppData } from '@/types'
 import { loadAppData, peekAppDataCache, saveAppData, notifyAppDataChanged } from '@/mocks/seed'
 import { getTenantId, getStoredOrgCode } from '@/services/tenantService'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { APP_DATA_SEED_VERSION } from '@/data/persistence/types'
 import { stripAnexoBase64FromAppData } from '@/data/persistence/appDataAnexoSanitize'
 
@@ -40,7 +40,7 @@ export async function collectTenantAppDataForBackup(): Promise<AppData> {
   const cached = peekAppDataCache()
   if (cached) return cached
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     try {
       const { refreshAppDataFromCloud } = await import('@/data/persistence/supabaseSync')
       const remote = await refreshAppDataFromCloud()
@@ -171,7 +171,7 @@ export async function parseTenantBackupFile(file: File): Promise<{
  */
 export async function restoreTenantBackup(data: AppData): Promise<void> {
   saveAppData(data)
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
     await flushSupabaseAppDataSync()
   }

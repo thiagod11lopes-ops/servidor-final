@@ -1,8 +1,8 @@
 import {
   getActiveDataSourceLabel,
   isDemoDataSession,
-  useCloudAppDataSync,
-  useSupabaseDataSource,
+  isCloudAppDataSync,
+  isSupabaseDataSource,
 } from '@/config/dataSource'
 import { getRepositories } from '@/data/repositories'
 import {
@@ -55,7 +55,7 @@ export async function initDataLayer(): Promise<void> {
     .then(({ resetDemoDataIfNoLiveSession }) => resetDemoDataIfNoLiveSession())
     .catch(() => undefined)
 
-  if (!useCloudAppDataSync()) {
+  if (!isCloudAppDataSync()) {
     initAppData()
     tryRestoreFictionalSnapshotIntoCache()
     if (import.meta.env.DEV) {
@@ -114,7 +114,7 @@ export function reloadAppDataSnapshot(): AppData {
 }
 
 export async function syncRemoteDataWhenAuthenticated(): Promise<boolean> {
-  if (!useSupabaseDataSource()) return false
+  if (!isSupabaseDataSource()) return false
   const profile = await getProfileForCurrentUser()
   if (!profile) return false
   setTenantId(profile.tenant_id)

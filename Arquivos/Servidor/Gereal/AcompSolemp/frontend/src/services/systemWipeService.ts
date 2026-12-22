@@ -1,4 +1,4 @@
-import { isDemoDataSession, useCloudAppDataSync } from '@/config/dataSource'
+import { isDemoDataSession, isCloudAppDataSync } from '@/config/dataSource'
 import { getSupabaseClient } from '@/supabase/client'
 import { STORAGE_KEYS, storageRemove } from '@/storage/indexedDb'
 import { clearAllPlanilhasLivresBackups } from '@/utils/planilhasLivresBackup'
@@ -42,7 +42,7 @@ export async function wipeAllSystemData(): Promise<void> {
     return
   }
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     // Cancela uploads pendentes para o snapshot antigo não ressuscitar os dados.
     const { invalidateSupabaseAppDataSyncGeneration } = await import(
       '@/data/persistence/supabaseSync'

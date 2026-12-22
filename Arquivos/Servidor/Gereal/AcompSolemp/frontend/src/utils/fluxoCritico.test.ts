@@ -140,7 +140,7 @@ describe('fluxo crítico OPME', () => {
     expect(chavesAtivas(data, pedidoId)).toContain('DIV_MAT_AUDITORIA')
     // Empenhado arquivado na trilha Confecção
     expect(
-      data.processosArquivados.some(
+      data.processosArquivados?.some(
         (a) => a.pedidoId === pedidoId && a.etapaChave === 'DIV_MAT_EMPENHADO',
       ),
     ).toBe(true)

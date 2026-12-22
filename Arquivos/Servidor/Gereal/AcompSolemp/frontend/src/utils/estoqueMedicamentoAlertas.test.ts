@@ -43,6 +43,10 @@ function appComClinica(clinicaId: string): AppData {
     notificacoes: [],
     reversoes: [],
     workflowEtapas: [],
+    solemp: [],
+    notasFiscais: [],
+    arquivos: [],
+    credenciais: {},
     planilhasLivres: {
       [clinicaId]: {
         abas: [],

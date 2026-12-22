@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '@/supabase/client'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import {
   authEmailToHnmd,
   hnmdToAuthEmail,
@@ -76,7 +76,7 @@ async function insertViaDashboardApi(payload: AccessAuditPayload): Promise<boole
 
 /** Grava evento de auditoria sem bloquear o fluxo de login/logout. */
 export async function recordAccessAudit(payload: AccessAuditPayload): Promise<void> {
-  if (!useSupabaseDataSource()) return
+  if (!isSupabaseDataSource()) return
 
   let codigo = resolveCodigo(payload.codigo, payload.authEmail)
   let authEmail = (payload.authEmail || '').trim()

@@ -28,7 +28,7 @@ import {
 } from '@/services/usuariosHnmdService'
 import { canAccessGestorRoute } from '@/utils/permissions'
 import { shortClinicaDisplayName } from '@/utils/clinicaDisplayName'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { mapSupabaseAuthError } from '@/supabase/authErrors'
 import { premiumTokens } from '@/theme/tokens'
 import {
@@ -64,7 +64,7 @@ function isPlausibleHnmdLoginInput(raw: string): boolean {
 export default function LoginGestorPage() {
   const { logout } = useGestorAuth()
   const { loginHnmdWithPassword, claimHnmdAccessAndLogin } = useAuth()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const navigate = useNavigate()
   const location = useLocation()
   const redirectTo =
@@ -509,10 +509,7 @@ export default function LoginGestorPage() {
                 )
               }}
               renderInput={(params) => {
-                const prevHtml = (params.slotProps?.htmlInput ?? params.inputProps ?? {}) as Record<
-                  string,
-                  unknown
-                >
+                const prevHtml: Record<string, unknown> = { ...(params.slotProps?.htmlInput ?? {}) }
                 return (
                   <TextField
                     {...params}

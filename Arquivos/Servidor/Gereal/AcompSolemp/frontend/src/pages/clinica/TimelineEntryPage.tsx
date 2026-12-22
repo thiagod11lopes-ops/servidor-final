@@ -12,7 +12,7 @@ import { BrandLogo } from '@/components/common/BrandLogo'
 import { useAuth } from '@/contexts/AuthContext'
 import { authService } from '@/services/authService'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { premiumTokens } from '@/theme/tokens'
 import { MARINHA_EMAIL_HINT } from '@/utils/email'
 import { ForgotPasswordButton } from '@/components/auth/ForgotPasswordLink'
@@ -26,7 +26,7 @@ import { useTeamEmailInvite } from '@/hooks/useTeamEmailInvite'
 export default function TimelineEntryPage() {
   const navigate = useNavigate()
   const { loginWithEmailTimeline, registerWithEmailTimeline } = useAuth()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const [gateReady, setGateReady] = useState(false)
   const [loading, setLoading] = useState(false)
   const [erro, setErro] = useState('')

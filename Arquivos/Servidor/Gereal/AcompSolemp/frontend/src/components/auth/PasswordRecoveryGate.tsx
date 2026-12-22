@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { getSupabaseClient } from '@/supabase/client'
 import { looksLikePasswordRecoveryUrl } from '@/utils/email'
 
@@ -12,7 +12,7 @@ import { looksLikePasswordRecoveryUrl } from '@/utils/email'
 export function PasswordRecoveryGate() {
   const navigate = useNavigate()
   const location = useLocation()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
 
   useEffect(() => {
     if (!isSupabase) return

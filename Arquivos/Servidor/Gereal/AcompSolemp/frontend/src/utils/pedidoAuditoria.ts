@@ -3,6 +3,7 @@ import type {
   Pedido,
   PedidoAuditoriaAcao,
   PedidoAuditoriaEvento,
+  Solemp,
   User,
 } from '@/types'
 
@@ -118,7 +119,11 @@ export function listAuditoriaForPedido(
     })
   }
 
-  const pedido = data.pedidos.find((p) => p.id === pedidoId) as Pedido | undefined
+  // `solemp` não existe em Pedido (só no pedido enriquecido); o ramo SOLEMP abaixo
+  // preserva o comportamento atual (campo opcional tipado explicitamente).
+  const pedido = data.pedidos.find((p) => p.id === pedidoId) as
+    | (Pedido & { solemp?: Solemp | null })
+    | undefined
   if (pedido?.planilhaDevolucoes?.length) {
     for (const d of pedido.planilhaDevolucoes) {
       push({

@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { canAccessGestorRoute, canAccessOrdenadorRoute, canAccessFinanceiroRoute } from '@/utils/permissions'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { syncRemoteDataWhenAuthenticated } from '@/data/initDataLayer'
 import { authService } from '@/services/authService'
 import { DEMO_ENTRY_OVERVIEW_PATH } from '@/utils/portalPaths'
@@ -14,7 +14,7 @@ import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
 export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   const { gestorUser, isLoading } = useAuth()
   const location = useLocation()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const isDemoRoute = location.pathname.startsWith('/gestor/demo')
   // Demonstração (/gestor/demo/*) não exige login: aceita o gestor convidado da aba.
   // Se faltar, cria o convidado local (somente /gestor/demo/*; nunca sessão real).
@@ -45,7 +45,7 @@ export function ClinicaProtectedRoute({ children }: { children: ReactNode }) {
   const { clinicaUser, demoMode, isLoading, impersonationTargetEmail } = useAuth()
   const { isDemo } = usePortalPaths()
   const location = useLocation()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
 
   const user =
     (isDemo && demoMode?.portal === 'clinica' ? demoMode.authUser : null) ??

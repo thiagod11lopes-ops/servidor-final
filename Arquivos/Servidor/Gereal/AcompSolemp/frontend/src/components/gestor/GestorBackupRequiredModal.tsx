@@ -42,7 +42,6 @@ export function GestorBackupRequiredModal() {
   return (
     <Dialog
       open={open}
-      disableEscapeKeyDown
       fullWidth
       maxWidth="sm"
       slotProps={{

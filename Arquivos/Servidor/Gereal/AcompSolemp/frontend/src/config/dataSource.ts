@@ -23,7 +23,7 @@ export function isImpersonationSession(): boolean {
   return Boolean(sessionStorage.getItem(STORAGE_KEYS.AUTH_IMPERSONATION))
 }
 
-export function useSupabaseDataSource(): boolean {
+export function isSupabaseDataSource(): boolean {
   return env.isSupabase && isSupabaseConfigured()
 }
 
@@ -33,19 +33,19 @@ export function useSupabaseDataSource(): boolean {
  * pode existir só como cache read-through (CLOUD_APP_CACHE).
  * Demonstração isolada (/gestor/demo) usa store local próprio.
  */
-export function useCloudAppDataSync(): boolean {
-  return useSupabaseDataSource() && !isDemoDataSession()
+export function isCloudAppDataSync(): boolean {
+  return isSupabaseDataSource() && !isDemoDataSession()
 }
 
 /** AppData durável no IndexedDB como SoT — apenas demo ou instalação sem Supabase. */
 export function usesIndexedDbAppData(): boolean {
   if (isDemoDataSession()) return true
-  if (useSupabaseDataSource()) return false
+  if (isSupabaseDataSource()) return false
   return true
 }
 
 export function getActiveDataSourceLabel(): string {
   if (isDemoDataSession()) return 'Demonstração (IndexedDB)'
-  if (useSupabaseDataSource()) return 'Servidor (Supabase)'
+  if (isSupabaseDataSource()) return 'Servidor (Supabase)'
   return 'Local (IndexedDB)'
 }

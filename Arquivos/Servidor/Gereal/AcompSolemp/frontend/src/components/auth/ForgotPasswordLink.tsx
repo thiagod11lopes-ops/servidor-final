@@ -9,7 +9,7 @@ import {
   DialogTitle,
   Typography,
 } from '@mui/material'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 
 interface ForgotPasswordButtonProps {
   emailHint?: string
@@ -27,7 +27,7 @@ export function ForgotPasswordButton({
   variant = 'button',
   fullWidth = true,
 }: ForgotPasswordButtonProps) {
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const [open, setOpen] = useState(false)
 
   const openDialog = () => setOpen(true)

@@ -15,7 +15,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import VisibilityOutlinedIcon from '@mui/icons-material/VisibilityOutlined'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
 import { useEffect, useState } from 'react'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { pedidoAnexoService } from '@/services/pedidoAnexoService'
 import type { ArquivoAnexo } from '@/types'
 
@@ -53,7 +53,7 @@ export function DocumentoAnexoEscolherModal({
   onClose,
   onEscolher,
 }: DocumentoAnexoEscolherModalProps) {
-  const cloudSync = useCloudAppDataSync()
+  const cloudSync = isCloudAppDataSync()
   const [anexos, setAnexos] = useState<ArquivoAnexo[]>([])
   const [loading, setLoading] = useState(false)
 

@@ -262,7 +262,7 @@ export default function RelatoriosPage() {
                   <Typography variant="body2" sx={{ fontWeight: 700 }}>
                     {o.origem}
                   </Typography>
-                  <Typography variant="caption" color="text.secondary" display="block">
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
                     {o.total} processos · {o.concluidos} concluídos · {o.atrasados} atrasados
                   </Typography>
                   <Typography variant="caption" color="text.secondary">

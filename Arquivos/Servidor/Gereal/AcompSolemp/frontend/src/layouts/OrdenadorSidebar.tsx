@@ -228,9 +228,7 @@ export function OrdenadorSidebar({ mobileOpen, onClose }: OrdenadorSidebarProps)
                 end={!etapa}
                 onClick={isMobile ? onClose : undefined}
                 selected={Boolean(isActive)}
-                // NavLink marca .active só pelo path — com várias abas em /timelines
-                // isso destacava todas. Usamos só Mui-selected (isActive com ?etapa=).
-                className={() => (isActive ? 'Mui-selected' : '')}
+                // Destaque só por Mui-selected (isActive considera ?etapa=).
                 sx={{
                   justifyContent: railCollapsed ? 'center' : 'flex-start',
                   px: railCollapsed ? 1 : 2,

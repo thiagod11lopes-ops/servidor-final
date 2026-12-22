@@ -1,4 +1,4 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import {
   deserializeAppData,
   loadAppDataFromSupabase,
@@ -84,7 +84,7 @@ export function invalidateSupabaseAppDataSyncGeneration(): void {
 export async function hydrateLocalCacheFromSupabase(
   apply: (data: AppData) => void,
 ): Promise<boolean> {
-  if (!useCloudAppDataSync()) return false
+  if (!isCloudAppDataSync()) return false
   const tenantId = getTenantId()
   if (!tenantId) return false
 
@@ -116,7 +116,7 @@ export function scheduleSupabaseAppDataSync(
   version: string = APP_DATA_SEED_VERSION,
   scheduleSeq?: number,
 ): void {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   // Seed fictício do dashboard nunca sobe para o Supabase.
   if (isFictionalDashboardSeedActive()) return
 
@@ -140,7 +140,7 @@ export function scheduleSupabaseAppDataSync(
 }
 
 export async function flushSupabaseAppDataSync(): Promise<void> {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   if (isFictionalDashboardSeedActive()) {
     pendingData = null
     if (syncTimer) {
@@ -278,7 +278,7 @@ export async function flushSupabaseAppDataSyncWithRetry(
 export function subscribeAppStateRealtime(
   onRemote: (data: AppData, updatedAtMs: number) => void,
 ): () => void {
-  if (!useCloudAppDataSync()) return () => undefined
+  if (!isCloudAppDataSync()) return () => undefined
   const tenantId = getTenantId()
   if (!tenantId) return () => undefined
 

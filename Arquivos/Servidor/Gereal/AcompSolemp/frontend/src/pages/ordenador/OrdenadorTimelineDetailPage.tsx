@@ -30,7 +30,7 @@ import {
 } from '@/utils/perfilEtapa'
 import { getSolempDefaults, parseSolempNumero } from '@/utils/solemp'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import { pedidoToConsumoRow } from '@/utils/consumoMaterialTemplate'
 import { buildImhPlanilhaFromConsumo } from '@/utils/imhPlanilhaTemplate'
@@ -367,7 +367,7 @@ export default function OrdenadorTimelineDetailPage() {
   }
 
   const persistRecebimento = async () => {
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
   }

@@ -1,4 +1,4 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import type { ClinicaPlanilhasLivresState } from '@/types'
 
 const LS_PREFIX = 'acompopms:planilhas-livres:'
@@ -49,7 +49,7 @@ export function writePlanilhasLivresBackup(
   options?: { allowEmptyOverwrite?: boolean },
 ): void {
   if (!clinicaId) return
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync()) return
   // Nunca apaga backup rico com rascunho vazio (race do mount / F5).
   // Redução com conteúdo > 0 (apagar mês) continua permitida.
   if (planilhasLivresContentScore(state) <= 0 && !options?.allowEmptyOverwrite) {

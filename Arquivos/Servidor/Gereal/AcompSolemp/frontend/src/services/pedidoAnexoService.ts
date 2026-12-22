@@ -1,4 +1,4 @@
-import { isDemoDataSession, useCloudAppDataSync } from '@/config/dataSource'
+import { isDemoDataSession, isCloudAppDataSync } from '@/config/dataSource'
 import {
   loadAppData,
   loadFreshAppData,
@@ -162,7 +162,7 @@ export const pedidoAnexoService = {
   async saveForPedido(pedidoId: string, files: File[]): Promise<ArquivoAnexo[]> {
     if (!pedidoId || files.length === 0) return []
 
-    const cloud = useCloudAppDataSync()
+    const cloud = isCloudAppDataSync()
     const tenantId = getTenantId()
     const agora = new Date().toISOString()
     const criados: ArquivoAnexo[] = []
@@ -249,7 +249,7 @@ export const pedidoAnexoService = {
   async resolveBlob(arquivo: ArquivoAnexo): Promise<Blob | null> {
     const mime = arquivo.mimeType || guessMimeType(arquivo.nome)
 
-    if (arquivo.storagePath && useCloudAppDataSync()) {
+    if (arquivo.storagePath && isCloudAppDataSync()) {
       try {
         const client = getSupabaseClient()
         const { data, error } = await client.storage

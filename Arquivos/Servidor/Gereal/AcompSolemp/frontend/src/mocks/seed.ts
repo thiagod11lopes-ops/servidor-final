@@ -25,7 +25,7 @@ import {
 } from '@/storage/indexedDb'
 import {
   isDemoDataSession,
-  useCloudAppDataSync,
+  isCloudAppDataSync,
   usesIndexedDbAppData,
 } from '@/config/dataSource'
 import {
@@ -527,7 +527,7 @@ export function generateSeedData(): AppData {
  * O seed local/demo continua em generateSeedData().
  */
 function stripDemoConfeccaoFromCloudTenant(data: AppData): boolean {
-  if (!useCloudAppDataSync() || !data.tenantMeta) return false
+  if (!isCloudAppDataSync() || !data.tenantMeta) return false
   const before = data.usuarios.length
   data.usuarios = (data.usuarios ?? []).filter((user) => {
     if (user.id !== USUARIO_CONFECCAO_SOLEMP_ID) return true
@@ -548,7 +548,7 @@ function stripDemoConfeccaoFromCloudTenant(data: AppData): boolean {
  * Evita duplicata no bate-papo da clínica (seed + cadastro HNMD/Auth).
  */
 function stripDemoGestorFromCloudTenant(data: AppData): boolean {
-  if (!useCloudAppDataSync() || !data.tenantMeta) return false
+  if (!isCloudAppDataSync() || !data.tenantMeta) return false
   const usuarios = data.usuarios ?? []
   const hasRealGestor = usuarios.some(
     (user) => user.ativo && user.perfil === 'GESTOR' && user.id !== 'user-gestor',
@@ -957,7 +957,7 @@ function cloneData(data: AppData): AppData {
 
 /** Carrega dados do IndexedDB (local/demo) ou cache em memória (Supabase) */
 export function initAppData(): AppData {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     if (appDataCache) return cloneData(appDataCache)
     const { data } = normalizeAppData(generateEmptyTenantData())
     appDataCache = data
@@ -1018,7 +1018,7 @@ export function loadAppData(): AppData {
 
 /** Recarrega dados do IndexedDB ou cache em memória (Supabase) */
 export function reloadAppDataFromStorage(): AppData {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     return loadAppData()
   }
 
@@ -1060,7 +1060,7 @@ function persistAppData(data: AppData, options?: { silent?: boolean }): void {
     return
   }
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     // Nunca sobe espelho oco para a nuvem (apaga restore do Dashboard).
     if (isHollowAppData(data)) {
       if (import.meta.env.DEV) {
@@ -1148,7 +1148,7 @@ export function notifyDemoAppDataChanged(): void {
 }
 
 async function reloadCacheFromPeerStorage(): Promise<void> {
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync()) return
   const key = getAppDataStorageKey()
   const before = storageGet(key)
   // Retry curto: cobre latência residual do IDB mesmo após broadcast pós-gravação.
@@ -1293,7 +1293,7 @@ export function saveAppData(data: AppData): void {
   const next = cloneData(data)
   // Memória do navegador oca não pode apagar estado rico já hidratado do servidor.
   if (
-    useCloudAppDataSync() &&
+    isCloudAppDataSync() &&
     isHollowAppData(next) &&
     !isHollowAppData(appDataCache) &&
     appDataSubstanceScore(appDataCache) > 0
@@ -1778,7 +1778,7 @@ export function applyRemoteAppData(raw: AppData): AppData {
   appDataCache = data
   if (usesIndexedDbAppData() && !isDemoDataSession()) {
     persistAppData(data)
-  } else if (useCloudAppDataSync()) {
+  } else if (isCloudAppDataSync()) {
     void Promise.all([
       import('@/services/tenantService'),
       import('@/data/persistence/cloudAppDataCache'),
@@ -1808,7 +1808,7 @@ export function applyRemoteAppData(raw: AppData): AppData {
  * Não grava no Supabase — só acelera a 1ª pintura.
  */
 export function seedAppDataCacheFromLocalCloudCache(tenantId: string | null): boolean {
-  if (!useCloudAppDataSync() || !tenantId) return false
+  if (!isCloudAppDataSync() || !tenantId) return false
   try {
     // Import síncrono via storage já hidratado — parse local.
     const raw = storageGet(STORAGE_KEYS.CLOUD_APP_CACHE)
@@ -1843,7 +1843,7 @@ export function resetAppData(): AppData {
 
 /** Remove dados persistidos e sessões (mantém tema) */
 export function clearAllSystemData(): AppData {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     storageRemove(STORAGE_KEYS.AUTH_LEGACY)
     storageRemove(STORAGE_KEYS.AUTH_GESTOR)
     storageRemove(STORAGE_KEYS.AUTH_CLINICA)
@@ -1859,7 +1859,7 @@ export function clearAllSystemData(): AppData {
 
 /** Recarrega da fonte ativa — Supabase em nuvem, IndexedDB em local/demo */
 export async function reloadFreshAppData(): Promise<AppData> {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     const { refreshAppDataFromCloud, shouldPreferLocalAppData } = await import(
       '@/data/persistence/supabaseSync'
     )
@@ -1881,7 +1881,7 @@ export async function loadFreshAppData(): Promise<AppData> {
     return cloneData(appDataCache)
   }
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     // Preferência: cache em memória já hidratado — evita refetch na nuvem a cada listagem,
     // que deixava a UI do gestor "piscando" enquanto esperava a rede.
     if (appDataCache) return cloneData(appDataCache)
@@ -1911,7 +1911,7 @@ export async function loadLatestAppData(): Promise<AppData> {
     return cloneData(appDataCache)
   }
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     return reloadFreshAppData()
   }
 
@@ -1933,7 +1933,7 @@ export function replaceAppDataCache(data: AppData): void {
  * Mantido como no-op para não quebrar imports antigos.
  */
 export function seedPlanilhasLivresFromLocalBackupsIntoCache(): void {
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync()) return
   if (!appDataCache) return
   const backups = readAllPlanilhasLivresBackups()
   if (Object.keys(backups).length === 0) return

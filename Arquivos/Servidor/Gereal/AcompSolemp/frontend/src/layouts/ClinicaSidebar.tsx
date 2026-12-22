@@ -200,7 +200,6 @@ export function ClinicaSidebar({ mobileOpen, onClose }: ClinicaSidebarProps) {
                 end={item.end}
                 onClick={isMobile ? onClose : undefined}
                 selected={selected}
-                className={() => (selected ? 'Mui-selected' : '')}
                 sx={{
                   justifyContent: railCollapsed ? 'center' : 'flex-start',
                   px: railCollapsed ? 1 : 2,

@@ -2,7 +2,7 @@ import { env, isSupabaseConfigured } from '@/config/env'
 import {
   getActiveDataSourceLabel,
   isDemoDataSession,
-  useSupabaseDataSource,
+  isSupabaseDataSource,
 } from '@/config/dataSource'
 
 /**
@@ -36,7 +36,7 @@ export type DataSourceGuardResult =
 
 /** Avalia se o dataSource atual é aceitável neste host/build. */
 export function evaluateDataSourceGuard(): DataSourceGuardResult {
-  const cloudOk = useSupabaseDataSource()
+  const cloudOk = isSupabaseDataSource()
   const label = getActiveDataSourceLabel()
 
   if (cloudOk) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth, useGestorAuth } from '@/contexts/AuthContext'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { isSuperAdminEmail, normalizeEmailKey } from '@/utils/email'
 import { supabaseAuthAdapter } from '@/supabase/authAdapter'
 import { getSupabaseClient } from '@/supabase/client'
@@ -12,7 +12,7 @@ import { getSupabaseClient } from '@/supabase/client'
 export function useIsSuperAdminSession(): boolean {
   const { user } = useGestorAuth()
   const { impersonationTargetEmail } = useAuth()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const [authEmail, setAuthEmail] = useState<string>('')
   const [authReady, setAuthReady] = useState(!isSupabase)
 

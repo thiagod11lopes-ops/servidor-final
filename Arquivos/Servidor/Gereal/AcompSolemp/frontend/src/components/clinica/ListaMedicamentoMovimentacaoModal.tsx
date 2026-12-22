@@ -190,8 +190,10 @@ export function ListaMedicamentoMovimentacaoModal({
                 : `Estoque após ${tipo === 'entrada' ? 'entrada' : 'saída'}: ${formatEstoqueNumero(estoqueApos)}`
               : undefined
           }
-          FormHelperTextProps={saidaNegativa ? { sx: { color: 'error.main', fontWeight: 700 } } : undefined}
-          slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+          slotProps={{
+            htmlInput: { inputMode: 'decimal' },
+            formHelperText: saidaNegativa ? { sx: { color: 'error.main', fontWeight: 700 } } : undefined,
+          }}
         />
 
         <TextField

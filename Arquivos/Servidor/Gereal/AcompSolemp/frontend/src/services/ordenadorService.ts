@@ -1,5 +1,5 @@
 import type { PedidoComDetalhes, User, UserRole } from '@/types'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import {
   DEMO_EXEMPLO_USER_PREFIX,
@@ -121,7 +121,7 @@ async function resolveDataForSetor(usuarioId: string): Promise<{
 
 async function persistSetorData(data: ReturnType<typeof loadAppData>): Promise<void> {
   saveAppData(data)
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     await flushSupabaseAppDataSync()
   }
 }
@@ -361,7 +361,7 @@ export const ordenadorService = {
         (!usaCadeiaSolemp &&
           (chavePendente ?? PERFIL_PARA_CHAVE_ETAPA[usuario.perfil]) ===
             'DIV_MAT_AUDITORIA')) &&
-      useCloudAppDataSync()
+      isCloudAppDataSync()
     ) {
       await flushSupabaseAppDataSync()
     }
