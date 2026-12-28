@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import type { PedidoComDetalhes } from '@/types'
 import { EnvioFluxoDialog } from '@/components/common/EnvioFluxoDialog'
 import { formatCurrency, formatDate, formatNip } from '@/utils/format'
+import { usePedidoIndenizacaoImh } from '@/components/pedido/PedidoValorIndenizado'
 
 const TIPO_USUARIO_LABEL: Record<string, string> = {
   MILITAR: 'Militar',
@@ -42,6 +43,7 @@ export function ContabilidadeConfirmacaoModal({
   pedido,
 }: ContabilidadeConfirmacaoModalProps) {
   const [anotacoes, setAnotacoes] = useState('')
+  const indenizacao = usePedidoIndenizacaoImh(pedido)
   const paciente = pedido.paciente
   const dados = pedido.dadosClinica
   const material = dados?.materialUtilizado || pedido.material.descricao
@@ -144,6 +146,14 @@ export function ContabilidadeConfirmacaoModal({
             <Dado label="Quantidade" value={String(dados.quantidade)} />
           )}
           <Dado label="Valor" value={formatCurrency(valor)} />
+          {indenizacao && (
+            <Dado
+              label={indenizacao.label}
+              value={[indenizacao.percentual, formatCurrency(indenizacao.valor)]
+                .filter(Boolean)
+                .join(' ')}
+            />
+          )}
           <Dado label="Data" value={formatDate(dataRef)} />
         </Box>
       </Box>

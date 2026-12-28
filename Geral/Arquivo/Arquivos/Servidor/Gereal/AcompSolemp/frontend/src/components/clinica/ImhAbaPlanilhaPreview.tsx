@@ -50,6 +50,7 @@ import {
   buildImhValorTotalNipSpans,
   calcImhSomasValorEIndenizar,
   imhFormHasPreviewContent,
+  linhaImhValorIndenizarNumerico,
   normalizeImhNipKey,
   sortImhLinhasByData,
 } from '@/utils/imhAbaForm'
@@ -90,6 +91,22 @@ interface ImhAbaPlanilhaPreviewProps {
   visualModerno?: boolean
   /** Ocupa a altura restante; só a tabela rola. */
   preencherAltura?: boolean
+}
+
+type ImhColunaExibicao =
+  | (typeof IMH_ABA_COLUNAS)[number]
+  | { readonly key: 'valorIndenizar'; readonly label: string; readonly width: number }
+
+const IMH_COLUNAS_EXIBICAO: readonly ImhColunaExibicao[] = IMH_ABA_COLUNAS.flatMap(
+  (col): ImhColunaExibicao[] =>
+    col.key === 'pctIndenizar'
+      ? [col, { key: 'valorIndenizar', label: 'VALOR A INDENIZAR', width: 130 }]
+      : [col],
+)
+
+function textoValorIndenizar(span: { soma: number }, pct: string): string {
+  if (span.soma > 0) return formatValorBrasileiro(span.soma)
+  return (pct ?? '').trim() ? formatValorBrasileiro(0) : '—'
 }
 
 function dash(value: string): string {
@@ -278,7 +295,7 @@ export function ImhAbaPlanilhaPreview({
   )
   const cellTextsByKey = useMemo(() => {
     const map: Record<string, string[]> = {}
-    for (const col of IMH_ABA_COLUNAS) {
+    for (const col of IMH_COLUNAS_EXIBICAO) {
       if (col.key === 'valorTotal') {
         map[col.key] = valorTotalNipSpans.map((span) =>
           span.show ? span.text : '',
@@ -291,7 +308,14 @@ export function ImhAbaPlanilhaPreview({
         )
         continue
       }
-      map[col.key] = linhasExibidas.map((linha) => dash(String(linha[col.key] ?? '')))
+      if (col.key === 'valorIndenizar') {
+        map[col.key] = pctIndenizarNipSpans.map((span, index) =>
+          span.show ? textoValorIndenizar(span, linhasExibidas[index].pctIndenizar) : '',
+        )
+        continue
+      }
+      const key = col.key
+      map[key] = linhasExibidas.map((linha) => dash(String(linha[key] ?? '')))
     }
     return map
   }, [linhasExibidas, valorTotalNipSpans, pctIndenizarNipSpans])
@@ -304,7 +328,7 @@ export function ImhAbaPlanilhaPreview({
     selecionaveis.length > 0 && selecionaveis.every((l) => selection.has(l.id))
   const someSelected = selecionaveis.some((l) => selection.has(l.id))
   const colCount =
-    IMH_ABA_COLUNAS.length + (selectionEnabled ? 1 : 0) + (actionsEnabled ? 1 : 0)
+    IMH_COLUNAS_EXIBICAO.length + (selectionEnabled ? 1 : 0) + (actionsEnabled ? 1 : 0)
   const cellFontSize = expanded
     ? '10px'
     : visualModerno
@@ -324,7 +348,7 @@ export function ImhAbaPlanilhaPreview({
     colHoverHandlers,
     selectionWidth,
     actionsWidth,
-  } = usePlanilhaColunaHover(IMH_ABA_COLUNAS, {
+  } = usePlanilhaColunaHover(IMH_COLUNAS_EXIBICAO, {
     selectionEnabled,
     actionsEnabled,
     descricaoKey: 'descricao',
@@ -706,7 +730,7 @@ export function ImhAbaPlanilhaPreview({
                         </Box>
                       </TableCell>
                     ) : null}
-                    {IMH_ABA_COLUNAS.map((col) => {
+                    {IMH_COLUNAS_EXIBICAO.map((col) => {
                       const colWidth = resolveColWidth(col.key)
                       const colMinWidth = resolveColMinWidth(col.key)
                       return (
@@ -859,14 +883,14 @@ export function ImhAbaPlanilhaPreview({
                             />
                           </TableCell>
                         ) : null}
-                        {IMH_ABA_COLUNAS.map((col) => {
+                        {IMH_COLUNAS_EXIBICAO.map((col) => {
                           const colWidth = resolveColWidth(col.key)
                           const colMinWidth = resolveColMinWidth(col.key)
                           const hovered = isColHovered(col.key)
                           const nipSpan =
                             col.key === 'valorTotal'
                               ? valorTotalNipSpans[index]
-                              : col.key === 'pctIndenizar'
+                              : col.key === 'pctIndenizar' || col.key === 'valorIndenizar'
                                 ? pctIndenizarNipSpans[index]
                                 : null
                           if (nipSpan) {
@@ -899,12 +923,17 @@ export function ImhAbaPlanilhaPreview({
                                 }}
                               >
                                 <PlanilhaExpandedCellContent showFull={hovered}>
-                                  {nipSpan.text}
+                                  {col.key === 'valorIndenizar'
+                                    ? textoValorIndenizar(nipSpan, linha.pctIndenizar)
+                                    : nipSpan.text}
                                 </PlanilhaExpandedCellContent>
                               </TableCell>
                             )
                           }
-                          const text = dash(String(linha[col.key] ?? ''))
+                          const text =
+                            col.key === 'valorIndenizar'
+                              ? '—'
+                              : dash(String(linha[col.key] ?? ''))
                           return (
                             <TableCell
                               key={col.key}
@@ -1048,10 +1077,17 @@ export function ImhAbaPlanilhaPreview({
             {
               titulo: tituloParts.join(' — '),
               fileBaseName: 'IMH',
-              headers: IMH_ABA_COLUNAS.map((c) => c.label),
-              columnWidths: IMH_ABA_COLUNAS.map((c) => c.width),
+              headers: IMH_COLUNAS_EXIBICAO.map((c) => c.label),
+              columnWidths: IMH_COLUNAS_EXIBICAO.map((c) => c.width),
               rows: linhasFiltradas.map((linha) =>
-                IMH_ABA_COLUNAS.map((c) => String(linha[c.key] ?? '').trim()),
+                IMH_COLUNAS_EXIBICAO.map((c) =>
+                  c.key === 'valorIndenizar'
+                    ? textoValorIndenizar(
+                        { soma: linhaImhValorIndenizarNumerico(linha) },
+                        linha.pctIndenizar,
+                      )
+                    : String(linha[c.key] ?? '').trim(),
+                ),
               ),
             },
             formato,

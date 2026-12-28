@@ -32,6 +32,8 @@ import { MENSAGENS_ARQUIVAMENTO } from '@/utils/processoArquivamento'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { useOrdenadorAuth } from '@/contexts/AuthContext'
 import { formatCurrency, formatDate } from '@/utils/format'
+
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { getRoleLabel, loadAppData } from '@/mocks/seed'
 import {
   chavePendenteParaPerfil,
@@ -606,9 +608,12 @@ export default function OrdenadorTimelineDetailPage() {
         <Typography variant="body2" color="text.secondary">
           {pedido.material.descricao}
         </Typography>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          {formatCurrency(pedido.valor)}
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {formatCurrency(pedido.valor)}
+          </Typography>
+          <PedidoValorIndenizado pedido={pedido} variant="text" />
+        </Box>
         <Typography variant="body2" color="text.secondary">
           Solicitado em {formatDate(pedido.dataSolicitacao)}
         </Typography>
@@ -622,6 +627,9 @@ export default function OrdenadorTimelineDetailPage() {
             size="small"
             sx={{ fontWeight: 700, ml: { xs: 0, sm: 'auto' } }}
           />
+        )}
+        {pedido.solemp && pedido.solemp.valor != null && (
+          <PedidoValorIndenizado pedido={pedido} />
         )}
       </Paper>
 

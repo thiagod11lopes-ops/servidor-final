@@ -22,6 +22,7 @@ import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { TIPOS_NOTIFICACAO_TIMELINE_SETOR } from '@/utils/notificacoes'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { resolveEmpenhoExibicao } from '@/utils/empenho'
 import { getRoleLabel } from '@/mocks/seed'
 import {
@@ -287,6 +288,7 @@ export default function OrdenadorTimelinesPage() {
                           size="small"
                           variant="outlined"
                         />
+                        <PedidoValorIndenizado pedido={pedido} />
                         <Chip
                           label={`Solicitação: ${formatDate(pedido.dataSolicitacao)}`}
                           size="small"

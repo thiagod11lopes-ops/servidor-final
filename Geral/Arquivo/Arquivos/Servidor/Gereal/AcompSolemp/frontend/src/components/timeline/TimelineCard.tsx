@@ -51,6 +51,11 @@ export const TimelineCard = memo(function TimelineCard({
     isCompleted ? 'timeline-card-shell--completed' : '',
     isAguardando ? 'timeline-card-shell--aguardando' : '',
     isDevolvido ? 'timeline-card-shell--devolvido' : '',
+    ETAPAS_COM_SOLEMP_NO_CARD.has(node.etapa.chave) &&
+    node.solempValor != null &&
+    node.indenizacaoImh
+      ? 'timeline-card-shell--valores'
+      : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -154,9 +159,29 @@ export const TimelineCard = memo(function TimelineCard({
             </p>
           ) : null}
           {node.solempValor != null ? (
-            <p className="timeline-card-solemp-valor" style={{ color: timelineTheme.blue }}>
-              {formatCurrency(node.solempValor)}
-            </p>
+            node.indenizacaoImh ? (
+              <div className="timeline-card-valores">
+                <p className="timeline-card-solemp-valor" style={{ color: timelineTheme.blue }}>
+                  {formatCurrency(node.solempValor)}
+                </p>
+                <p
+                  className="timeline-card-solemp-valor"
+                  style={{ color: timelineTheme.text }}
+                  title={node.indenizacaoImh.label}
+                >
+                  {node.indenizacaoImh.label}{' '}
+                  <span style={{ color: timelineTheme.blue }}>
+                    {[node.indenizacaoImh.percentual, formatCurrency(node.indenizacaoImh.valor)]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </span>
+                </p>
+              </div>
+            ) : (
+              <p className="timeline-card-solemp-valor" style={{ color: timelineTheme.blue }}>
+                {formatCurrency(node.solempValor)}
+              </p>
+            )
           ) : null}
         </div>
       ) : null}

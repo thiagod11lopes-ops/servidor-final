@@ -9,6 +9,7 @@ import {
   alpha,
 } from '@mui/material'
 import { PlanilhaBuscaField } from '@/components/clinica/PlanilhaBuscaField'
+import { SelecionarPacienteEnvio } from '@/components/clinica/SelecionarPacienteEnvio'
 import SendIcon from '@mui/icons-material/Send'
 import {
   useCallback,
@@ -40,6 +41,11 @@ import { DivMaterialForm } from '@/components/clinica/DivMaterialForm'
 import { ImhAbaForm } from '@/components/clinica/ImhAbaForm'
 import { ImhDivMaterialEnvioModal } from '@/components/clinica/ImhDivMaterialEnvioModal'
 import { ImhDivMaterialLancamentoDialog } from '@/components/clinica/ImhDivMaterialLancamentoDialog'
+import { ImhDivMaterialGrupoDialog } from '@/components/clinica/ImhDivMaterialGrupoDialog'
+import {
+  criarGrupoMesmoPaciente,
+  type ImhDivMaterialGrupo,
+} from '@/utils/imhDivMaterialGrupo'
 import { PlanilhaExcluirLinhaModal } from '@/components/clinica/PlanilhaExcluirLinhaModal'
 import {
   PlanilhaApagarModal,
@@ -104,6 +110,8 @@ import {
 import {
   createFiltroMesAtualEnviar,
   ensureFiltroMostraAlgumaLinha,
+  lerFiltrosPlanilhaLocal,
+  salvarFiltrosPlanilhaLocal,
   filtroAposLancamentosNoMes,
   normalizePlanilhaDataFiltro,
   type PlanilhaDataFiltro,
@@ -354,6 +362,7 @@ export default function ClinicaNovoPedidoPage() {
     const hydrateKey = `${clinicaId}:${planilhasModo}`
     let cancelled = false
     let filtroAberturaAplicado = false
+    let filtrosSalvosRestaurados = false
     setPlanilhasReady(false)
 
     const uiContentScore = () =>
@@ -410,21 +419,36 @@ export default function ClinicaNovoPedidoPage() {
           state.linhasAjustadasManualmente || snapshotDiv.length >= rebuiltDiv.length
             ? snapshotDiv
             : rebuiltDiv
+        const filtrosLocais = lerFiltrosPlanilhaLocal(clinicaId, planilhasModo)
+        const temConteudo =
+          imhToUse.linhas.length > 0 ||
+          nextDiv.length > 0 ||
+          planilhasLivresContentScore(state) > 0
+        const imhSalvo =
+          filtrosLocais.imh ?? (temConteudo ? state.planilhaFiltros?.imh : undefined)
+        const divSalvo =
+          filtrosLocais.divMaterial ??
+          (temConteudo ? state.planilhaFiltros?.divMaterial : undefined)
+        const restaurarServidor =
+          filtroAberturaAplicado && !filtrosSalvosRestaurados && Boolean(imhSalvo || divSalvo)
         const imhFiltro = ensureFiltroMostraAlgumaLinha(
-          createFiltroMesAtualEnviar(),
+          imhSalvo ?? createFiltroMesAtualEnviar(),
           imhToUse.linhas.map((l) => l.data),
           imhToUse.linhas.length,
         )
         const divFiltro = ensureFiltroMostraAlgumaLinha(
-          createFiltroMesAtualEnviar(),
+          divSalvo ?? createFiltroMesAtualEnviar(),
           nextDiv.map((l) => l.dataProcedimento),
           nextDiv.length,
         )
-        if (!filtroAberturaAplicado) {
+        if (!filtroAberturaAplicado || restaurarServidor) {
+          imhDataFiltroRef.current = imhFiltro
+          divMaterialDataFiltroRef.current = divFiltro
           setImhDataFiltro(imhFiltro)
           setDivMaterialDataFiltro(divFiltro)
           filtroAberturaAplicado = true
         }
+        if (imhSalvo || divSalvo) filtrosSalvosRestaurados = true
         setImhForm(imhToUse)
         setDivMaterialLinhas(sortDivMaterialLinhas(nextDiv))
         if (
@@ -737,7 +761,9 @@ export default function ClinicaNovoPedidoPage() {
     (next: PlanilhaDataFiltro) => {
       const normalized = normalizePlanilhaDataFiltro(next)
       const aplicar = () => {
+        imhDataFiltroRef.current = normalized
         setImhDataFiltro(normalized)
+        salvarFiltrosPlanilhaLocal(clinicaId, modoRef.current, { imh: normalized })
         persist({
           planilhaFiltros: {
             imh: normalized,
@@ -751,14 +777,16 @@ export default function ClinicaNovoPedidoPage() {
       }
       aplicar()
     },
-    [mostrarTodosComCarregamento, persist],
+    [clinicaId, mostrarTodosComCarregamento, persist],
   )
 
   const handleDivMaterialDataFiltroChange = useCallback(
     (next: PlanilhaDataFiltro) => {
       const normalized = normalizePlanilhaDataFiltro(next)
       const aplicar = () => {
+        divMaterialDataFiltroRef.current = normalized
         setDivMaterialDataFiltro(normalized)
+        salvarFiltrosPlanilhaLocal(clinicaId, modoRef.current, { divMaterial: normalized })
         persist({
           planilhaFiltros: {
             imh: imhDataFiltroRef.current,
@@ -772,7 +800,7 @@ export default function ClinicaNovoPedidoPage() {
       }
       aplicar()
     },
-    [mostrarTodosComCarregamento, persist],
+    [clinicaId, mostrarTodosComCarregamento, persist],
   )
 
   const abaAtiva = useMemo(
@@ -805,6 +833,7 @@ export default function ClinicaNovoPedidoPage() {
   const modoCorrigir = Boolean(idsCorrigir)
   const [idsAdicionadosCorrecao, setIdsAdicionadosCorrecao] = useState<string[]>([])
   const [parDraft, setParDraft] = useState<ImhDivMaterialParDraft | null>(null)
+  const [parGrupo, setParGrupo] = useState<ImhDivMaterialGrupo | null>(null)
   const [exclusaoLinha, setExclusaoLinha] = useState<{
     origem: 'imh' | 'div'
     linhaId: string
@@ -903,6 +932,10 @@ export default function ClinicaNovoPedidoPage() {
       setSelectedImhIds(new Set())
       setSelectedDivMaterialIds(new Set())
 
+      salvarFiltrosPlanilhaLocal(clinicaId, planilhasModo, {
+        imh: filtroImhImport,
+        divMaterial: filtroDivImport,
+      })
       const aplicarFiltroImport = () => {
         setImhDataFiltro(filtroImhImport)
         setDivMaterialDataFiltro(filtroDivImport)
@@ -1847,6 +1880,7 @@ export default function ClinicaNovoPedidoPage() {
   }, [])
 
   const abrirNovoPar = () => {
+    setParGrupo(null)
     setParModo('adicionar')
     setParDraft(
       createEmptyParDraft(
@@ -1860,6 +1894,21 @@ export default function ClinicaNovoPedidoPage() {
     const linha = imhFormRef.current.linhas.find((item) => item.id === linhaId)
     if (!linha) return
     setParModo('editar')
+    const grupo =
+      user?.perfil === 'CLINICA'
+        ? criarGrupoMesmoPaciente({
+            form: imhFormRef.current,
+            divLinhas: divMaterialLinhasRef.current,
+            origem: 'imh',
+            linhaId,
+            permitidos: idsCorrigirVisiveis,
+          })
+        : null
+    if (grupo && grupo.drafts.length > 1) {
+      setParGrupo(grupo)
+      return
+    }
+    setParGrupo(null)
     setParDraft(draftFromImhLinha(imhFormRef.current, linha, divMaterialLinhasRef.current))
   }
 
@@ -1867,39 +1916,78 @@ export default function ClinicaNovoPedidoPage() {
     const linha = divMaterialLinhasRef.current.find((item) => item.id === linhaId)
     if (!linha) return
     setParModo('editar')
+    const grupo =
+      user?.perfil === 'CLINICA'
+        ? criarGrupoMesmoPaciente({
+            form: imhFormRef.current,
+            divLinhas: divMaterialLinhasRef.current,
+            origem: 'div',
+            linhaId,
+            permitidos: idsCorrigirVisiveis,
+          })
+        : null
+    if (grupo && grupo.drafts.length > 1) {
+      setParGrupo(grupo)
+      return
+    }
+    setParGrupo(null)
     setParDraft(draftFromDivLinha(imhFormRef.current, linha, imhFormRef.current.linhas))
   }
 
-  const salvarPar = (draft: ImhDivMaterialParDraft) => {
-    const saved = aplicarParNasPlanilhas({
-      form: imhFormRef.current,
+  const salvarPar = (draft: ImhDivMaterialParDraft) => salvarPares([draft])
+
+  const salvarPares = (drafts: ImhDivMaterialParDraft[]) => {
+    if (drafts.length === 0) {
+      setParGrupo(null)
+      return
+    }
+    let saved = {
+      imh: imhFormRef.current,
       divLinhas: divMaterialLinhasRef.current,
-      draft,
-    })
+      imhId: '',
+      divId: '',
+    }
+    const idsSalvos: { imhId: string; divId: string }[] = []
+    for (const draft of drafts) {
+      saved = aplicarParNasPlanilhas({
+        form: saved.imh,
+        divLinhas: saved.divLinhas,
+        draft,
+      })
+      idsSalvos.push({ imhId: saved.imhId, divId: saved.divId })
+    }
     imhFormRef.current = saved.imh
     divMaterialLinhasRef.current = saved.divLinhas
     setImhForm(saved.imh)
     setDivMaterialLinhas(saved.divLinhas)
     if (idsCorrigir) {
       setIdsAdicionadosCorrecao((prev) => [
-        ...new Set([...prev, saved.imhId, saved.divId]),
+        ...new Set([...prev, ...idsSalvos.flatMap((ids) => [ids.imhId, ids.divId])]),
       ])
     }
-    const dataImhSalva = saved.imh.linhas.find((linha) => linha.id === saved.imhId)?.data ?? ''
-    const dataDivSalva =
-      saved.divLinhas.find((linha) => linha.id === saved.divId)?.dataProcedimento ?? ''
+    const datasImhSalvas = idsSalvos.map(
+      (ids) => saved.imh.linhas.find((linha) => linha.id === ids.imhId)?.data ?? '',
+    )
+    const datasDivSalvas = idsSalvos.map(
+      (ids) =>
+        saved.divLinhas.find((linha) => linha.id === ids.divId)?.dataProcedimento ?? '',
+    )
     const filtroImh = filtroAposLancamentosNoMes(
       imhDataFiltroRef.current,
-      [dataImhSalva],
+      datasImhSalvas,
       saved.imh.linhas.map((linha) => linha.data),
       saved.imh.linhas.length,
     )
     const filtroDiv = filtroAposLancamentosNoMes(
       divMaterialDataFiltroRef.current,
-      [dataDivSalva],
+      datasDivSalvas,
       saved.divLinhas.map((linha) => linha.dataProcedimento),
       saved.divLinhas.length,
     )
+    salvarFiltrosPlanilhaLocal(clinicaId, planilhasModo, {
+      imh: filtroImh,
+      divMaterial: filtroDiv,
+    })
     const aplicarFiltroSalvo = () => {
       setImhDataFiltro(filtroImh)
       setDivMaterialDataFiltro(filtroDiv)
@@ -1919,6 +2007,7 @@ export default function ClinicaNovoPedidoPage() {
       planilhaFiltros: { imh: filtroImh, divMaterial: filtroDiv },
     })
     setParDraft(null)
+    setParGrupo(null)
   }
 
   const excluirParImh = (linhaId: string) => {
@@ -2370,6 +2459,16 @@ export default function ClinicaNovoPedidoPage() {
                   flexShrink: 0,
                   mr: 1,
                   my: 0.25,
+                  ...(abaAtivaId === IMH_ABA_ID || abaAtivaId === DIV_MATERIAL_ABA_ID
+                    ? {
+                        flexWrap: { xs: 'wrap', md: 'nowrap' },
+                        justifyContent: { xs: 'flex-end', md: 'flex-start' },
+                        width: { xs: '100%', md: 'auto' },
+                        mr: { xs: 0, md: 1 },
+                        px: { xs: 0.5, md: 0 },
+                        boxSizing: 'border-box',
+                      }
+                    : {}),
                 }}
               >
                 {abaAtivaId === DIV_MATERIAL_ABA_ID ? (
@@ -2378,8 +2477,41 @@ export default function ClinicaNovoPedidoPage() {
                     onCommit={setBuscaDivMaterial}
                     sx={{
                       minWidth: { xs: 160, sm: 220 },
-                      maxWidth: 280,
-                      flex: 1,
+                      maxWidth: { xs: '100%', md: 280 },
+                      flex: { xs: '1 1 100%', md: 1 },
+                    }}
+                  />
+                ) : null}
+                {abaAtivaId === IMH_ABA_ID || abaAtivaId === DIV_MATERIAL_ABA_ID ? (
+                  <SelecionarPacienteEnvio
+                    imhLinhas={imhFormVisivel.linhas}
+                    divLinhas={divMaterialLinhasVisiveis}
+                    finalizedImhIds={imhForm.finalizedImhIds}
+                    finalizedDivIds={finalizedDivMaterialIds}
+                    selectedImhIds={selectedImhIds}
+                    selectedDivIds={selectedDivMaterialIds}
+                    disabled={isEnviando}
+                    selectedImhCount={selectedImhCount}
+                    selectedDivCount={selectedDivCount}
+                    imhFiltro={imhDataFiltro}
+                    divFiltro={divMaterialDataFiltro}
+                    onToggle={(imhIds, divIds, selecionar) => {
+                      setSelectedImhIds((prev) => {
+                        const next = new Set(prev)
+                        for (const id of imhIds) {
+                          if (selecionar) next.add(id)
+                          else next.delete(id)
+                        }
+                        return next
+                      })
+                      setSelectedDivMaterialIds((prev) => {
+                        const next = new Set(prev)
+                        for (const id of divIds) {
+                          if (selecionar) next.add(id)
+                          else next.delete(id)
+                        }
+                        return next
+                      })
                     }}
                   />
                 ) : null}
@@ -2438,14 +2570,38 @@ export default function ClinicaNovoPedidoPage() {
       </Box>
     </Box>
 
+      {parGrupo ? (
+        <ImhDivMaterialGrupoDialog
+          grupo={parGrupo}
+          clinicaSomenteLeitura={Boolean(clinicaLogada?.nome?.trim())}
+          onClose={() => setParGrupo(null)}
+          onSave={salvarPares}
+        />
+      ) : null}
+
       <ImhDivMaterialLancamentoDialog
         open={Boolean(parDraft)}
         modo={parModo}
         draft={parDraft}
         clinicaSomenteLeitura={Boolean(clinicaLogada?.nome?.trim())}
         anchorLinhaId={parDraft?.imhId ?? parDraft?.divId ?? null}
+        telaInteira={user?.perfil === 'CLINICA'}
         onClose={() => setParDraft(null)}
         onSave={salvarPar}
+        onAdicionarMaterial={
+          user?.perfil === 'CLINICA'
+            ? (atual) => {
+                if (!parDraft) return
+                setParGrupo({
+                  drafts: [parDraft],
+                  rascunhosAtuais: [atual],
+                  inicial: 0,
+                  adicionarAoAbrir: true,
+                })
+                setParDraft(null)
+              }
+            : undefined
+        }
       />
 
       <PlanilhaApagarModal

@@ -19,6 +19,7 @@ import { useClinicaPedido } from '@/hooks/useClinicaPedidos'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { resolveEtapaNomeExibicao } from '@/utils/timelineFlow'
 import { formatCurrency, formatNip } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 
 export default function ClinicaTimelineDetailPage() {
   const { id = '' } = useParams()
@@ -122,9 +123,12 @@ export default function ClinicaTimelineDetailPage() {
         <Typography variant="body2" color="text.secondary">
           {pedido.material.descricao}
         </Typography>
-        <Typography variant="body2" sx={{ fontWeight: 700 }}>
-          {formatCurrency(pedido.valor)}
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+          <Typography variant="body2" sx={{ fontWeight: 700 }}>
+            {formatCurrency(pedido.valor)}
+          </Typography>
+          <PedidoValorIndenizado pedido={pedido} variant="text" />
+        </Box>
       </Paper>
 
       <Box sx={{ mb: 0.5 }}>

@@ -158,6 +158,47 @@ export interface PlanilhaFiltrosPersistidos {
   divMaterial?: PlanilhaDataFiltro
 }
 
+const FILTROS_LOCAIS_PREFIX = 'acompopms:planilhas-filtros:'
+const filtrosLocaisMemoria = new Map<string, PlanilhaFiltrosPersistidos>()
+
+export function lerFiltrosPlanilhaLocal(
+  clinicaId: string,
+  modo: string,
+): PlanilhaFiltrosPersistidos {
+  const key = `${FILTROS_LOCAIS_PREFIX}${clinicaId}:${modo}`
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw) {
+      const parsed = JSON.parse(raw) as PlanilhaFiltrosPersistidos
+      return {
+        ...(parsed?.imh ? { imh: normalizePlanilhaDataFiltro(parsed.imh) } : {}),
+        ...(parsed?.divMaterial
+          ? { divMaterial: normalizePlanilhaDataFiltro(parsed.divMaterial) }
+          : {}),
+      }
+    }
+  } catch {
+    // Usa a memória quando o armazenamento local estiver indisponível.
+  }
+  return filtrosLocaisMemoria.get(key) ?? {}
+}
+
+export function salvarFiltrosPlanilhaLocal(
+  clinicaId: string | null | undefined,
+  modo: string,
+  patch: PlanilhaFiltrosPersistidos,
+): void {
+  if (!clinicaId) return
+  const key = `${FILTROS_LOCAIS_PREFIX}${clinicaId}:${modo}`
+  const next = { ...lerFiltrosPlanilhaLocal(clinicaId, modo), ...patch }
+  filtrosLocaisMemoria.set(key, next)
+  try {
+    localStorage.setItem(key, JSON.stringify(next))
+  } catch {
+    // Mantém o filtro em memória quando o armazenamento local estiver indisponível.
+  }
+}
+
 export function normalizePlanilhaFiltrosPersistidos(
   value: PlanilhaFiltrosPersistidos | undefined | null,
 ): PlanilhaFiltrosPersistidos {

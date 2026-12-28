@@ -17,6 +17,7 @@ import { usePedido } from '@/hooks/usePedidos'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { nomeEtapaExibida } from '@/utils/etapaExibida'
 
 export default function ProcessoDetailPage() {
@@ -55,7 +56,7 @@ export default function ProcessoDetailPage() {
                 <strong>Quantidade:</strong> {pedido.quantidade} {pedido.material.unidade}
               </Typography>
               <Typography variant="body2">
-                <strong>Valor:</strong> {formatCurrency(pedido.valor)}
+                <strong>Valor:</strong> {formatCurrency(pedido.valor)} <PedidoValorIndenizado pedido={pedido} variant="text" />
               </Typography>
               <Typography variant="body2">
                 <strong>Solicitação:</strong> {formatDate(pedido.dataSolicitacao)}

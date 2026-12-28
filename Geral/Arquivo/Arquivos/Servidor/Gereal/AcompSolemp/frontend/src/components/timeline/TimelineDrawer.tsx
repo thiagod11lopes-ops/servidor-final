@@ -7,6 +7,7 @@ import { TimelineStatus } from './TimelineStatus'
 import { TimelineActionButton } from './TimelineActionButton'
 import { timelineTheme } from './theme'
 import { formatCurrency, formatDateTime, formatNip } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { useAuth } from '@/contexts/AuthContext'
 import {
@@ -590,6 +591,7 @@ export const TimelineDrawer = memo(function TimelineDrawer({
                         icon: FileText,
                         label: 'Valor',
                         value: formatCurrency(detail.pedido.valor),
+                        complementar: <PedidoValorIndenizado pedido={detail.pedido} variant="drawer" />,
                       },
                     ]}
                   />
@@ -739,7 +741,7 @@ function MetaBlock({
   items,
   compact = false,
 }: {
-  items: Array<{ icon: typeof User; label: string; value: string }>
+  items: Array<{ icon: typeof User; label: string; value: string; complementar?: React.ReactNode }>
   compact?: boolean
 }) {
   return (
@@ -777,11 +779,12 @@ function MetaBlock({
                 fontWeight: 600,
                 textAlign: 'right',
                 lineHeight: 1.25,
-                maxWidth: 210,
+                maxWidth: item.complementar ? 'none' : 210,
                 wordBreak: 'break-word',
               }}
             >
               {item.value}
+              {item.complementar}
             </span>
           </div>
         )

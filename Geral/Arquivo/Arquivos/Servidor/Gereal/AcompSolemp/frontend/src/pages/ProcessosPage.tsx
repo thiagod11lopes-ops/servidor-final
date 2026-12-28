@@ -11,6 +11,7 @@ import { ProcessFilters } from '@/components/workflow/ProcessFilters'
 import { usePedidos } from '@/hooks/usePedidos'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { nomeEtapaExibida } from '@/utils/etapaExibida'
 
 export default function ProcessosPage() {
@@ -27,7 +28,12 @@ export default function ProcessosPage() {
       {
         accessorKey: 'valor',
         header: 'Valor',
-        cell: ({ getValue }) => formatCurrency(getValue<number>()),
+        cell: ({ getValue, row }) => (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {formatCurrency(getValue<number>())}
+            <PedidoValorIndenizado pedido={row.original} />
+          </span>
+        ),
       },
       {
         id: 'etapaAtual',

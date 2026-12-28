@@ -32,6 +32,7 @@ import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { calcularProgressoTimeline } from '@/utils/portal'
 import { TIMELINE_ETAPA_META, resolveEtapaNomeExibicao } from '@/utils/timelineFlow'
 import { formatCurrency, formatDate, formatNip } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { resolveEmpenhoExibicao } from '@/utils/empenho'
 import type { PedidoComDetalhes, WorkflowEtapa } from '@/types'
 
@@ -318,6 +319,7 @@ export default function GestorTimelinesPage() {
                                 size="small"
                                 variant="outlined"
                               />
+                              <PedidoValorIndenizado pedido={pedido} />
                               <Chip
                                 label={formatDate(pedido.dataSolicitacao)}
                                 size="small"

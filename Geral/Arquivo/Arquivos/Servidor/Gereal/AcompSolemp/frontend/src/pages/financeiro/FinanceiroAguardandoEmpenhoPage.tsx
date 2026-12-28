@@ -15,6 +15,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { useFinanceiroAguardandoEmpenho } from '@/hooks/useFinanceiroPedidos'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { premiumTokens } from '@/theme/tokens'
 
 function valorSolemp(pedido: { solemp?: { valor?: number } | null; valor: number }) {
@@ -169,6 +170,7 @@ export default function FinanceiroAguardandoEmpenhoPage() {
                         variant="outlined"
                         sx={{ borderColor: premiumTokens.orange, color: premiumTokens.orange }}
                       />
+                      <PedidoValorIndenizado pedido={pedido} />
                       <Chip
                         label={`Solicitação: ${formatDate(pedido.dataSolicitacao)}`}
                         size="small"

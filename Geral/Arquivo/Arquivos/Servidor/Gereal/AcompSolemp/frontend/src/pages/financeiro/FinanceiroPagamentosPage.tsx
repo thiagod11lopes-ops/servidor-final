@@ -16,6 +16,7 @@ import { TimelineListToolbar } from '@/components/common/TimelineListToolbar'
 import { useFinanceiroPedidos } from '@/hooks/useFinanceiroPedidos'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { resolveEmpenhoExibicao } from '@/utils/empenho'
 import {
   pedidoEtapaConcluidaParaChave,
@@ -170,6 +171,7 @@ export default function FinanceiroPagamentosPage() {
                           size="small"
                           variant="outlined"
                         />
+                        <PedidoValorIndenizado pedido={pedido} />
                         <Chip
                           label={`Solicitação: ${formatDate(pedido.dataSolicitacao)}`}
                           size="small"

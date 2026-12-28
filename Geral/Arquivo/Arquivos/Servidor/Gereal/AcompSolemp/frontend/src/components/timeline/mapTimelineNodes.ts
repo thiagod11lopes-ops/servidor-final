@@ -18,6 +18,7 @@ import { resolveEmpenhoExibicao } from '@/utils/empenho'
 import { resolveJustificativaDevolucaoPedido } from '@/utils/devolverPlanilha'
 import { loadAppData } from '@/mocks/seed'
 import { somarPctIndenizarDoPedido } from '@/utils/totalIndenizado'
+import { resolverIndenizacaoPedidoImh } from '@/utils/pedidoIndenizacaoImh'
 
 const ETAPAS_COM_INDENIZAR_NO_CARD = new Set([
   'DIV_MAT_AUDITORIA',
@@ -205,6 +206,11 @@ export function buildTimelineNode(
       solempNumero,
       solempValor,
       valorIndenizar: null,
+      indenizacaoImh:
+        solempValor != null &&
+        ['DIV_MAT_CONFECCAO_SOLEMP', 'DIV_MAT_FINANCAS', 'DIV_MAT_EMPENHADO'].includes(etapa.chave)
+          ? resolverIndenizacaoPedidoImh(pedido)
+          : null,
       empenhoExibicao,
       observacaoResumo: null,
       edgeAfter: 'waiting',
@@ -269,6 +275,11 @@ export function buildTimelineNode(
     solempNumero,
     solempValor,
     valorIndenizar,
+    indenizacaoImh:
+      solempValor != null &&
+      ['DIV_MAT_CONFECCAO_SOLEMP', 'DIV_MAT_FINANCAS', 'DIV_MAT_EMPENHADO'].includes(etapa.chave)
+        ? resolverIndenizacaoPedidoImh(pedido)
+        : null,
     empenhoExibicao,
     observacaoResumo: historico?.observacao?.slice(0, 120) ?? null,
     edgeAfter: 'waiting',

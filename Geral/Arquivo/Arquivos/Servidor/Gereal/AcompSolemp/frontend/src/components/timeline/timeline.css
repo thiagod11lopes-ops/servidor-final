@@ -587,6 +587,23 @@
   font-variant-numeric: tabular-nums;
 }
 
+.timeline-card-shell.timeline-card-shell--valores {
+  width: 380px;
+  min-width: 380px;
+  max-width: 380px;
+}
+
+.timeline-card-valores {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+
+.timeline-card-valores p {
+  white-space: nowrap;
+}
+
 .timeline-card-details-btn {
   margin-top: auto;
   display: inline-flex;

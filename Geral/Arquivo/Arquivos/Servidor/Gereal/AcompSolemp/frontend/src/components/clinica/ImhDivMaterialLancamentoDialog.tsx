@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Alert, Box, MenuItem, TextField } from '@mui/material'
+import { Alert, Box, Button, MenuItem, TextField } from '@mui/material'
+import AddIcon from '@mui/icons-material/Add'
+import { ConfirmarDescartePlanilhaDialog } from '@/components/clinica/ConfirmarDescartePlanilhaDialog'
 import {
   PlanilhaEditSection,
   PlanilhaLinhaEditDialog,
@@ -66,8 +68,10 @@ interface ImhDivMaterialLancamentoDialogProps {
   draft: ImhDivMaterialParDraft | null
   clinicaSomenteLeitura?: boolean
   anchorLinhaId?: string | null
+  telaInteira?: boolean
   onClose: () => void
   onSave: (draft: ImhDivMaterialParDraft) => void
+  onAdicionarMaterial?: (atual: ImhDivMaterialParDraft) => void
 }
 
 function syncShared(
@@ -86,19 +90,59 @@ function syncShared(
   return { ...draft, imh, div }
 }
 
+const layoutCabecalho = [
+  [0, 11, 20], // Clínica
+  [1, 9, 20], // Nº CP
+  [2, 9, 20], // NIP
+  [3, 9, 20], // Vínculo
+  [4, 9, 20], // NIP do titular
+  [5, 13, 20], // Nome do usuário
+] as const
+
+const layoutProcedimento = [
+  [4, 60, 60], // Descrição do procedimento/medicamento
+  [0, 12, 12], // Data
+  [1, 12, 12], // Valor unitário
+  [2, 12, 12], // Quantidade
+  [3, 12, 12], // Valor total
+  [5, 12, 12], // % a indenizar
+] as const
+
+const layoutDivMaterial = [
+  [0, 12, 12], // Data do procedimento
+  [5, 12, 12], // NIP
+  [7, 18, 18], // Nome do paciente
+  [8, 18, 18], // Fornecedor
+  [6, 60, 60], // Descrição do material
+  [1, 12, 12], // Modalidade licitatória
+  [2, 12, 12], // UASG
+  [3, 12, 12], // NUP (modalidade)
+  [4, 12, 12], // Nº do item
+  [13, 12, 12], // CNPJ
+  [9, 12, 12], // Mapa
+  [10, 12, 12], // Vale de sala
+  [11, 12, 12], // Vigência
+  [12, 12, 12], // NUP SIGAD
+  [14, 12, 12], // Valor total
+] as const
+
 export function ImhDivMaterialLancamentoDialog({
   open,
   modo,
   draft,
   clinicaSomenteLeitura = false,
   anchorLinhaId = null,
+  telaInteira = false,
   onClose,
   onSave,
+  onAdicionarMaterial,
 }: ImhDivMaterialLancamentoDialogProps) {
   const [local, setLocal] = useState<ImhDivMaterialParDraft | null>(draft)
   const [tentouSalvar, setTentouSalvar] = useState(false)
+  const [confirmarDescarte, setConfirmarDescarte] = useState(false)
 
   useEffect(() => {
+    setConfirmarDescarte(false)
     if (!open || !draft) return
     setLocal(draft)
     setTentouSalvar(false)
@@ -151,24 +195,64 @@ export function ImhDivMaterialLancamentoDialog({
     onSave(ready)
   }
 
+  const solicitarFechamento = () => {
+    if (
+      telaInteira &&
+      draft &&
+      local &&
+      JSON.stringify(local) !== JSON.stringify(draft)
+    ) {
+      setConfirmarDescarte(true)
+      return
+    }
+    onClose()
+  }
+
   return (
+    <>
     <PlanilhaLinhaEditDialog
       open={open}
       title={modo === 'adicionar' ? 'Novo lançamento' : 'Editar lançamento'}
       subtitle="IMH e Div. Material"
       badge="IMH + Div. Material"
-      onClose={onClose}
+      onClose={solicitarFechamento}
       onSave={handleSave}
       saveLabel={modo === 'adicionar' ? 'Adicionar lançamento' : 'Salvar lançamento'}
       anchorLinhaId={anchorLinhaId}
       preferredMaxHeightPx={920}
+      telaInteira={telaInteira}
+      acoesExtras={
+        onAdicionarMaterial ? (
+          <Button
+            variant="outlined"
+            startIcon={<AddIcon />}
+            onClick={() => onAdicionarMaterial(local ?? current)}
+            sx={{ textTransform: 'none', fontWeight: 700, minHeight: 32 }}
+          >
+            Adicionar material
+          </Button>
+        ) : undefined
+      }
     >
-      <Box sx={{ display: 'grid', gap: 1.25 }}>
+      <Box
+        sx={{
+          display: 'grid',
+          gap: 1.25,
+          ...(telaInteira
+            ? {
+                '@media (max-height: 700px) and (min-width: 900px)': {
+                  gap: 0.75,
+                  '& .MuiAlert-root': { py: 0 },
+                },
+              }
+            : {}),
+        }}
+      >
         {invalidos.length > 0 ? (
           <Alert severity="error">Revise os campos em vermelho.</Alert>
         ) : null}
 
-        <PlanilhaEditSection title="IMH — cabeçalho e beneficiário" columns={3}>
+        <PlanilhaEditSection title="IMH — cabeçalho e beneficiário" columns={3} columnsTelaInteira={6} layoutTelaInteira={layoutCabecalho}>
           <TextField
             label="Clínica"
             value={current.clinica}
@@ -254,7 +338,7 @@ export function ImhDivMaterialLancamentoDialog({
           />
         </PlanilhaEditSection>
 
-        <PlanilhaEditSection title="IMH — procedimento e valores" columns={4}>
+        <PlanilhaEditSection title="IMH — procedimento e valores" columns={4} columnsTelaInteira={6} layoutTelaInteira={layoutProcedimento}>
           <TextField
             label="DATA"
             value={current.imh.data}
@@ -326,7 +410,7 @@ export function ImhDivMaterialLancamentoDialog({
           />
         </PlanilhaEditSection>
 
-        <PlanilhaEditSection title="Div. Material" columns={3}>
+        <PlanilhaEditSection title="Div. Material" columns={3} columnsTelaInteira={5} layoutTelaInteira={layoutDivMaterial}>
           <TextField
             label="Data do procedimento"
             value={current.div.dataProcedimento}
@@ -491,5 +575,14 @@ export function ImhDivMaterialLancamentoDialog({
         </PlanilhaEditSection>
       </Box>
     </PlanilhaLinhaEditDialog>
+    <ConfirmarDescartePlanilhaDialog
+      open={open && confirmarDescarte}
+      onContinuar={() => setConfirmarDescarte(false)}
+      onDescartar={() => {
+        setConfirmarDescarte(false)
+        onClose()
+      }}
+    />
+    </>
   )
 }

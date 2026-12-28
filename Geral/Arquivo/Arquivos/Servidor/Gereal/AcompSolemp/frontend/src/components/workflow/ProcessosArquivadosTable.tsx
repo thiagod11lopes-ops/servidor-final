@@ -13,6 +13,7 @@ import { DataTable } from '@/components/common/DataTable'
 import { AuditoriaPlanilhaModal } from '@/components/ordenador/AuditoriaPlanilhaModal'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import { formatCurrency, formatDateTime } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 
 interface ProcessosArquivadosTableProps {
   processos: ProcessoArquivado[]
@@ -79,7 +80,12 @@ export function ProcessosArquivadosTable({
       {
         accessorKey: 'valor',
         header: 'Valor',
-        cell: ({ getValue }) => formatCurrency(getValue<number>()),
+        cell: ({ getValue, row }) => (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            {formatCurrency(getValue<number>())}
+            <PedidoValorIndenizado pedidoId={row.original.pedidoId} />
+          </span>
+        ),
       },
       {
         accessorKey: 'concluidoEm',

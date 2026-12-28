@@ -21,6 +21,7 @@ import {
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import { formatCurrency, formatDate } from '@/utils/format'
+import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { financeiroPagamentoConcluido } from '@/utils/portal'
 import { MENSAGENS_ARQUIVAMENTO } from '@/utils/processoArquivamento'
 
@@ -339,9 +340,12 @@ export default function FinanceiroPagamentoDetailPage() {
               <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
                 Valor
               </Typography>
-              <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'primary.main' }}>
-                {formatCurrency(pedido.valor)}
-              </Typography>
+              <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 1 }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'primary.main' }}>
+                  {formatCurrency(pedido.valor)}
+                </Typography>
+                <PedidoValorIndenizado pedido={pedido} variant="text" />
+              </Box>
             </Box>
           </Box>
 
@@ -386,9 +390,12 @@ export default function FinanceiroPagamentoDetailPage() {
                 }}
               >
                 {pedido.solemp.valor != null && (
-                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                    {formatCurrency(pedido.solemp.valor)}
-                  </Typography>
+                  <>
+                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                      {formatCurrency(pedido.solemp.valor)}
+                    </Typography>
+                    <PedidoValorIndenizado pedido={pedido} variant="text" />
+                  </>
                 )}
                 {pedido.notaFiscal && (
                   <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>

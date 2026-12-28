@@ -10,7 +10,7 @@ import {
   Typography,
   alpha,
 } from '@mui/material'
-import { useLayoutEffect, useState, type ReactNode } from 'react'
+import { Children, createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react'
 import { EXCEL_SHEET } from '@/components/clinica/spreadsheetExcelTheme'
 import { premiumTokens } from '@/theme/tokens'
 
@@ -98,11 +98,17 @@ export const planilhaEditAutocompleteSlotProps = {
   },
 } as const
 
+const TelaInteiraContext = createContext(false)
+
 interface PlanilhaEditSectionProps {
   title: string
   children: ReactNode
   /** Colunas do grid interno (sm+). */
   columns?: 2 | 3 | 4
+  /** Colunas em telas grandes quando o modal ocupa a tela inteira. */
+  columnsTelaInteira?: number
+  /** Ordem dos campos em tela inteira: [índice original, largura em tela grande, largura em tela média]. */
+  layoutTelaInteira?: ReadonlyArray<readonly [number, number, number]>
 }
 
 /** Bloco compacto de campos agrupados no modal de edição. */
@@ -110,7 +116,29 @@ export function PlanilhaEditSection({
   title,
   children,
   columns = 3,
+  columnsTelaInteira,
+  layoutTelaInteira,
 }: PlanilhaEditSectionProps) {
+  const telaInteira = useContext(TelaInteiraContext)
+  const layout = telaInteira ? layoutTelaInteira : undefined
+  const original = layout ? Children.toArray(children) : []
+  const conteudo = layout ? layout.map(([index]) => original[index]) : children
+  const larguras = (coluna: 1 | 2) =>
+    Object.fromEntries(
+      (layout ?? []).map((item, pos) => [
+        `& > .MuiFormControl-root:nth-of-type(${pos + 1})`,
+        { gridColumn: `span ${item[coluna]}` },
+      ]),
+    )
+  const larguraTotal = Object.fromEntries(
+    (layout ?? [])
+      .map((item, pos) => ({ item, pos }))
+      .filter(({ item }) => item[1] === 60)
+      .map(({ pos }) => [
+        `& > .MuiFormControl-root:nth-of-type(${pos + 1})`,
+        { gridColumn: '1 / -1' },
+      ]),
+  )
   return (
     <Box
       sx={{
@@ -121,6 +149,15 @@ export function PlanilhaEditSection({
         py: 1.25,
         display: 'grid',
         gap: 1,
+        ...(telaInteira
+          ? {
+              px: { xs: 1.25, sm: 2 },
+              '@media (max-height: 700px) and (min-width: 900px)': {
+                py: 0.75,
+                gap: 0.75,
+              },
+            }
+          : {}),
       }}
     >
       <Typography
@@ -140,13 +177,50 @@ export function PlanilhaEditSection({
         sx={{
           display: 'grid',
           gap: 1.35,
-          gridTemplateColumns: {
-            xs: '1fr',
-            sm: columns === 2 ? '1fr 1fr' : columns === 4 ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)',
-          },
+          gridTemplateColumns: layout
+            ? {
+                xs: 'minmax(0, 1fr)',
+                sm: 'repeat(2, minmax(0, 1fr))',
+                md: 'repeat(60, minmax(0, 1fr))',
+              }
+            : telaInteira
+            ? {
+                xs: 'minmax(0, 1fr)',
+                sm: 'repeat(2, minmax(0, 1fr))',
+                md: `repeat(${Math.min(columnsTelaInteira ?? 4, 4)}, minmax(0, 1fr))`,
+                lg: `repeat(${columnsTelaInteira ?? 5}, minmax(0, 1fr))`,
+              }
+            : {
+                xs: '1fr',
+                sm: columns === 2 ? '1fr 1fr' : columns === 4 ? 'repeat(4, 1fr)' : 'repeat(3, 1fr)',
+              },
+          ...(telaInteira
+            ? {
+                '& > .MuiFormControl-root': { gridColumn: 'auto' },
+                '@media (min-width: 900px) and (max-width: 1199.95px)': larguras(2),
+                '@media (min-width: 1200px)': larguras(1),
+                '@media (min-width: 600px) and (max-width: 899.95px)': larguraTotal,
+                '& > .MuiFormControl-root .MuiInputBase-multiline': {
+                  minHeight: 42,
+                  alignItems: 'center',
+                },
+                '& > .MuiFormControl-root .MuiInputLabel-root': {
+                  maxWidth: 'calc(133% - 24px)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                },
+                '& > .MuiFormControl-root .MuiInputLabel-shrink': {
+                  maxWidth: 'calc(133% - 24px)',
+                },
+                '@media (max-height: 700px) and (min-width: 900px)': {
+                  gap: 1,
+                },
+              }
+            : {}),
         }}
       >
-        {children}
+        {conteudo}
       </Box>
     </Box>
   )
@@ -161,6 +235,7 @@ interface PlanilhaLinhaEditDialogProps {
   onClose: () => void
   onSave: () => void
   saveLabel?: string
+  acoesExtras?: ReactNode
   children: ReactNode
   /**
    * Id da linha (`data-planilha-linha-id`): o modal fica centralizado
@@ -173,6 +248,8 @@ interface PlanilhaLinhaEditDialogProps {
   preferredMaxHeightPx?: number
   /** Largura do papel em px. Sem valor, o modal usa 1100px. */
   paperWidth?: number
+  /** Ocupa toda a janela do navegador. */
+  telaInteira?: boolean
 }
 
 const ROW_GAP_PX = 10
@@ -191,18 +268,20 @@ export function PlanilhaLinhaEditDialog({
   onClose,
   onSave,
   saveLabel = 'Salvar lançamento',
+  acoesExtras,
   children,
   anchorLinhaId = null,
   dockBelowRow = false,
   preferredMaxHeightPx = 780,
   paperWidth,
+  telaInteira = false,
 }: PlanilhaLinhaEditDialogProps) {
   const [anchorTop, setAnchorTop] = useState<number | null>(null)
   const [maxPaperHeight, setMaxPaperHeight] = useState<number | null>(null)
-  const anchored = Boolean(open && (anchorLinhaId || dockBelowRow))
+  const anchored = Boolean(!telaInteira && open && (anchorLinhaId || dockBelowRow))
 
   useLayoutEffect(() => {
-    if (!open) {
+    if (!open || telaInteira) {
       setAnchorTop(null)
       setMaxPaperHeight(null)
       return
@@ -249,26 +328,34 @@ export function PlanilhaLinhaEditDialog({
       window.removeEventListener('resize', update)
       window.removeEventListener('scroll', update, true)
     }
-  }, [open, anchorLinhaId, preferredMaxHeightPx])
+  }, [open, anchorLinhaId, preferredMaxHeightPx, telaInteira])
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
       fullWidth
+      fullScreen={telaInteira}
       maxWidth="lg"
-      scroll="body"
+      scroll={telaInteira ? 'paper' : 'body'}
       hideBackdrop={false}
       sx={{
         zIndex: (t) => t.zIndex.modal + 20,
-        '& .MuiDialog-container': {
-          alignItems: 'flex-start',
-          justifyContent: 'center',
-          px: { xs: 1, sm: 2 },
-          // Sem âncora: centraliza verticalmente via padding simétrico.
-          pt: anchorTop != null ? 0 : 'min(12vh, 96px)',
-          pb: VIEWPORT_PAD_PX,
-        },
+        '& .MuiDialog-container': telaInteira
+          ? {
+              alignItems: 'stretch',
+              justifyContent: 'center',
+              p: 0,
+              overflow: 'hidden',
+            }
+          : {
+              alignItems: 'flex-start',
+              justifyContent: 'center',
+              px: { xs: 1, sm: 2 },
+              // Sem âncora: centraliza verticalmente via padding simétrico.
+              pt: anchorTop != null ? 0 : 'min(12vh, 96px)',
+              pb: VIEWPORT_PAD_PX,
+            },
       }}
       slotProps={{
         backdrop: {
@@ -307,6 +394,20 @@ export function PlanilhaLinhaEditDialog({
             border: `1px solid ${alpha('#0f172a', 0.08)}`,
             boxShadow: `0 24px 64px ${alpha('#0f172a', 0.24)}`,
             background: `linear-gradient(180deg, ${alpha(premiumTokens.primary, 0.06)} 0%, #fff 72px)`,
+            ...(telaInteira
+              ? {
+                  width: '100%',
+                  maxWidth: '100%',
+                  height: '100dvh',
+                  maxHeight: '100dvh',
+                  m: 0,
+                  mx: 0,
+                  mt: 0,
+                  mb: 0,
+                  borderRadius: 0,
+                  border: 0,
+                }
+              : {}),
           },
         },
       }}
@@ -395,9 +496,17 @@ export function PlanilhaLinhaEditDialog({
           display: 'grid',
           gap: 1.25,
           alignContent: 'start',
+          ...(telaInteira
+            ? {
+                px: { xs: 1.5, sm: 3 },
+                py: 2,
+                gridTemplateColumns: 'minmax(0, 1fr)',
+                '@media (max-height: 700px) and (min-width: 900px)': { py: 1 },
+              }
+            : {}),
         }}
       >
-        {children}
+        <TelaInteiraContext.Provider value={telaInteira}>{children}</TelaInteiraContext.Provider>
       </DialogContent>
 
       <DialogActions
@@ -410,6 +519,9 @@ export function PlanilhaLinhaEditDialog({
           borderTop: `1px solid ${alpha('#0f172a', 0.06)}`,
         }}
       >
+        {acoesExtras ? (
+          <Box sx={{ mr: 'auto', display: 'flex', gap: 1, flexWrap: 'wrap' }}>{acoesExtras}</Box>
+        ) : null}
         <Button
           onClick={onClose}
           sx={{
