@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import {
   Box,
@@ -41,7 +41,8 @@ import {
 } from '@/utils/timelineListFilter'
 import type { PedidoComDetalhes } from '@/types'
 import { userTemCadeiaSolemp } from '@/utils/userPerfis'
-import { etapasNavPermitidas } from '@/utils/setorNav'
+import { etapasNavPermitidas, pathTimelinesDoPortal } from '@/utils/setorNav'
+import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
 import { loginPerfilLabel } from '@/utils/loginPerfis'
 import { nomeEtapaExibidaNoSetor } from '@/utils/etapaExibida'
 
@@ -51,15 +52,22 @@ const ETAPA_LABEL: Record<string, string> = {
   DIV_MAT_CONFECCAO_SOLEMP: 'Confecção de Solemp',
   DIV_MAT_FINANCAS: 'Aguardando NE',
   DIV_MAT_EMPENHADO: 'Empenhado',
+  DIV_MAT_INDENIZADO: 'Indenizado',
 }
 
 export default function OrdenadorTimelinesPage() {
   const { navigatePortal } = usePortalPaths()
   const { user } = useOrdenadorAuth()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const { data: pedidos = [], isLoading } = useOrdenadorPedidos()
   const { data: etapas = [] } = useWorkflowEtapas()
-  const [filtro, setFiltro] = useState<TimelineListFiltro>('MINHAS_PENDENCIAS')
+  const etapaInicial = searchParams.get('etapa')
+  const [filtro, setFiltro] = useState<TimelineListFiltro>(() =>
+    etapaInicial === 'DIV_MAT_EMPENHADO' || etapaInicial === 'DIV_MAT_INDENIZADO'
+      ? 'TODAS'
+      : 'MINHAS_PENDENCIAS',
+  )
   const [extras, setExtras] = useState<TimelineListExtraFilters>({})
   const perfilLabel = user ? getRoleLabel(user.perfil) : 'Setor'
   const isCadeia = Boolean(user && userTemCadeiaSolemp(user))
@@ -69,6 +77,13 @@ export default function OrdenadorTimelinesPage() {
   const etapaFiltro = searchParams.get('etapa')
   const etapaChaveValida =
     etapaFiltro && etapasPermitidas.includes(etapaFiltro) ? etapaFiltro : null
+  const timelinesPath = pathTimelinesDoPortal(location.pathname)
+
+  useEffect(() => {
+    if (etapaChaveValida === 'DIV_MAT_EMPENHADO' || etapaChaveValida === 'DIV_MAT_INDENIZADO') {
+      setFiltro('TODAS')
+    }
+  }, [etapaChaveValida])
   const isVistaImh =
     isImh &&
     (etapaChaveValida === 'DIV_MAT_CONTABILIDADE_IMH' ||
@@ -88,6 +103,11 @@ export default function OrdenadorTimelinesPage() {
       ? etapasPermitidas
       : chavesPerfil
   const { data: processosArquivados = [] } = useProcessosArquivadosSetor(chavesArquivo)
+  const mostrarValorIndenizarLista = etapaChaveValida
+    ? etapaExibeValorIndenizar(etapaChaveValida)
+    : (etapasPermitidas.length > 0 ? etapasPermitidas : chavesPerfil).some((chave) =>
+        etapaExibeValorIndenizar(chave),
+      )
 
   const isConcluidoSetor = useMemo(() => {
     return (pedido: PedidoComDetalhes) => {
@@ -241,8 +261,8 @@ export default function OrdenadorTimelinesPage() {
                     onClick={() =>
                       navigatePortal(
                         etapaChaveValida
-                          ? `/ordenador/timelines/${pedido.id}?etapa=${encodeURIComponent(etapaChaveValida)}`
-                          : `/ordenador/timelines/${pedido.id}`,
+                          ? `${timelinesPath}/${pedido.id}?etapa=${encodeURIComponent(etapaChaveValida)}`
+                          : `${timelinesPath}/${pedido.id}`,
                       )
                     }
                   >
@@ -288,7 +308,9 @@ export default function OrdenadorTimelinesPage() {
                           size="small"
                           variant="outlined"
                         />
-                        <PedidoValorIndenizado pedido={pedido} />
+                        {mostrarValorIndenizarLista ? (
+                          <PedidoValorIndenizado pedido={pedido} />
+                        ) : null}
                         <Chip
                           label={`Solicitação: ${formatDate(pedido.dataSolicitacao)}`}
                           size="small"

@@ -572,7 +572,8 @@ export function ImhAbaPlanilhaPreview({
             <PlanilhaExpandButton
               expanded={expanded}
               onToggle={() => setExpanded((v) => !v)}
-              labelExpand="Editar Planilha IMH"
+              labelExpand={onEditLinha ? 'Editar Planilha IMH' : 'Expandir Planilha'}
+              somenteLeitura={!onEditLinha}
               labelCollapse="Recolher planilha IMH"
             />
             {expanded && onExcluirPeriodo ? (

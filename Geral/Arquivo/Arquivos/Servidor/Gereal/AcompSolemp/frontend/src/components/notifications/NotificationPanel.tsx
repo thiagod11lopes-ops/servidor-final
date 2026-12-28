@@ -43,7 +43,7 @@ function getNotificationPath(n: Notification): string | null {
       return `/clinica/timeline/${n.pedidoId}`
     }
     if (n.perfilDestino === 'FINANCEIRO') {
-      return `/financeiro/pagamentos/${n.pedidoId}`
+      return `/financeiro/timelines/${n.pedidoId}?etapa=DIV_MAT_FINANCAS`
     }
     return `/ordenador/timelines/${n.pedidoId}`
   }
@@ -56,8 +56,8 @@ function getNotificationPath(n: Notification): string | null {
   ) {
     if (n.perfilDestino === 'FINANCEIRO') {
       return n.pedidoId
-        ? `/financeiro/pagamentos/${n.pedidoId}`
-        : '/financeiro/pagamentos'
+        ? `/financeiro/timelines/${n.pedidoId}?etapa=DIV_MAT_FINANCAS`
+        : '/financeiro/timelines?etapa=DIV_MAT_FINANCAS'
     }
     if (n.perfilDestino && n.perfilDestino !== 'CLINICA') {
       return n.pedidoId

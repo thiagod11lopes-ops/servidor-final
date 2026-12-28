@@ -384,6 +384,9 @@ export default function GestorTimelinesPage() {
             <strong>{pedidoExcluir?.clinica.nome}</strong>?
             {' '}
             Esta ação não pode ser desfeita e remove o processo de todas as áreas do sistema.
+            {' '}
+            As linhas da planilha de origem ficarão disponíveis para a clínica ou a medicação
+            enviar novamente como um novo processo.
           </DialogContentText>
           {erroExclusao && (
             <Typography color="error" variant="body2" sx={{ mt: 2 }}>

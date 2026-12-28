@@ -17,14 +17,28 @@ netsh advfirewall firewall add rule name="AcompOPMS Gateway 80" dir=in action=al
 netsh advfirewall firewall add rule name="AcompOPMS Gateway 443" dir=in action=allow protocol=TCP localport=443 | Out-Null
 netsh advfirewall firewall delete rule name="AcompOPMS App 5173" >$null 2>&1
 netsh advfirewall firewall delete rule name="AcompOPMS Supabase 8000" >$null 2>&1
-netsh advfirewall firewall add rule name="AcompOPMS App 5173" dir=in action=allow protocol=TCP localport=5173 | Out-Null
-netsh advfirewall firewall add rule name="AcompOPMS Supabase 8000" dir=in action=allow protocol=TCP localport=8000 | Out-Null
+netsh advfirewall firewall delete rule name="AcompOPMS Local 5173" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Local 8000" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Local 5432" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Local 6543" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Fechar 5173" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Fechar 8000" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Fechar 5432" >$null 2>&1
+netsh advfirewall firewall delete rule name="AcompOPMS Fechar 6543" >$null 2>&1
+netsh advfirewall firewall add rule name="AcompOPMS Local 5173" dir=in action=allow protocol=TCP localport=5173 remoteip=127.0.0.1 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Local 8000" dir=in action=allow protocol=TCP localport=8000 remoteip=127.0.0.1 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Local 5432" dir=in action=allow protocol=TCP localport=5432 remoteip=127.0.0.1 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Local 6543" dir=in action=allow protocol=TCP localport=6543 remoteip=127.0.0.1 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Fechar 5173" dir=in action=block protocol=TCP localport=5173 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Fechar 8000" dir=in action=block protocol=TCP localport=8000 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Fechar 5432" dir=in action=block protocol=TCP localport=5432 | Out-Null
+netsh advfirewall firewall add rule name="AcompOPMS Fechar 6543" dir=in action=block protocol=TCP localport=6543 | Out-Null
 
 $cfg = Import-ServidorConfig
 $publicIp = Get-ConfiguredPublicIp $cfg
 if (-not $publicIp) { $publicIp = Get-PreferredLanIPv4 }
 
-# Firewall 80/443/5173/8000 ja foi instalado acima — isso basta no modo IP.
+# Firewall 80/443 liberado; 5173/8000/5432/6543 ficam so neste computador.
 if (Test-ServerUsesIpOnly $cfg) {
   Write-Host "Modo IP: pulando DNS alias (porta 53)."
   Write-Host "Regras de firewall OK. Clientes: https://${publicIp}/"

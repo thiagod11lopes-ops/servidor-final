@@ -36,17 +36,31 @@ try {
 
 if (Test-IsAdmin) {
   try {
-    Write-BootLog 'Firewall (53/80/443/5173/8000)...'
+    Write-BootLog 'Firewall (53/80/443; portas internas so em localhost)...'
     netsh advfirewall firewall delete rule name="AcompOPMS DNS Alias 53" >$null 2>&1
     netsh advfirewall firewall delete rule name="AcompOPMS Gateway 80" >$null 2>&1
     netsh advfirewall firewall delete rule name="AcompOPMS Gateway 443" >$null 2>&1
     netsh advfirewall firewall delete rule name="AcompOPMS App 5173" >$null 2>&1
     netsh advfirewall firewall delete rule name="AcompOPMS Supabase 8000" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Local 5173" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Local 8000" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Local 5432" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Local 6543" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Fechar 5173" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Fechar 8000" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Fechar 5432" >$null 2>&1
+    netsh advfirewall firewall delete rule name="AcompOPMS Fechar 6543" >$null 2>&1
     netsh advfirewall firewall add rule name="AcompOPMS DNS Alias 53" dir=in action=allow protocol=UDP localport=53 | Out-Null
     netsh advfirewall firewall add rule name="AcompOPMS Gateway 80" dir=in action=allow protocol=TCP localport=80 | Out-Null
     netsh advfirewall firewall add rule name="AcompOPMS Gateway 443" dir=in action=allow protocol=TCP localport=443 | Out-Null
-    netsh advfirewall firewall add rule name="AcompOPMS App 5173" dir=in action=allow protocol=TCP localport=5173 | Out-Null
-    netsh advfirewall firewall add rule name="AcompOPMS Supabase 8000" dir=in action=allow protocol=TCP localport=8000 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Local 5173" dir=in action=allow protocol=TCP localport=5173 remoteip=127.0.0.1 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Local 8000" dir=in action=allow protocol=TCP localport=8000 remoteip=127.0.0.1 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Local 5432" dir=in action=allow protocol=TCP localport=5432 remoteip=127.0.0.1 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Local 6543" dir=in action=allow protocol=TCP localport=6543 remoteip=127.0.0.1 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Fechar 5173" dir=in action=block protocol=TCP localport=5173 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Fechar 8000" dir=in action=block protocol=TCP localport=8000 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Fechar 5432" dir=in action=block protocol=TCP localport=5432 | Out-Null
+    netsh advfirewall firewall add rule name="AcompOPMS Fechar 6543" dir=in action=block protocol=TCP localport=6543 | Out-Null
   } catch {
     Write-BootLog ("Firewall ERRO: {0}" -f $_.Exception.Message)
   }

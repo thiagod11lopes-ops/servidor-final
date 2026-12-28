@@ -8,6 +8,18 @@ const ETAPAS_ARQUIVAVEIS = new Set([
   'DIV_MAT_EMPENHADO',
 ])
 
+const ETAPAS_ARQUIVO_SEM_EMPENHO = new Set([
+  'DIV_MAT_AUDITORIA',
+  'DIV_MAT_CONTABILIDADE_IMH',
+  'DIV_MAT_INDENIZADO',
+  'DIV_MAT_CONFECCAO_SOLEMP',
+])
+
+/** Auditoria, IMH, Indenizado e Confecção arquivam sem número de empenho. */
+export function etapaArquivoMostraEmpenho(etapaChave?: string | null): boolean {
+  return !etapaChave || !ETAPAS_ARQUIVO_SEM_EMPENHO.has(etapaChave)
+}
+
 export const MENSAGENS_ARQUIVAMENTO: Record<string, string> = {
   DIV_MAT_AUDITORIA: 'Planilha encaminhada ao IMH. Fluxo da Auditoria encerrado (Confecção segue em paralelo).',
   DIV_MAT_CONTABILIDADE_IMH: 'Planilha arquivada. Fluxo da IMH encerrado.',
@@ -86,6 +98,8 @@ export function arquivarEtapaConcluida(
     MENSAGENS_ARQUIVAMENTO[etapaChave] ?? 'Processo arquivado neste setor.'
   const empenhoNumero =
     options?.empenhoNumero?.trim() || pedido.empenhoNumero?.trim() || null
+  const notaFiscalNumero =
+    data.notasFiscais.find((nota) => nota.pedidoId === pedidoId)?.numero?.trim() || null
 
   data.processosArquivados.push({
     id: `arq-${Date.now()}-${etapaChave}`,
@@ -103,6 +117,7 @@ export function arquivarEtapaConcluida(
     valor: pedido.valor,
     mensagemArquivamento,
     empenhoNumero,
+    ...(notaFiscalNumero ? { notaFiscalNumero } : {}),
   })
 
   if (etapaChave === 'DIV_MAT_CONTABILIDADE_IMH' && data.pedidoPlanilhaEnvio?.[pedidoId]) {

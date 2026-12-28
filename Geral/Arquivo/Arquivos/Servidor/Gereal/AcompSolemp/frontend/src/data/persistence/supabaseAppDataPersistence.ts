@@ -239,7 +239,8 @@ export async function saveAppDataToSupabase(
   }
 
   // Cópia rasa basta (o RPC serializa uma única vez): antes era stringify + parse só para clonar.
-  const payload: AppData = { ...appDataComPlanilhas }
+  // A planilha livre fica só na tabela por clínica; o blob não pode reexpor o mapa inteiro.
+  const payload: AppData = { ...appDataComPlanilhas, planilhasLivres: {} }
   const snapshot = { version, updatedAt: new Date().toISOString() }
 
   // Fase 0: inventário de tamanho do monolito (diagnóstico). Custa uma serialização extra: só em dev.

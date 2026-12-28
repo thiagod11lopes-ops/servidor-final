@@ -9,7 +9,7 @@ if %errorlevel% neq 0 (
 
 set "MAP=%~dp0hosts-map.env"
 set "ALIAS=sistema.acompomps.rede"
-set "IP=192.168.0.17"
+set "IP=192.168.1.81"
 
 if exist "%MAP%" (
   for /f "usebackq tokens=1,* delims==" %%A in ("%MAP%") do (

@@ -97,6 +97,13 @@ begin
         null;
     end;
   end loop;
+
+  -- Mantém no servidor o fluxo padrão para os novos processos.
+  if to_regclass('public.workflow_etapas') is not null then
+    insert into public.workflow_etapas (tenant_id, id, data, updated_at)
+    select v_tenant, e->>'id', e, now()
+    from jsonb_array_elements(v_etapas) e;
+  end if;
 end;
 $$;
 

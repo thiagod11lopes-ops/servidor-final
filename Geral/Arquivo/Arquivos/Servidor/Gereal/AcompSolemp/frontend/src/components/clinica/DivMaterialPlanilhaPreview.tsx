@@ -58,6 +58,8 @@ import {
   type DivMaterialLinha,
 } from '@/utils/divMaterialForm'
 import { downloadGerarDocumento } from '@/utils/gerarDocumentoTabela'
+import { formatValorBrasileiro, parseValorBrasileiro } from '@/utils/consumoMaterialOds'
+import { labelSolempExibicao } from '@/utils/solemp'
 import {
   linhaPassaNoFiltroData,
   type PlanilhaDataFiltro,
@@ -116,6 +118,12 @@ interface DivMaterialPlanilhaPreviewProps {
   visualModerno?: boolean
   /** Ocupa a altura restante; só a tabela rola. */
   preencherAltura?: boolean
+  /** Exibe a soma de toda a coluna Valor Total na planilha recebida. */
+  mostrarValorTotal?: boolean
+  /** Número da SOLEMP — exibido ao lado do valor total quando a Solemp já foi confeccionada. */
+  solempNumero?: string | null
+  /** Número da nota fiscal — exibido ao lado do valor total quando informado. */
+  notaFiscalNumero?: string | null
 }
 
 function dash(value: string): string {
@@ -245,7 +253,22 @@ export function DivMaterialPlanilhaPreview({
   ancoraDataRecente,
   visualModerno = false,
   preencherAltura = false,
+  mostrarValorTotal = false,
+  solempNumero = null,
+  notaFiscalNumero = null,
 }: DivMaterialPlanilhaPreviewProps) {
+  const solempExibicao = labelSolempExibicao(solempNumero)
+  const valorTotalGeral = useMemo(
+    () =>
+      mostrarValorTotal
+        ? linhas.reduce(
+            (soma, linha) =>
+              soma + Math.round(parseValorBrasileiro(String(linha.valorTotal ?? '')) * 100),
+            0,
+          ) / 100
+        : 0,
+    [linhas, mostrarValorTotal],
+  )
   const cellSx = visualModerno ? PLANILHA_MODERNA.cellSx : excelCellSx
   const headerSx = visualModerno ? PLANILHA_MODERNA.headerSx : excelHeaderSx
   const selectBg = visualModerno ? PLANILHA_MODERNA.selectBg : EXCEL_SHEET.selectHeaderBg
@@ -490,6 +513,33 @@ export function DivMaterialPlanilhaPreview({
             label={`${linhasFiltradas.length} registro(s)`}
             sx={{ height: 22, fontWeight: 600 }}
           />
+          {mostrarValorTotal && solempExibicao ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={solempExibicao}
+              title="Número da SOLEMP"
+              sx={{ height: 22, fontWeight: 600 }}
+            />
+          ) : null}
+          {mostrarValorTotal && notaFiscalNumero?.trim() ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={`NF ${notaFiscalNumero.trim()}`}
+              title="Número da nota fiscal"
+              sx={{ height: 22, fontWeight: 600 }}
+            />
+          ) : null}
+          {mostrarValorTotal ? (
+            <Chip
+              size="small"
+              variant="outlined"
+              label={`Valor Total da Solemp ${formatValorBrasileiro(valorTotalGeral)}`}
+              title="Soma de toda a coluna Valor Total da planilha recebida"
+              sx={{ height: 22, fontWeight: 700 }}
+            />
+          ) : null}
           {selectionEnabled && selection.size > 0 ? (
             <Chip
               size="small"
@@ -610,7 +660,8 @@ export function DivMaterialPlanilhaPreview({
             <PlanilhaExpandButton
               expanded={expanded}
               onToggle={() => setExpanded((v) => !v)}
-              labelExpand="Editar Planilha Div. Material"
+              labelExpand={onEditLinha ? 'Editar Planilha Div. Material' : 'Expandir Planilha'}
+              somenteLeitura={!onEditLinha}
               labelCollapse="Recolher planilha Div. Material"
             />
             {expanded && onExcluirPeriodo ? (

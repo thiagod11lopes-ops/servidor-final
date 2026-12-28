@@ -6,7 +6,7 @@ export default function CadastrosPage() {
     <>
       <PageHeader
         title="Cadastros"
-        subtitle="Cadastro de clínicas e setores (Dashboard do servidor)"
+        subtitle="Consulta dos usuários cadastrados pelo Admin ou direto no servidor"
       />
       <UsuariosTab />
     </>

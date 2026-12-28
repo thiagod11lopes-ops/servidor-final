@@ -923,6 +923,8 @@ export interface ProcessoArquivado {
   mensagemArquivamento: string
   /** Número do empenho (NE) informado ao enviar a planilha em Aguardando NE. */
   empenhoNumero?: string | null
+  /** Número da nota fiscal informado em Aguardando NE. */
+  notaFiscalNumero?: string | null
 }
 
 export interface TenantMeta {
@@ -965,6 +967,8 @@ export interface AppData {
    * (e com isso manter Pessoas atendidas / Procedimentos fantasmas).
    */
   pedidosExcluidosIds?: string[]
+  /** Exclusões individuais definitivas e linhas liberadas para um novo envio. */
+  pedidosExclusoes?: Record<string, { clinicaId: string | null; rowIds: string[] }>
   /** Mensagens do bate-papo entre setores (DM + grupo geral) */
   chatMensagens?: ChatMessage[]
   /** Metadados da organização (multi-tenant) */

@@ -55,6 +55,7 @@ const ICON_POR_PERFIL: Partial<Record<UserRole | string, React.ReactNode>> = {
   CONFECCAO_SOLEMP: <TimelineIcon />,
   FINANCEIRO: <PaymentsIcon />,
   DIV_MAT_EMPENHADO: <HourglassTopIcon />,
+  DIV_MAT_INDENIZADO: <AccountBalanceWalletIcon />,
 }
 
 const menuBalanco = {
@@ -99,6 +100,7 @@ function isAbaTimeline(item: {
   if (item.etapa || item.perfil) return true
   return (
     item.path.includes('/ordenador/timelines') ||
+    item.path.includes('/financeiro/timelines') ||
     item.path.includes('/financeiro/pagamentos')
   )
 }
@@ -140,17 +142,24 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
     }
     const setores = setorNavItemsParaUsuario(user).map((item) => ({
       ...item,
-      label: item.perfil === 'CONTABILIDADE_IMH' ? 'Timelines' : item.label,
+      label: item.etapa === 'DIV_MAT_CONTABILIDADE_IMH' ? 'Timelines' : item.label,
       icon:
         (item.etapa === 'DIV_MAT_EMPENHADO'
           ? ICON_POR_PERFIL.DIV_MAT_EMPENHADO
-          : item.perfil
-            ? ICON_POR_PERFIL[item.perfil]
-            : undefined) ?? <TimelineIcon />,
+          : item.etapa === 'DIV_MAT_INDENIZADO'
+            ? ICON_POR_PERFIL.DIV_MAT_INDENIZADO
+            : item.perfil
+              ? ICON_POR_PERFIL[item.perfil]
+              : undefined) ?? <TimelineIcon />,
     }))
     return [
       { path: '/financeiro/dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
       ...setores,
+      {
+        path: '/financeiro/aguardando-empenho',
+        label: 'Aguardando Empenho',
+        icon: <HourglassTopIcon />,
+      },
       ...(mostraBalanco ? [menuBalanco] : []),
       { path: '/financeiro/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
       menuChat,
@@ -209,7 +218,9 @@ export function FinanceiroSidebar({ mobileOpen, onClose }: FinanceiroSidebarProp
               ? { pathname: mapPath(item.path), search: `?etapa=${etapa}` }
               : mapPath(item.path)
             const etapaAtual = new URLSearchParams(location.search).get('etapa')
-            const isTimelinesPath = location.pathname.includes('/ordenador/timelines')
+            const isTimelinesPath =
+              location.pathname.includes('/ordenador/timelines') ||
+              location.pathname.includes('/financeiro/timelines')
             const isActive = etapa
               ? isTimelinesPath && etapaAtual === etapa
               : location.pathname.includes(item.path.replace(/^\//, '')) &&

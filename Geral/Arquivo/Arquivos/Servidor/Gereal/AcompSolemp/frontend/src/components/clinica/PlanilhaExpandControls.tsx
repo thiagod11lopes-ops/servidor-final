@@ -15,6 +15,7 @@ interface PlanilhaExpandButtonProps {
   onToggle: () => void
   labelExpand?: string
   labelCollapse?: string
+  somenteLeitura?: boolean
 }
 
 /** Ícone à esquerda da lixeira: expandir / recolher planilha. */
@@ -23,6 +24,7 @@ export function PlanilhaExpandButton({
   onToggle,
   labelExpand = 'Editar Planilha',
   labelCollapse = 'Recolher Planilha',
+  somenteLeitura = false,
 }: PlanilhaExpandButtonProps) {
   return (
     <Button
@@ -47,7 +49,7 @@ export function PlanilhaExpandButton({
         whiteSpace: 'nowrap',
       }}
     >
-      {expanded ? 'Recolher Planilha' : 'Editar Planilha'}
+      {expanded ? 'Recolher Planilha' : somenteLeitura ? 'Expandir Planilha' : 'Editar Planilha'}
     </Button>
   )
 }

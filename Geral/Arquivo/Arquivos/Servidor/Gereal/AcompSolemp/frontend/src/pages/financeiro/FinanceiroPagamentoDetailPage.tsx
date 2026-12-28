@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { Box, Button, Typography, Chip, Alert, Divider } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
@@ -21,13 +21,13 @@ import {
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
 import { formatCurrency, formatDate } from '@/utils/format'
-import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { financeiroPagamentoConcluido } from '@/utils/portal'
 import { MENSAGENS_ARQUIVAMENTO } from '@/utils/processoArquivamento'
+import { pedidoPendenteParaChave } from '@/utils/perfilEtapa'
 
 export default function FinanceiroPagamentoDetailPage() {
   const { id = '' } = useParams()
-  const { navigatePortal } = usePortalPaths()
+  const { navigatePortal, mapPath } = usePortalPaths()
   const { data: pedido, isLoading } = useFinanceiroPedido(id)
   const { data: etapas = [] } = useWorkflowEtapas()
   const registrar = useRegistrarPagamento()
@@ -48,7 +48,16 @@ export default function FinanceiroPagamentoDetailPage() {
     [pedido],
   )
 
-  if (isLoading) return <LoadingSpinner />
+  if (isLoading || (pedido && etapas.length === 0)) return <LoadingSpinner />
+
+  if (pedido && pedidoPendenteParaChave(pedido, etapas, 'DIV_MAT_FINANCAS')) {
+    return (
+      <Navigate
+        to={mapPath(`/financeiro/timelines/${pedido.id}?etapa=DIV_MAT_FINANCAS`)}
+        replace
+      />
+    )
+  }
 
   if (!pedido) {
     return (
@@ -344,7 +353,6 @@ export default function FinanceiroPagamentoDetailPage() {
                 <Typography variant="subtitle2" sx={{ fontWeight: 800, color: 'primary.main' }}>
                   {formatCurrency(pedido.valor)}
                 </Typography>
-                <PedidoValorIndenizado pedido={pedido} variant="text" />
               </Box>
             </Box>
           </Box>
@@ -390,12 +398,9 @@ export default function FinanceiroPagamentoDetailPage() {
                 }}
               >
                 {pedido.solemp.valor != null && (
-                  <>
-                    <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                      {formatCurrency(pedido.solemp.valor)}
-                    </Typography>
-                    <PedidoValorIndenizado pedido={pedido} variant="text" />
-                  </>
+                  <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                    {formatCurrency(pedido.solemp.valor)}
+                  </Typography>
                 )}
                 {pedido.notaFiscal && (
                   <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
@@ -436,6 +441,8 @@ export default function FinanceiroPagamentoDetailPage() {
         preferFormato={
           planilhaEnvio?.divMaterialLinhas?.length ? 'divMaterial' : 'controleSolemp'
         }
+        solempNumero={pedido.solemp?.numero?.trim() || null}
+        notaFiscalNumero={pedido.notaFiscal?.numero?.trim() || null}
         title={`Aguardando NE — Div. de Material ${pedido.numero}`}
         onClose={() => setPlanilhaOpen(false)}
       />

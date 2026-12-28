@@ -122,7 +122,7 @@ Set-Content -LiteralPath $errLog -Value '' -Encoding UTF8
 
 # Importante: no Windows, Start-Process + Redirect NAO funciona bem com .cmd.
 # Sempre usa cmd.exe /c para o modo oculto.
-$inner = "`"$npmCmd`" run dev -- --host 0.0.0.0 --port $Port"
+$inner = "`"$npmCmd`" run dev -- --host 127.0.0.1 --port $Port"
 Write-ViteStatus "Iniciando: cmd /c $inner"
 
 if ($ShowWindow) {

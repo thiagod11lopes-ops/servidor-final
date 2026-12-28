@@ -36,7 +36,7 @@ export default defineConfig({
     },
   },
   server: {
-    host: '0.0.0.0',
+    host: '127.0.0.1',
     // Permite acesso pelo nome amigavel da LAN (ex.: sistema.acompomps.rede)
     allowedHosts: true,
     proxy: {

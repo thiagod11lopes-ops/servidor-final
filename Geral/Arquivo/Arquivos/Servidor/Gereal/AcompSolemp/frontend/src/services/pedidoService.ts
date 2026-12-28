@@ -13,6 +13,7 @@ import type {
 } from '@/types'
 import { enrichPedido, enrichPedidoCached } from '@/utils/workflow'
 import {
+  loadAppData,
   loadFreshAppData,
   loadFreshAppDataReadonly,
   peekDemoAppData,
@@ -23,7 +24,18 @@ import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import { differenceInCalendarDays, format, isValid, parseISO } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { removePedidosFromAppData } from '@/utils/pedidoCleanup'
+import {
+  excluirPedidoIndividual,
+  liberarPlanilhaLivre,
+  linhasLiberadasDaClinica,
+  type PedidoExclusao,
+} from '@/utils/exclusaoIndividual'
+import { getTenantId } from '@/services/tenantService'
+import { getSupabaseClient } from '@/supabase/client'
+import {
+  readPlanilhasLivresBackup,
+  writePlanilhasLivresBackup,
+} from '@/utils/planilhasLivresBackup'
 import {
   contarPessoasAtendidas,
   contarProcedimentosDivMaterial,
@@ -270,6 +282,15 @@ function rawPedidoFilter(
     if (inicio && parseISO(p.dataSolicitacao) < inicio) return false
     if (fim && parseISO(p.dataSolicitacao) > fim) return false
     return true
+  }
+}
+
+function liberarBackupPlanilhaExcluida(data: AppData, clinicaId: string): void {
+  const backup = readPlanilhasLivresBackup(clinicaId)
+  if (!backup) return
+  const liberada = liberarPlanilhaLivre(backup, linhasLiberadasDaClinica(data, clinicaId))
+  if (liberada !== backup) {
+    writePlanilhasLivresBackup(clinicaId, liberada, { pending: true })
   }
 }
 
@@ -719,21 +740,68 @@ export const pedidoService = {
     const demoSnapshot = peekDemoAppData()
     if (demoSnapshot?.pedidos.some((p) => p.id === pedidoId)) {
       assertGestorPodeExcluir(usuarioId, demoSnapshot)
-      removePedidosFromAppData(demoSnapshot, new Set([pedidoId]))
+      excluirPedidoIndividual(demoSnapshot, pedidoId)
       saveDemoAppData(demoSnapshot)
       return
     }
 
-    const data = await loadFreshAppData()
+    let data = await loadFreshAppData()
     assertGestorPodeExcluir(usuarioId, data)
 
     const pedido = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedido) throw new Error('Timeline não encontrada.')
 
-    removePedidosFromAppData(data, new Set([pedidoId]))
-    saveAppData(data)
-    if (isCloudAppDataSync()) {
+    if (!isCloudAppDataSync()) {
+      excluirPedidoIndividual(data, pedidoId)
+      saveAppData(data)
+      liberarBackupPlanilhaExcluida(data, pedido.clinicaId)
+      return
+    }
+
+    const tenantId = getTenantId()
+    if (!tenantId) throw new Error('Hospital não identificado.')
+
+    // Envia alterações pendentes antes da exclusão definitiva.
+    try {
       await flushSupabaseAppDataSync()
+    } catch (error) {
+      console.warn('[AcompOPMS] Sincronização pendente antes da exclusão:', error)
+    }
+
+    const client = getSupabaseClient()
+    const { data: resultado, error } = await client.rpc('delete_pedido_individual', {
+      p_tenant_id: tenantId,
+      p_pedido_id: pedidoId,
+      p_confirmacao: pedido.numero || pedidoId,
+    })
+    if (error) {
+      if (/could not find the function|PGRST202/i.test(`${error.code ?? ''} ${error.message}`)) {
+        throw new Error(
+          'O servidor ainda não possui a atualização de exclusão individual. Aplique a atualização do servidor e tente novamente.',
+        )
+      }
+      throw new Error(error.message || 'Não foi possível excluir a timeline.')
+    }
+
+    const resposta = (resultado ?? {}) as {
+      storagePaths?: string[]
+      exclusao?: PedidoExclusao
+    }
+    data = loadAppData()
+    excluirPedidoIndividual(data, pedidoId, resposta.exclusao)
+    saveAppData(data)
+    liberarBackupPlanilhaExcluida(data, pedido.clinicaId)
+
+    const paths = Array.isArray(resposta.storagePaths) ? resposta.storagePaths : []
+    for (let i = 0; i < paths.length; i += 100) {
+      const { error: storageError } = await client.storage
+        .from('planilha-anexos')
+        .remove(paths.slice(i, i + 100))
+      if (storageError) {
+        throw new Error(
+          `A timeline foi excluída, mas não foi possível remover todos os arquivos anexados: ${storageError.message}`,
+        )
+      }
     }
   },
 }

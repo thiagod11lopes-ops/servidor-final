@@ -55,6 +55,8 @@
     '#btn-server-error-retry',
     '#btn-confirm-multi-setor',
     '#btn-logout',
+    '#btn-instalar-atualizacao',
+    '#input-instalar-atualizacao',
     '[data-fix-check]',
     '[data-excluir-usuario]',
     '[data-editar-usuario]',

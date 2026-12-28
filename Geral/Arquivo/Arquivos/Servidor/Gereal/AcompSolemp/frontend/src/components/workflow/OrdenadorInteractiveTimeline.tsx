@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
+import { Eye } from 'lucide-react'
 import type { PedidoComDetalhes, ProcessoArquivado, WorkflowEtapa } from '@/types'
 import { formatDate } from '@/utils/format'
 import { ORDENADOR_ETAPA_ACOES } from '@/utils/portal'
 import { useOrdenadorAuth } from '@/contexts/AuthContext'
 import {
   chavesEtapaParaPerfil,
+  pedidoEtapaConcluidaParaChave,
   chavePendenteParaPerfil,
   pedidoPendenteParaChave,
 } from '@/utils/perfilEtapa'
@@ -28,7 +30,7 @@ import { DocumentoAnexoEscolherModal } from '@/components/clinica/DocumentoAnexo
 import { DocumentoAnexoPreviewModal } from '@/components/clinica/DocumentoAnexoPreviewModal'
 import { PlanilhaAnexosModal } from '@/components/clinica/PlanilhaAnexosModal'
 import { pedidoAnexoService } from '@/services/pedidoAnexoService'
-import { userTemCadeiaSolemp } from '@/utils/userPerfis'
+import { userHasPerfil } from '@/utils/userPerfis'
 
 interface OrdenadorInteractiveTimelineProps {
   pedido: PedidoComDetalhes
@@ -57,8 +59,8 @@ interface OrdenadorInteractiveTimelineProps {
   acaoAuditar?: PlanilhaFlowActionsProps['acaoChecklist']
   /** Botão "Indenizar" (checklist por linha) ao lado de Receber, na etapa IMH. */
   acaoIndenizar?: PlanilhaFlowActionsProps['acaoChecklist']
-  /** Confecção de Solemp: "Ver" abre a planilha após receber. */
-  onVerPlanilha?: () => void
+  /** "Ver" abre a planilha da etapa após receber ou enviar. */
+  onVerPlanilha?: (chave: string, concluida: boolean) => void
 }
 
 export function OrdenadorInteractiveTimeline({
@@ -113,7 +115,7 @@ export function OrdenadorInteractiveTimeline({
       ? etapaFoco
       : chavePendenteNatural
   const trilhaAuditoria = usaTrilhaAuditoriaOrdenador(chavePendente)
-  const isCadeiaConfeccao = Boolean(user && userTemCadeiaSolemp(user))
+  const usaFluxoAguardandoNe = Boolean(user && userHasPerfil(user, 'FINANCEIRO'))
 
   const acoesPlanilhaComuns = {
     anexosCount,
@@ -145,7 +147,7 @@ export function OrdenadorInteractiveTimeline({
     isAuditoriaAtiva ||
     isContabilidadeAtiva ||
     isConfeccaoAtiva ||
-    (isCadeiaConfeccao && isRascunhoAtivo)
+    (usaFluxoAguardandoNe && isRascunhoAtivo)
 
   const descricaoAcao = (() => {
     if (!acaoAtual) return null
@@ -164,12 +166,14 @@ export function OrdenadorInteractiveTimeline({
     return acaoAtual.descricao
   })()
 
-  const renderNodeActions = (node: TimelineNodeData) => {
+  const renderAcoesAtuais = (node: TimelineNodeData) => {
+    const pendenteNoSetor = pedidoPendenteParaChave(pedido, visiveis, node.etapa.chave)
     const minhaEtapa =
       chavesPerfil.includes(node.etapa.chave) &&
-      pedidoPendenteParaChave(pedido, visiveis, node.etapa.chave)
+      pendenteNoSetor &&
+      (!etapaFoco || node.etapa.chave === chavePendente)
 
-    if (!minhaEtapa || fluxoEncerrado) return null
+    if (!minhaEtapa || fluxoEncerrado || !chavePendente) return null
 
     if (!usaFluxoPlanilha && onAssinar) {
       return (
@@ -192,6 +196,7 @@ export function OrdenadorInteractiveTimeline({
           recebida={planilhaRecebida}
           onReceber={onReceberPlanilha}
           onEnviar={onEncaminharImh}
+          onVerPlanilha={onVerPlanilha ? () => onVerPlanilha('DIV_MAT_AUDITORIA', false) : undefined}
           disabled={assinando}
           acaoChecklist={acaoAuditar}
           {...acoesPlanilhaComuns}
@@ -201,7 +206,7 @@ export function OrdenadorInteractiveTimeline({
 
     if (
       node.etapa.chave === 'DIV_MAT_CONTABILIDADE_IMH' &&
-      chavePendente === 'DIV_MAT_CONTABILIDADE_IMH' &&
+      isContabilidadeAtiva &&
       onReceberPlanilhaImh &&
       onAssinar
     ) {
@@ -211,6 +216,7 @@ export function OrdenadorInteractiveTimeline({
           recebida={planilhaRecebidaImh}
           onReceber={onReceberPlanilhaImh}
           onEnviar={onAssinar}
+          onVerPlanilha={onVerPlanilha ? () => onVerPlanilha('DIV_MAT_CONTABILIDADE_IMH', false) : undefined}
           disabled={assinando}
           receberDisabled={!planilhaDisponivel}
           acaoChecklist={acaoIndenizar}
@@ -221,6 +227,7 @@ export function OrdenadorInteractiveTimeline({
 
     if (
       node.etapa.chave === 'DIV_MAT_CONFECCAO_SOLEMP' &&
+      isConfeccaoAtiva &&
       onReceberPlanilhaConfeccao &&
       (onEnviarConfeccao || onAssinar)
     ) {
@@ -230,15 +237,16 @@ export function OrdenadorInteractiveTimeline({
           onReceber={onReceberPlanilhaConfeccao}
           onEnviar={onEnviarConfeccao ?? onAssinar!}
           disabled={assinando}
-          onVerPlanilha={onVerPlanilha}
+          onVerPlanilha={onVerPlanilha ? () => onVerPlanilha('DIV_MAT_CONFECCAO_SOLEMP', false) : undefined}
           {...acoesPlanilhaComuns}
         />
       )
     }
 
     if (
-      isCadeiaConfeccao &&
+      usaFluxoAguardandoNe &&
       node.etapa.chave === 'DIV_MAT_FINANCAS' &&
+      isRascunhoAtivo &&
       onReceberPlanilhaRascunho &&
       (onEnviarRascunho || onAssinar)
     ) {
@@ -247,6 +255,7 @@ export function OrdenadorInteractiveTimeline({
           recebida={planilhaRecebidaRascunho}
           onReceber={onReceberPlanilhaRascunho}
           onEnviar={onEnviarRascunho ?? onAssinar!}
+          onVerPlanilha={onVerPlanilha ? () => onVerPlanilha('DIV_MAT_FINANCAS', false) : undefined}
           disabled={assinando}
           {...acoesPlanilhaComuns}
         />
@@ -255,6 +264,42 @@ export function OrdenadorInteractiveTimeline({
 
     // Empenhado: sem Receber/Enviar — só exibe o fluxo finalizado.
     return null
+  }
+
+  const renderNodeActions = (node: TimelineNodeData) => {
+    const atual = renderAcoesAtuais(node)
+    if (atual || !onVerPlanilha) return atual
+
+    const chave = node.etapa.chave
+    const recebidas: Record<string, boolean> = {
+      DIV_MAT_AUDITORIA: planilhaRecebida,
+      DIV_MAT_CONTABILIDADE_IMH: planilhaRecebidaImh,
+      DIV_MAT_CONFECCAO_SOLEMP: planilhaRecebidaConfeccao,
+      ...(usaFluxoAguardandoNe ? { DIV_MAT_FINANCAS: planilhaRecebidaRascunho } : {}),
+      DIV_MAT_EMPENHADO: true,
+      DIV_MAT_INDENIZADO: true,
+    }
+    if (!(chave in recebidas) || !chavesPerfil.includes(chave) || node.dispensavel) {
+      return null
+    }
+
+    const concluida = pedidoEtapaConcluidaParaChave(
+      pedido, visiveis, chave, processosArquivados,
+    )
+    const pendente = pedidoPendenteParaChave(pedido, visiveis, chave)
+    if (!concluida && !(pendente && recebidas[chave])) return null
+
+    return (
+      <TimelineActionButton
+        variant="ghost"
+        aria-label="Visualizar planilha"
+        title="Visualizar planilha"
+        onClick={() => onVerPlanilha(chave, concluida)}
+      >
+        <Eye size={15} strokeWidth={2.2} aria-hidden />
+        Ver
+      </TimelineActionButton>
+    )
   }
 
   return (

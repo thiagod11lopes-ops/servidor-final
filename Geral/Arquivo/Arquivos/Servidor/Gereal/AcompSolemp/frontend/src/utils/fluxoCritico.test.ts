@@ -81,6 +81,10 @@ describe('fluxo crítico OPME', () => {
     expect(pedidoOf(data).etapasAtivasIds).toEqual([])
     expect(pedidoOf(data).empenhoNumero).toBe('NE-2026-0001')
     expect(data.notasFiscais.some((n) => n.pedidoId === pedidoId)).toBe(true)
+    expect(
+      data.processosArquivados?.find((arquivo) => arquivo.etapaChave === 'DIV_MAT_EMPENHADO')
+        ?.notaFiscalNumero,
+    ).toBe('NF-1001')
     expect(data.auditoria?.some((a) => a.pedidoId === pedidoId)).toBe(true)
   })
 

@@ -10,6 +10,7 @@ import { DivMaterialPlanilhaPreview } from '@/components/clinica/DivMaterialPlan
 import { DevolverPlanilhaButton } from '@/components/ordenador/DevolverPlanilhaButton'
 import { PLANILHA_CHECKLIST_INFO, type PlanilhaChecklistTipo } from '@/utils/planilhaChecklist'
 import type { ImhAbaFormData, PedidoPlanilhaEnvioState } from '@/types'
+import { loadAppData, peekAppDataCache } from '@/mocks/seed'
 import { calcImhSomasValorEIndenizar } from '@/utils/imhAbaForm'
 import { calcImhMedicamentoTotalGeral, linhaImhMedicamentoHasContent } from '@/utils/imhMedicamentoForm'
 import { formatValorBrasileiro } from '@/utils/consumoMaterialOds'
@@ -29,12 +30,31 @@ interface AuditoriaPlanilhaModalProps {
   onDevolver?: () => void
   /** Checklist por linha (Auditar / Indenizar). */
   checklist?: PlanilhaChecklistProps
+  /** Número da SOLEMP — chip na barra da planilha Div. Material. */
+  solempNumero?: string | null
+  /** Número da NF — chip na barra da planilha Div. Material. */
+  notaFiscalNumero?: string | null
 }
 
 export interface PlanilhaChecklistProps {
   tipo: PlanilhaChecklistTipo
   marcados: Set<string>
   onChange: (next: Set<string>) => void
+}
+
+function documentosPlanilhaPedido(pedidoNumero: string): {
+  solempNumero: string | null
+  notaFiscalNumero: string | null
+} {
+  const data = peekAppDataCache() ?? loadAppData()
+  const pedido = data.pedidos.find((p) => p.numero === pedidoNumero)
+  if (!pedido) return { solempNumero: null, notaFiscalNumero: null }
+  const solemp = data.solemp.find((s) => s.pedidoId === pedido.id)
+  const nota = data.notasFiscais.find((n) => n.pedidoId === pedido.id)
+  return {
+    solempNumero: solemp?.numero?.trim() || null,
+    notaFiscalNumero: nota?.numero?.trim() || null,
+  }
 }
 
 function subtituloChecklist(
@@ -87,7 +107,6 @@ function PlanilhaFullscreenShell({
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0 }}>
-            {onDevolver ? <DevolverPlanilhaButton onClick={onDevolver} /> : null}
             <IconButton edge="end" onClick={onClose} color="inherit" aria-label="Fechar">
               <CloseIcon />
             </IconButton>
@@ -121,9 +140,13 @@ function PlanilhaFullscreenShell({
 function DivMaterialPlanilhaModalBody({
   linhas,
   checklist,
+  solempNumero,
+  notaFiscalNumero,
 }: {
   linhas: NonNullable<PedidoPlanilhaEnvioState['divMaterialLinhas']>
   checklist?: PlanilhaChecklistProps
+  solempNumero?: string | null
+  notaFiscalNumero?: string | null
 }) {
   const [dataFiltro, setDataFiltro] = useState<PlanilhaDataFiltro>(() => ({
     ...createDefaultPlanilhaDataFiltro(),
@@ -133,6 +156,9 @@ function DivMaterialPlanilhaModalBody({
   return (
     <DivMaterialPlanilhaPreview
       linhas={linhas}
+      mostrarValorTotal
+      solempNumero={solempNumero}
+      notaFiscalNumero={notaFiscalNumero}
       dataFiltro={dataFiltro}
       onDataFiltroChange={setDataFiltro}
       selectedIds={checklist?.marcados}
@@ -176,8 +202,14 @@ export function AuditoriaPlanilhaModal({
   preferFormato,
   onDevolver,
   checklist,
+  solempNumero,
+  notaFiscalNumero,
 }: AuditoriaPlanilhaModalProps) {
   if (!planilha) return null
+
+  const documentos = documentosPlanilhaPedido(pedidoNumero)
+  const solempChip = solempNumero?.trim() || documentos.solempNumero
+  const notaChip = notaFiscalNumero?.trim() || documentos.notaFiscalNumero
 
   const modalTitle = title ?? `Auditoria — Planilha ${pedidoNumero}`
   const pmeLinhas = planilha.imhMedicamentoLinhas ?? []
@@ -266,7 +298,12 @@ export function AuditoriaPlanilhaModal({
         )}
         onDevolver={onDevolver}
       >
-        <DivMaterialPlanilhaModalBody linhas={divLinhas} checklist={checklist} />
+        <DivMaterialPlanilhaModalBody
+          linhas={divLinhas}
+          checklist={checklist}
+          solempNumero={solempChip}
+          notaFiscalNumero={notaChip}
+        />
       </PlanilhaFullscreenShell>
     )
   }
@@ -316,9 +353,6 @@ export function AuditoriaPlanilhaModal({
       isSaving={false}
       disabled
       onClose={onClose}
-      headerCloseExtra={
-        onDevolver ? <DevolverPlanilhaButton onClick={onDevolver} /> : null
-      }
       onCabecalhoChange={() => {}}
       onLinhaChange={() => {}}
       onInserirLinha={() => {}}

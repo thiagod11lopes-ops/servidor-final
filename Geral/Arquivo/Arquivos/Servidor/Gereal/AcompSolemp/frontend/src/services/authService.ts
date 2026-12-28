@@ -26,6 +26,7 @@ import {
   canAccessClinicaRoute,
 } from '@/utils/permissions'
 import { getHomeRouteForPerfil } from '@/utils/perfilEtapa'
+import { ADMIN_SETORES_ROUTE, clinicaTipoDoPerfil, writeAdminSetorTeste } from '@/utils/adminTeste'
 import { loginPerfilLabel } from '@/utils/loginPerfis'
 import {
   buildUserPerfis,
@@ -71,7 +72,7 @@ import {
   declineTeamEmailInvite,
   provisionGestorTenant,
 } from '@/data/persistence/supabaseTenant'
-import { assertAccountNotPaused, resolveImpersonation } from '@/data/persistence/supabaseAdmin'
+import { assertAccountNotPaused, isAccountPaused, resolveImpersonation } from '@/data/persistence/supabaseAdmin'
 import { hydrateLocalCacheFromSupabase } from '@/data/persistence/supabaseSync'
 import { getSupabaseClient } from '@/supabase/client'
 import { getAuthErrorMessage, mapSupabaseAuthError } from '@/supabase/authErrors'
@@ -81,6 +82,7 @@ const GESTOR_AUTH_KEY = STORAGE_KEYS.AUTH_GESTOR
 const CLINICA_AUTH_KEY = STORAGE_KEYS.AUTH_CLINICA
 const ORDENADOR_AUTH_KEY = STORAGE_KEYS.AUTH_ORDENADOR
 const FINANCEIRO_AUTH_KEY = STORAGE_KEYS.AUTH_FINANCEIRO
+const ADMIN_AUTH_KEY = STORAGE_KEYS.AUTH_ADMIN
 const DEMO_MODE_KEY = STORAGE_KEYS.AUTH_DEMO_MODE
 
 export interface DemoModeState {
@@ -155,6 +157,12 @@ export interface TimelineLoginResult {
   route: string
 }
 
+export interface HnmdLoginResult {
+  authUser: AuthUser
+  portal: Portal | 'admin'
+  route: string
+}
+
 function readStoredUser(key: string): AuthUser | null {
   const stored = storageGet(key)
   if (!stored) return null
@@ -211,6 +219,21 @@ function sessionKey(portal: Portal): string {
 
 function setSession(portal: Portal, authUser: AuthUser | null): void {
   writeStoredUser(sessionKey(portal), authUser)
+}
+
+function readAdminSession(): AuthUser | null {
+  return readStoredUser(ADMIN_AUTH_KEY)
+}
+
+function writeAdminSession(authUser: AuthUser | null): void {
+  writeStoredUser(ADMIN_AUTH_KEY, authUser)
+}
+
+function clearPortalSessions(): void {
+  setSession('gestor', null)
+  setSession('clinica', null)
+  setSession('ordenador', null)
+  setSession('financeiro', null)
 }
 
 async function completePortalLogin(
@@ -364,7 +387,7 @@ export const authService = {
     accessCode: string,
     password: string,
     nomeGuerra: string,
-  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+  ): Promise<HnmdLoginResult> {
     clearLegacyOpenAccessFlag()
     assertPasswordPolicy(password)
     const guerra = String(nomeGuerra || '').trim()
@@ -373,6 +396,18 @@ export const authService = {
     }
     const claimed = await claimHnmdPassword(codigo, accessCode, password, guerra)
     const authEmail = claimed.authEmail || hnmdToAuthEmail(claimed.codigo)
+    try {
+      await assertAccountNotPaused(authEmail)
+    } catch (error) {
+      void recordAccessAudit({
+        event: 'login_fail',
+        codigo: claimed.codigo || codigo,
+        authEmail,
+        success: false,
+        detail: error instanceof Error ? error.message : 'Conta pausada',
+      })
+      throw error
+    }
     const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
     return this.completeHnmdLoginSession(authSession, {
       codigo: claimed.codigo,
@@ -380,6 +415,7 @@ export const authService = {
       nome: claimed.nomeGuerra || claimed.nome || guerra,
       posto: claimed.postoGraduacao || '',
       isGestor: claimed.isGestor,
+      isAdmin: claimed.isAdmin,
       funcoes: claimed.funcoes,
     })
   },
@@ -388,36 +424,51 @@ export const authService = {
   async loginHnmdWithPassword(
     codigo: string,
     password: string,
-  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+  ): Promise<HnmdLoginResult> {
     clearLegacyOpenAccessFlag()
     if (password.length < 6) {
       throw new Error('A senha deve ter pelo menos 6 caracteres')
     }
     const hnmd = resolveLoginToHnmdCodigo(codigo)
-    // Fonte de verdade: cadastro atual do Dashboard (lista vazia = ninguém entra).
-    const registered = await assertUsuarioHnmdRegistrado(hnmd)
-    const authEmail = registered.authEmail || resolveLoginToAuthEmail(hnmd)
-    const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
-    const meta = authSession.user.user_metadata || {}
-    const funcoes =
-      registered.funcoes.length > 0
-        ? registered.funcoes
-        : Array.isArray(meta.funcoes)
-          ? (meta.funcoes as UsuarioHnmdFuncao[])
-          : []
-    return this.completeHnmdLoginSession(authSession, {
-      codigo: registered.codigo || hnmd,
-      authEmail,
-      nome:
-        registered.nomeGuerra ||
-        registered.nome ||
-        String(meta.nomeGuerra || meta.nome || meta.full_name || '').trim(),
-      posto:
-        registered.postoGraduacao ||
-        String(meta.posto || meta.postoGraduacao || '').trim(),
-      isGestor: registered.isGestor || Boolean(meta.isGestor),
-      funcoes,
-    })
+    let authEmail = ''
+    try {
+      // Fonte de verdade: cadastro atual do Dashboard (lista vazia = ninguém entra).
+      const registered = await assertUsuarioHnmdRegistrado(hnmd)
+      authEmail = registered.authEmail || resolveLoginToAuthEmail(hnmd)
+      await assertAccountNotPaused(authEmail)
+      const authSession = await supabaseAuthAdapter.signInWithPassword(authEmail, password)
+      const meta = authSession.user.user_metadata || {}
+      const funcoes =
+        registered.funcoes.length > 0
+          ? registered.funcoes
+          : Array.isArray(meta.funcoes)
+            ? (meta.funcoes as UsuarioHnmdFuncao[])
+            : []
+      return this.completeHnmdLoginSession(authSession, {
+        codigo: registered.codigo || hnmd,
+        authEmail,
+        nome:
+          registered.nomeGuerra ||
+          registered.nome ||
+          String(meta.nomeGuerra || meta.nome || meta.full_name || '').trim(),
+        posto:
+          registered.postoGraduacao ||
+          String(meta.posto || meta.postoGraduacao || '').trim(),
+        isGestor: registered.isGestor || Boolean(meta.isGestor),
+        isAdmin: registered.isAdmin,
+        funcoes,
+      })
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Falha de login'
+      void recordAccessAudit({
+        event: 'login_fail',
+        codigo: hnmd,
+        authEmail,
+        success: false,
+        detail,
+      })
+      throw error
+    }
   },
 
   /**
@@ -436,7 +487,8 @@ export const authService = {
       .filter((entry): entry is { portal: Portal; user: AuthUser } => Boolean(entry.user))
 
     const hnmdSessions = sessions.filter((entry) => hnmdCodigoFromAuthUser(entry.user))
-    if (hnmdSessions.length === 0) return { cleared: false }
+    const adminSession = readAdminSession()
+    if (hnmdSessions.length === 0 && !adminSession) return { cleared: false }
 
     let rows: Awaited<ReturnType<typeof fetchUsuariosHnmdLive>>
     try {
@@ -453,11 +505,43 @@ export const authService = {
       const code = hnmdCodigoFromAuthUser(entry.user)
       return !code || !codes.has(code)
     })
+    const adminCode = adminSession ? hnmdCodigoFromAuthUser(adminSession) : null
+    const adminInvalid = Boolean(adminSession) && (!adminCode || !codes.has(adminCode))
 
-    if (invalid.length === 0) return { cleared: false }
+    const pausedPortals: Portal[] = []
+    for (const entry of hnmdSessions) {
+      const email = String(entry.user.email || '').trim()
+      if (!email) continue
+      try {
+        if (await isAccountPaused(email)) pausedPortals.push(entry.portal)
+      } catch {
+        // Falha de rede na pausa não derruba a sessão.
+      }
+    }
+    let adminPaused = false
+    const adminEmail = String(adminSession?.email || '').trim()
+    if (adminEmail) {
+      try {
+        adminPaused = await isAccountPaused(adminEmail)
+      } catch {
+        adminPaused = false
+      }
+    }
+
+    if (invalid.length === 0 && !adminInvalid && pausedPortals.length === 0 && !adminPaused) {
+      return { cleared: false }
+    }
 
     for (const entry of invalid) {
       setSession(entry.portal, null)
+    }
+    for (const portal of pausedPortals) {
+      setSession(portal, null)
+    }
+    if (adminInvalid || adminPaused) {
+      writeAdminSession(null)
+      writeAdminSetorTeste(null)
+      clearPortalSessions()
     }
     writeImpersonation(null)
     writeDemoMode(null)
@@ -474,9 +558,11 @@ export const authService = {
     }
 
     const reason =
-      rows.length === 0
-        ? 'Cadastro do servidor vazio — sessões HNMD encerradas.'
-        : 'Login não cadastrado no servidor — sessão encerrada.'
+      pausedPortals.length > 0 || adminPaused
+        ? 'Esta conta está pausada pelo administrador do sistema. Entre em contato com o suporte.'
+        : rows.length === 0
+          ? 'Cadastro do servidor vazio — sessões HNMD encerradas.'
+          : 'Login não cadastrado no servidor — sessão encerrada.'
     return { cleared: true, reason }
   },
 
@@ -488,9 +574,20 @@ export const authService = {
       nome: string
       posto?: string
       isGestor: boolean
+      isAdmin?: boolean
       funcoes: UsuarioHnmdFuncao[]
     },
-  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+  ): Promise<HnmdLoginResult> {
+    try {
+      await assertAccountNotPaused(meta.authEmail)
+    } catch (error) {
+      try {
+        await supabaseAuthAdapter.signOut()
+      } catch {
+        // A sessão Auth não pode permanecer aberta para conta pausada.
+      }
+      throw error
+    }
     const sessionMeta = authSession.user.user_metadata || {}
     const displayName =
       meta.nome?.trim() ||
@@ -501,6 +598,15 @@ export const authService = {
     const posto =
       String(meta.posto || '').trim() ||
       String(sessionMeta.posto || sessionMeta.postoGraduacao || '').trim()
+
+    if (meta.isAdmin && !meta.isGestor) {
+      return this.completeAdminHnmdSession(authSession, {
+        codigo: meta.codigo,
+        authEmail: meta.authEmail,
+        displayName,
+        posto,
+      })
+    }
 
     if (meta.isGestor) {
       try {
@@ -628,6 +734,157 @@ export const authService = {
       authUser,
       portal,
       route: getHomeRouteForPerfil(perfil),
+    }
+  },
+
+  async completeAdminHnmdSession(
+    authSession: Awaited<ReturnType<typeof supabaseAuthAdapter.signInWithPassword>>,
+    meta: { codigo: string; authEmail: string; displayName: string; posto: string },
+  ): Promise<HnmdLoginResult> {
+    const { getSupabaseClient } = await import('@/supabase/client')
+    const { error: ensureErr } = await getSupabaseClient().rpc('ensure_hnmd_admin_profile', {
+      p_app_user_id: authSession.user.id,
+    })
+    if (ensureErr) {
+      throw new Error(ensureErr.message || 'Não foi possível abrir o perfil de Admin.')
+    }
+
+    let profile = await getProfileForCurrentUser()
+    if (!profile?.tenant_id) {
+      for (const wait of [200, 500, 1000]) {
+        await new Promise((r) => setTimeout(r, wait))
+        profile = await getProfileForCurrentUser()
+        if (profile?.tenant_id) break
+      }
+    }
+    if (!profile?.tenant_id || String(profile.perfil || '').toUpperCase() !== 'ADMINISTRADOR') {
+      throw new Error('Perfil de Admin não vinculado à organização.')
+    }
+
+    setTenantId(profile.tenant_id)
+    await hydrateLocalCacheFromSupabase((data) => {
+      applyRemoteAppData(data)
+    })
+    setStoredOrgCode(loadAppData().tenantMeta?.orgCode ?? null)
+
+    const authUser: AuthUser = {
+      id: authSession.user.id,
+      nome: meta.displayName,
+      posto: meta.posto,
+      graduacao: '',
+      login: meta.codigo,
+      email: meta.authEmail,
+      perfil: 'ADMINISTRADOR',
+      perfis: ['ADMINISTRADOR'],
+      clinicaId: null,
+      setorNome: null,
+      ativo: true,
+      token: `session-${authSession.user.id}-${Date.now()}`,
+    }
+    clearPortalSessions()
+    writeAdminSession(authUser)
+    void recordAccessAudit({
+      event: 'login_ok',
+      codigo: meta.codigo,
+      authEmail: meta.authEmail,
+      pessoaNome: authUser.nome,
+      userId: authSession.user.id,
+      success: true,
+      detail: 'Login admin HNMD',
+    })
+    return { authUser, portal: 'admin', route: ADMIN_SETORES_ROUTE }
+  },
+
+  getAdminSession(): AuthUser | null {
+    return readAdminSession()
+  },
+
+  async adminEntrarNoSetor(
+    perfil: UserRole,
+    clinicaId?: string,
+    etapa?: string,
+    setorLabel?: string,
+  ): Promise<{ authUser: AuthUser; portal: Portal; route: string }> {
+    const admin = readAdminSession()
+    if (!admin) throw new Error('Entre como Admin para escolher o setor.')
+
+    clearPortalSessions()
+
+    if (perfil === 'GESTOR' || perfil === 'ADMINISTRADOR') {
+      const authUser = await completePortalLogin('gestor', {
+        ...admin,
+        perfil: 'ADMINISTRADOR',
+        perfis: ['ADMINISTRADOR'],
+      })
+      writeAdminSetorTeste(setorLabel || 'Gestor')
+      return { authUser, portal: 'gestor', route: '/gestor/dashboard' }
+    }
+
+    const setorNomeBase =
+      perfil === 'MEDICAMENTO'
+        ? 'Admin — Medicamento'
+        : perfil === 'EMPENHADO'
+          ? 'Admin — Empenhado'
+          : 'Admin — Clínica'
+
+    let user: User = {
+      id: admin.id,
+      nome: admin.nome,
+      posto: admin.posto,
+      graduacao: admin.graduacao,
+      login: admin.login,
+      email: admin.email,
+      perfil,
+      perfis: [perfil],
+      clinicaId: null,
+      setorNome: null,
+      ativo: true,
+    }
+
+    if (perfil === 'CLINICA' || perfil === 'MEDICAMENTO' || perfil === 'EMPENHADO') {
+      const data = loadAppData()
+      const tipo = clinicaTipoDoPerfil(perfil)
+      const escolhida = clinicaId
+        ? data.clinicas.find((c) => c.id === clinicaId && (c.tipo ?? 'clinica') === tipo)
+        : null
+      user = {
+        ...user,
+        clinicaId: escolhida?.id ?? null,
+        setorNome: escolhida?.nome ?? setorNomeBase,
+      }
+      const { ensureClinicaLinkForUser } = await import('@/services/ensureClinicaLink')
+      user = ensureClinicaLinkForUser(user)
+    }
+
+    const portal = portalForPerfil(perfil)
+    const authUser = await completePortalLogin(portal, user, { activePerfil: perfil })
+    const home = getHomeRouteForPerfil(perfil)
+    const route = etapa
+      ? `${home}${home.includes('?') ? '&' : '?'}etapa=${encodeURIComponent(etapa)}`
+      : home
+    writeAdminSetorTeste(setorLabel || null)
+    return { authUser, portal, route }
+  },
+
+  adminVoltarEscolha(): void {
+    if (!readAdminSession()) return
+    writeAdminSetorTeste(null)
+    clearPortalSessions()
+  },
+
+  async logoutAdmin(): Promise<void> {
+    writeAdminSession(null)
+    writeAdminSetorTeste(null)
+    clearPortalSessions()
+    clearLegacyOpenAccessFlag()
+    if (isSupabaseDataSource()) {
+      setTenantId(null)
+      setStoredOrgCode(null)
+      try {
+        await supabaseAuthAdapter.signOut()
+      } catch {
+        // best-effort
+      }
     }
   },
 
@@ -1149,6 +1406,11 @@ export const authService = {
       })
     }
     setSession(portal, null)
+    if (readAdminSession()) {
+      writeAdminSession(null)
+      writeAdminSetorTeste(null)
+      clearPortalSessions()
+    }
 
     // Multi-perfil: limpa sessões irmãs do mesmo usuário.
     if (current) {

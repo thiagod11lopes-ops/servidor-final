@@ -33,13 +33,10 @@ function yieldToUi(): Promise<void> {
 
 /**
  * Monta AppData para backup.
- * Preferência: cache local já hidratado na sessão (rápido).
- * Só reidrata a nuvem se o cache ainda estiver vazio.
+ * Com sincronização na nuvem, relê o servidor para o ZIP incluir auditoria,
+ * preços e consumo. Se a leitura falhar, usa o cache local.
  */
 export async function collectTenantAppDataForBackup(): Promise<AppData> {
-  const cached = peekAppDataCache()
-  if (cached) return cached
-
   if (isCloudAppDataSync()) {
     try {
       const { refreshAppDataFromCloud } = await import('@/data/persistence/supabaseSync')
@@ -49,6 +46,9 @@ export async function collectTenantAppDataForBackup(): Promise<AppData> {
       console.warn('[AcompOPMS] backup: falha ao ler nuvem, usando cache local:', error)
     }
   }
+
+  const cached = peekAppDataCache()
+  if (cached) return cached
   return loadAppData()
 }
 

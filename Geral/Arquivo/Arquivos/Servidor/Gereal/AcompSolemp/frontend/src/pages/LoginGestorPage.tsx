@@ -199,6 +199,10 @@ export default function LoginGestorPage() {
   }
 
   const finishNavigation = async (result: { portal: string; route: string }) => {
+    if (result.portal === 'admin') {
+      navigate('/admin/setores')
+      return
+    }
     if (result.portal === 'gestor') {
       const authUser = authService.getGestorUser()
       if (!authUser || !canAccessGestorRoute(authUser.perfil)) {

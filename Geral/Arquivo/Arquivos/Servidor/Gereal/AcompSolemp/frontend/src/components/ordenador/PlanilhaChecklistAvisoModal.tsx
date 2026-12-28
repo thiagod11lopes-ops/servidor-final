@@ -11,7 +11,6 @@ interface PlanilhaChecklistAvisoModalProps {
   onCancelar: () => void
   /** Volta à planilha para marcar as linhas que faltam. */
   onConferir: () => void
-  onEnviarMesmoAssim: () => void
 }
 
 export function PlanilhaChecklistAvisoModal({
@@ -22,7 +21,6 @@ export function PlanilhaChecklistAvisoModal({
   total,
   onCancelar,
   onConferir,
-  onEnviarMesmoAssim,
 }: PlanilhaChecklistAvisoModalProps) {
   const info = PLANILHA_CHECKLIST_INFO[tipo]
   const marcadas = total - pendentes
@@ -40,17 +38,13 @@ export function PlanilhaChecklistAvisoModal({
             : `Existem ${pendentes} linhas da planilha do PED ${pedidoNumero} que não foram marcadas como ${info.participio}s.`}
         </Alert>
         <Typography variant="body2" color="text.secondary">
-          {marcadas} de {total} linha(s) conferida(s) na {info.titulo.toLowerCase()}. Você pode voltar
-          à planilha e marcar as que faltam, ou enviar mesmo assim.
+          {marcadas} de {total} linha(s) conferida(s) na {info.titulo.toLowerCase()}. Para enviar a planilha, marque todas as linhas no checklist.
         </Typography>
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
         <Button onClick={onCancelar}>Cancelar</Button>
-        <Button onClick={onConferir} variant="outlined">
+        <Button onClick={onConferir} variant="contained">
           Conferir linhas
-        </Button>
-        <Button onClick={onEnviarMesmoAssim} variant="contained" color="warning">
-          Enviar mesmo assim
         </Button>
       </DialogActions>
     </Dialog>

@@ -16,7 +16,6 @@ import { TimelineListToolbar } from '@/components/common/TimelineListToolbar'
 import { useFinanceiroPedidos } from '@/hooks/useFinanceiroPedidos'
 import { useWorkflowEtapas } from '@/hooks/useCadastros'
 import { formatCurrency, formatDate } from '@/utils/format'
-import { PedidoValorIndenizado } from '@/components/pedido/PedidoValorIndenizado'
 import { resolveEmpenhoExibicao } from '@/utils/empenho'
 import {
   pedidoEtapaConcluidaParaChave,
@@ -119,7 +118,9 @@ export default function FinanceiroPagamentosPage() {
                   }}
                 >
                   <CardActionArea
-                    onClick={() => navigatePortal(`/financeiro/pagamentos/${pedido.id}`)}
+                    onClick={() =>
+                      navigatePortal(`/financeiro/timelines/${pedido.id}?etapa=DIV_MAT_FINANCAS`)
+                    }
                   >
                     <CardContent>
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
@@ -171,7 +172,6 @@ export default function FinanceiroPagamentosPage() {
                           size="small"
                           variant="outlined"
                         />
-                        <PedidoValorIndenizado pedido={pedido} />
                         <Chip
                           label={`Solicitação: ${formatDate(pedido.dataSolicitacao)}`}
                           size="small"

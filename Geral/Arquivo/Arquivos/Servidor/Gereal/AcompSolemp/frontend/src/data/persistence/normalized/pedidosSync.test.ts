@@ -28,8 +28,12 @@ vi.mock('@/supabase/client', () => ({
   }),
 }))
 
+const aplicados = vi.hoisted(() => vi.fn(async (_table: string, _rows: Map<string, unknown>) => {}))
+vi.mock('@/data/persistence/normalized/mergedRowsApply', () => ({ applyMergedRows: aplicados }))
+
 import { dualWritePedidos } from '@/data/persistence/normalized/pedidosSync'
 import { resetUnchangedWriteGuards } from '@/data/persistence/normalized/domainSync'
+import { rememberRowIfAbsent } from '@/data/persistence/normalized/rowRevSync'
 
 const makePedidos = (n: number): Pedido[] =>
   Array.from({ length: n }, (_, i) => ({ id: `p${i}`, valor: i }) as unknown as Pedido)
@@ -83,6 +87,30 @@ describe('dualWritePedidos (apenas alterados, com rev)', () => {
     await dualWritePedidos(dataWith(edited))
     expect(rowCalls('pedidos')).toHaveLength(2)
     expect(rowCalls('pedidos')[1].map((r) => r.id)).toEqual(['p1'])
+  })
+
+  it('reenvia pedido concluído sem reativar a etapa salva no cache local', async () => {
+    const servidor = {
+      id: 'concluido',
+      concluido: true,
+      etapaAtualId: 'final',
+      etapasAtivasIds: [],
+      observacoes: '',
+    } as unknown as Pedido
+    rememberRowIfAbsent('tenant-1', 'pedidos', servidor.id, 5, servidor)
+    const local = { ...servidor, etapasAtivasIds: ['final'], observacoes: 'Alteração local' }
+
+    await dualWritePedidos(dataWith([local]))
+
+    const enviado = rowCalls('pedidos')[0][0] as unknown as { data: Pedido; base_rev: number }
+    expect(enviado.base_rev).toBe(5)
+    expect(enviado.data.etapasAtivasIds).toEqual([])
+    expect(enviado.data.concluido).toBe(true)
+    expect(enviado.data.observacoes).toBe('Alteração local')
+    expect(aplicados).toHaveBeenCalledWith(
+      'pedidos',
+      new Map([[servidor.id, { ...local, etapasAtivasIds: [] }]]),
+    )
   })
 
   it('servidor sem save_rows_with_rev: usa a RPC antiga (sync_pedidos_from_appdata)', async () => {

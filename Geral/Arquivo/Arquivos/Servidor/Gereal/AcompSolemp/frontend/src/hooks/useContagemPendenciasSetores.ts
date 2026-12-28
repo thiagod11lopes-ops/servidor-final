@@ -38,7 +38,7 @@ export function etapasTimelineDoUsuario(user: User | null | undefined): string[]
 
   // Usuário com uma única aba "Timelines" (sem multi-setor).
   if (userTemCadeiaSolemp(user)) {
-    return CHAVES_CONFECCAO_CADEIA.filter((c) => c !== 'DIV_MAT_EMPENHADO')
+    return [...CHAVES_CONFECCAO_CADEIA]
   }
 
   const chaves: string[] = []

@@ -49,11 +49,12 @@ CREATE INDEX IF NOT EXISTS access_audit_log_event_occurred_idx
 ALTER TABLE public.access_audit_log ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS access_audit_insert_anon ON public.access_audit_log;
-CREATE POLICY access_audit_insert_anon
+DROP POLICY IF EXISTS access_audit_insert_authenticated ON public.access_audit_log;
+CREATE POLICY access_audit_insert_authenticated
   ON public.access_audit_log
   FOR INSERT
-  TO anon, authenticated
-  WITH CHECK (true);
+  TO authenticated
+  WITH CHECK (auth.uid() IS NOT NULL);
 
 DROP POLICY IF EXISTS access_audit_select_authenticated ON public.access_audit_log;
 -- Leitura pela app autenticada (Dashboard usa SQL/service_role).
@@ -63,7 +64,8 @@ CREATE POLICY access_audit_select_authenticated
   TO authenticated
   USING (true);
 
-GRANT INSERT ON public.access_audit_log TO anon, authenticated;
+REVOKE INSERT ON public.access_audit_log FROM anon;
+GRANT INSERT ON public.access_audit_log TO authenticated;
 GRANT SELECT ON public.access_audit_log TO authenticated;
 GRANT ALL ON public.access_audit_log TO service_role, postgres;
 

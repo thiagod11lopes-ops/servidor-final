@@ -12,7 +12,8 @@ import { premiumTokens } from '@/theme/tokens'
 export function AuthLayout() {
   const { pathname } = useLocation()
   const { dashboardLook } = useThemeMode()
-  const wideLogin = pathname === '/login' || pathname.endsWith('/login')
+  const wideLogin =
+    pathname === '/login' || pathname.endsWith('/login') || pathname === '/admin/setores'
 
   useEffect(() => {
     applyDocumentTheme(false)

@@ -16,6 +16,8 @@ export const STORAGE_KEYS = {
   /** Legado — só limpeza; modo aberto foi removido. */
   AUTH_OPEN_ACCESS: 'acomp_opms_auth_open_access',
   AUTH_IMPERSONATION: 'acomp_opms_auth_impersonation',
+  /** Sessão do Admin cadastrado no servidor, antes e durante o teste de setor. */
+  AUTH_ADMIN: 'acomp_opms_auth_admin',
   /** 1 = manter sessão após fechar o navegador; 0 = só nesta sessão */
   AUTH_TRUSTED_DEVICE: 'acomp_opms_auth_trusted_device',
   /** Último login/HNMD lembrado neste computador (nunca a senha) */
