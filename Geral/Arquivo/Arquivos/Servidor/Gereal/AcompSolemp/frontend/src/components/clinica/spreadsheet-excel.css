@@ -1,0 +1,628 @@
+.excel-sheet {
+  --excel-font: Calibri, 'Segoe UI', Arial, sans-serif;
+  --excel-border: 1px solid #d4d4d4;
+  --excel-header-bg: #f2f2f2;
+  --excel-group-bg: #d9e1f2;
+  --excel-select-header-bg: #e7e6e6;
+  --excel-cell-bg: #ffffff;
+  --excel-selected-bg: #d6eaf8;
+  --excel-hover-bg: #eef6fc;
+  font-family: var(--excel-font);
+  font-size: 11px;
+  color: #000;
+}
+
+.excel-sheet-toolbar {
+  background: #f3f3f3;
+  border-bottom: var(--excel-border);
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada {
+  background: #d3e2da;
+  border-bottom: 1px solid rgba(63, 107, 86, 0.32);
+  border-radius: inherit;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-uma-linha {
+  flex-wrap: nowrap;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-uma-linha .med-barra-conteudo > div,
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-uma-linha [role='group'] {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  max-width: none;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-uma-linha button,
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-uma-linha .MuiChip-root {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta,
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta .med-barra-conteudo,
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta .med-barra-conteudo > div,
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta [role='group'] {
+  gap: 2px;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta [role='group'] {
+  padding: 0;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta [aria-label='Status e filtros de medicamentos'] > :not([aria-hidden='true']) {
+  padding-left: 3px;
+  padding-right: 3px;
+  gap: 3px;
+  font-size: 11px;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta [aria-label='Ações de medicamentos'] .MuiButton-root {
+  padding-left: 7px;
+  padding-right: 7px;
+  min-width: 0;
+  font-size: 11px;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta .MuiButton-startIcon {
+  margin-left: 0;
+  margin-right: 2px;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta .MuiChip-label {
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta [aria-hidden='true'] {
+  margin-left: 0;
+  margin-right: 0;
+}
+
+.excel-sheet .excel-sheet-toolbar.med-barra-unificada.med-barra-compacta .MuiIconButton-root {
+  width: 25px;
+  height: 25px;
+}
+
+.excel-sheet-summary {
+  background: #fafafa;
+  border-bottom: var(--excel-border);
+}
+
+.excel-sheet-grid {
+  background: #fff;
+}
+
+.excel-sheet-grid .MuiTable-root {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: max-content;
+}
+
+/* Modo expandido: tabela exatamente na largura da página, sem rolagem horizontal */
+.excel-sheet-fit-width,
+.excel-sheet-fit-width .excel-sheet-grid,
+.excel-sheet-expanded .excel-sheet-grid {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box;
+}
+
+.excel-sheet-fit-width .MuiTable-root,
+.excel-sheet-expanded .MuiTable-root {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  table-layout: fixed !important;
+}
+
+.excel-sheet-fit-width .MuiTableCell-root,
+.excel-sheet-expanded .MuiTableCell-root {
+  min-width: 0 !important;
+  white-space: normal !important;
+  overflow: hidden;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.excel-sheet-grid .MuiTableCell-root {
+  border: var(--excel-border);
+  padding: 2px 6px;
+  font-family: var(--excel-font);
+  font-size: 11px;
+  line-height: 1.25;
+  color: #000;
+  vertical-align: middle;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+/* Controle SOLEMP / visualização: quebra de linha para mostrar todo o conteúdo */
+.excel-sheet-grid.excel-sheet-wrap .MuiTableCell-root {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  vertical-align: top;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.excel-sheet-grid.excel-sheet-wrap .excel-col-header,
+.excel-sheet-grid.excel-sheet-wrap .excel-group-header {
+  white-space: normal;
+  vertical-align: middle;
+}
+
+.excel-sheet-grid.excel-sheet-wrap .excel-cell-wrap {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 2px 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.excel-sheet-grid.excel-sheet-wrap .excel-editable-textarea {
+  width: 100%;
+  min-width: 0;
+  min-height: 28px;
+  resize: vertical;
+  font-family: Calibri, 'Segoe UI', Arial, sans-serif;
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 2px 4px;
+  margin: 0;
+  display: block;
+  box-sizing: border-box;
+  color: #000;
+}
+
+.excel-sheet-grid.excel-sheet-wrap .excel-editable-textarea:focus {
+  outline: 2px solid #217346;
+  outline-offset: -2px;
+  background: #fff;
+}
+
+.excel-sheet-grid .MuiTableHead .MuiTableCell-root {
+  background: var(--excel-header-bg);
+  font-weight: 700;
+  color: #000;
+}
+
+.excel-sheet-grid .excel-group-header {
+  background: var(--excel-group-bg) !important;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #000;
+  text-align: center;
+}
+
+.excel-sheet-grid .excel-select-header {
+  background: var(--excel-select-header-bg) !important;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.excel-sheet-grid .excel-col-header {
+  background: var(--excel-header-bg) !important;
+  font-weight: 700;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.excel-sheet-grid .excel-col-header .MuiTableSortLabel-root {
+  color: #000 !important;
+}
+
+.excel-sheet-grid .excel-col-header .MuiTableSortLabel-icon {
+  color: #595959 !important;
+}
+
+.excel-sheet-grid .excel-data-row {
+  background: var(--excel-cell-bg);
+}
+
+.excel-sheet-grid .excel-data-row.excel-row-empty {
+  background: #fafafa;
+}
+
+.excel-sheet-grid .excel-data-row.excel-row-selected {
+  background: var(--excel-selected-bg) !important;
+}
+
+.excel-sheet-grid .excel-data-row:hover {
+  background: var(--excel-hover-bg);
+}
+
+.excel-sheet-grid .excel-data-row.excel-row-selected:hover {
+  background: var(--excel-selected-bg) !important;
+}
+
+.excel-sheet-grid .excel-cell-number {
+  font-family: var(--excel-font);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.excel-sheet-grid .excel-cell-sticky {
+  background: inherit;
+  box-shadow: 2px 0 4px rgba(0, 0, 0, 0.06);
+}
+
+.excel-sheet-grid .excel-select-header .MuiCheckbox-root,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root {
+  color: #595959;
+  padding: 2px;
+}
+
+.excel-sheet-grid .excel-select-header .MuiCheckbox-root.Mui-checked,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.Mui-checked {
+  color: #217346;
+}
+
+/* Linhas já enviadas: cinza opaco, nunca verde */
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-finalizado,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-finalizado.Mui-checked,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-finalizado.Mui-disabled,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-finalizado.Mui-disabled.Mui-checked {
+  color: #9e9e9e !important;
+  opacity: 0.55;
+}
+
+/* Linhas devolvidas: laranja, desmarcadas e reenviáveis */
+.excel-sheet .MuiCheckbox-root.excel-checkbox-devolvido,
+.excel-sheet .MuiCheckbox-root.excel-checkbox-devolvido.Mui-checked,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-devolvido,
+.excel-sheet-grid .excel-data-row .MuiCheckbox-root.excel-checkbox-devolvido.Mui-checked {
+  color: #c2410c !important;
+  opacity: 1;
+}
+
+.excel-sheet-pagination {
+  border-top: var(--excel-border);
+  background: #f3f3f3;
+  font-family: var(--excel-font);
+  font-size: 11px;
+}
+
+.excel-sheet-pagination .MuiTablePagination-selectLabel,
+.excel-sheet-pagination .MuiTablePagination-displayedRows {
+  font-size: 11px;
+}
+
+.excel-editable-input {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  font-family: Calibri, 'Segoe UI', Arial, sans-serif;
+  font-size: 11px;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 1px 4px;
+  margin: 0;
+  display: block;
+  box-sizing: border-box;
+  color: #000;
+}
+
+.excel-editable-input:focus {
+  outline: 2px solid #217346;
+  outline-offset: -2px;
+  background: #fff;
+}
+
+/* IMH e Div. Material em Enviar e Planilhas: títulos e células sem a grade Excel. */
+.excel-sheet-grid.planilha-moderna .MuiTable-root {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.excel-sheet-grid.planilha-moderna .MuiTableCell-root {
+  border: none;
+  border-bottom: 1px solid #eef2f6;
+  padding: 8px 10px;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  color: #1e293b;
+  line-height: 1.35;
+}
+
+.excel-sheet-grid.planilha-moderna .MuiTableHead .MuiTableCell-root {
+  background: #e4ece8;
+  color: #0f172a;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #dbe3ec;
+  border-right: 1px solid #c3d1ca;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  box-shadow: 0 1px 0 #dbe3ec;
+}
+
+.excel-sheet-grid.planilha-moderna .MuiTableHead .MuiTableCell-root:last-child {
+  border-right: none;
+}
+
+/* Lista de medicamentos: estilos compartilhados por todas as linhas. */
+.excel-sheet .med-linha > .med-celula {
+  box-sizing: border-box;
+  display: table-cell;
+  text-align: left;
+  border: 1px solid #d4d4d4;
+  font-family: Calibri, 'Segoe UI', Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.43;
+  letter-spacing: 0.01071em;
+  padding: 2.8px 6px;
+  color: #000;
+  background-color: #fff;
+  vertical-align: middle;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.excel-sheet .med-linha-edicao > .med-celula {
+  background-color: #d6eaf8;
+}
+
+.excel-sheet .med-linha:hover > .med-celula {
+  background-color: #eef6fc;
+}
+
+.excel-sheet .med-linha > .med-nome {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.excel-sheet .med-linha > .med-qtd {
+  font-weight: 700;
+  text-align: center;
+}
+
+.excel-sheet .med-linha > .med-alerta-laranja {
+  box-shadow: inset 0 0 0 2px #fb8c00;
+  border-color: #fb8c00;
+}
+
+.excel-sheet .med-linha > .med-alerta-vermelho {
+  box-shadow: inset 0 0 0 2px #e53935;
+  border-color: #e53935;
+}
+
+.excel-sheet .med-linha > .med-acoes {
+  text-align: center;
+}
+
+.excel-sheet .med-linha > .med-ped {
+  padding: 2px;
+  text-align: center;
+}
+
+.excel-sheet .med-linha .MuiIconButton-root.med-acao {
+  padding: 2.8px;
+}
+
+.excel-sheet .med-linha .MuiIconButton-root.med-acao-movimentar {
+  color: #217346;
+}
+
+.excel-sheet .med-linha .MuiIconButton-root.med-acao-historico {
+  color: #0f5c8c;
+}
+
+.excel-sheet .med-linha .MuiSvgIcon-root.med-acao-icone {
+  font-size: 16px;
+}
+
+.excel-sheet .med-ped-conteudo {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.2px;
+}
+
+.excel-sheet .med-aguarda {
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #0d47a1;
+}
+
+.excel-sheet .med-linha .MuiCheckbox-root.med-ped-checkbox {
+  padding: 0;
+  width: 18px;
+  height: 18px;
+  color: #9e9e9e;
+}
+
+.excel-sheet .med-linha .MuiCheckbox-root.med-ped-checkbox.Mui-checked {
+  color: #ef6c00;
+  opacity: 1;
+}
+
+.excel-sheet .med-linha .MuiCheckbox-root.med-ped-checkbox.Mui-disabled {
+  opacity: 1;
+}
+
+.excel-sheet .med-linha .MuiCheckbox-root.med-ped-checkbox .MuiSvgIcon-root {
+  font-size: 16px;
+}
+
+.excel-sheet .med-espaco > td {
+  padding: 0;
+  border: 0;
+  line-height: 0;
+  font-size: 0;
+}
+
+@media (max-width: 600px) {
+  .excel-sheet .tabela-colunas-ajustaveis th.MuiTableCell-root,
+  .excel-sheet .tabela-colunas-ajustaveis td.MuiTableCell-root {
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+
+  .excel-sheet .tabela-colunas-ajustaveis .excel-editable-input {
+    padding-left: 1px;
+    padding-right: 1px;
+  }
+
+  .excel-sheet .tabela-colunas-ajustaveis .MuiTableSortLabel-root {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .excel-sheet .tabela-colunas-ajustaveis .MuiTableSortLabel-root:not(.Mui-active) .MuiTableSortLabel-icon {
+    display: none;
+  }
+
+  .excel-sheet .tabela-colunas-ajustaveis .MuiTableSortLabel-icon {
+    margin: 0;
+    font-size: 12px;
+  }
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiChip-root {
+  height: 24px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.72);
+  color: #1f4d38;
+  border-color: rgba(63, 107, 86, 0.2);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-root:not(.Mui-disabled) {
+  min-height: 28px;
+  border-radius: 8px;
+  text-transform: none;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background-color 160ms ease, box-shadow 160ms ease, color 160ms ease;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-root:not(.Mui-disabled):not(.MuiButton-colorError) {
+  color: #1f4d38;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-contained:not(.Mui-disabled):not(.MuiButton-colorError),
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-outlined:not(.Mui-disabled):not(.MuiButton-colorError) {
+  background-color: #fff;
+  border-color: transparent;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-contained:not(.Mui-disabled):not(.MuiButton-colorError):hover,
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-outlined:not(.Mui-disabled):not(.MuiButton-colorError):hover {
+  background-color: #3f6b56;
+  border-color: transparent;
+  color: #fff;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiButton-text:not(.Mui-disabled):hover {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiIconButton-root:not(.Mui-disabled):not(.MuiIconButton-colorError) {
+  color: #1f4d38;
+  border-radius: 8px;
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiIconButton-root:not(.Mui-disabled):not(.MuiIconButton-colorError):hover {
+  background-color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 1px 3px rgba(31, 77, 56, 0.12);
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiInputBase-root {
+  background-color: #fff;
+  border-radius: 8px;
+  color: #1f4d38;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiOutlinedInput-notchedOutline {
+  border-color: transparent;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiInputBase-root:hover .MuiOutlinedInput-notchedOutline {
+  border-color: rgba(63, 107, 86, 0.4);
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiInputBase-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #3f6b56;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiCheckbox-root {
+  color: #3f6b56;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiFormControlLabel-root {
+  color: #1f4d38;
+  white-space: nowrap;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-itens {
+  width: max-content;
+  min-width: 100%;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-itens > *,
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .MuiFormControl-root,
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .MuiAutocomplete-root {
+  flex-shrink: 0;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-itens div {
+  flex-wrap: nowrap;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-consumo {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: 12px;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-consumo-titulo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada.med-barra-uma-linha .barra-planilha-consumo-titulo > div {
+  margin-top: 0;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiInputLabel-shrink {
+  background-color: #d3e2da;
+  border-radius: 3px;
+  padding: 0 3px;
+  z-index: 1;
+}
+
+.excel-sheet .excel-sheet-toolbar.barra-planilha-compartilhada .MuiInputLabel-root:not(.Mui-disabled) {
+  color: #1f4d38;
+}

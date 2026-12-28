@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 env:
-  APP_DIR: Arquivos/Servidor/Gereal/AcompSolemp
+  APP_DIR: Geral/Arquivo/Arquivos/Servidor/Gereal/AcompSolemp
 
 jobs:
   build:

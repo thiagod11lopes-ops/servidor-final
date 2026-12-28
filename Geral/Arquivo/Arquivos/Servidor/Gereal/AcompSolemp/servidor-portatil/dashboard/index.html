@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dashboard — AcompOPMS</title>
+    <link rel="icon" type="image/png" sizes="128x128" href="data:image/png;base64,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" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css?v=20261129e" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
+    <script src="/setores-hnmd.js?v=20261128d" defer></script>
+    <script src="/app.js?v=20261129e" defer></script>
+  </head>
+  <body class="shell is-loading">
+    <div class="bg-glow" aria-hidden="true"></div>
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <div id="boot-loader" class="boot-loader" role="status" aria-live="polite" aria-busy="true">
+      <div class="boot-loader-card">
+        <div class="boot-orbit" aria-hidden="true">
+          <span class="boot-core"></span>
+          <span class="boot-ring"></span>
+          <span class="boot-ring boot-ring-2"></span>
+        </div>
+        <p class="boot-kicker">AcompOMPS</p>
+        <h2 class="boot-title">Carregando Dashboard</h2>
+        <p class="boot-sub" id="boot-loader-text">Iniciando…</p>
+        <div
+          class="boot-bar"
+          id="boot-loader-bar"
+          role="progressbar"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="0"
+          aria-labelledby="boot-loader-text"
+        >
+          <span class="boot-bar-fill" id="boot-loader-fill"></span>
+        </div>
+        <p class="boot-pct" id="boot-loader-pct" aria-hidden="true">0%</p>
+      </div>
+    </div>
+
+    <header class="top">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"></div>
+        <div>
+          <p class="brand-kicker">Servidor OMPS</p>
+          <div class="brand-title-row">
+            <h1>Dashboard</h1>
+            <button
+              type="button"
+              class="btn-tutorial-help"
+              id="btn-open-tutorial"
+              title="Tutorial do Dashboard"
+              aria-label="Abrir tutorial do Dashboard"
+            >
+              <span aria-hidden="true">?</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="top-power">
+        <button
+          type="button"
+          class="power-btn is-start"
+          id="btn-server-power"
+          aria-live="polite"
+          title="Iniciar Servidor OMPS"
+        >
+          <span class="power-orb" aria-hidden="true">
+            <span class="power-ring"></span>
+            <span class="power-core"></span>
+          </span>
+          <span class="power-copy">
+            <span class="power-kicker" id="power-kicker">Servidor OMPS</span>
+            <span class="power-label" id="power-label">Iniciar servidor</span>
+          </span>
+        </button>
+        <p class="power-hint" id="power-hint" hidden></p>
+      </div>
+
+      <div class="top-meta">
+        <button
+          type="button"
+          class="pill pill-click"
+          id="pill-status"
+          title="Ver status de cada item"
+          aria-haspopup="dialog"
+          data-detail-open
+          data-detail-target="stack-checks"
+          data-detail-title="Status do servidor"
+          data-detail-sub="Itens necessarios para funcionar"
+        >
+          Carregando…
+        </button>
+        <div class="meta-block">
+          <span class="meta-label">Atualizado</span>
+          <span class="meta-value" id="updated-at">—</span>
+        </div>
+        <button type="button" class="btn-refresh" id="btn-refresh" title="Atualizar agora">
+          Atualizar
+        </button>
+        <button type="button" class="btn-refresh" id="btn-logout" title="Sair do Dashboard">
+          Sair
+        </button>
+      </div>
+      <div id="stack-checks" class="detail-store stack" hidden></div>
+    </header>
+
+    <main class="board">
+      <section class="hero-strip">
+        <article class="stat stat-address">
+          <div class="stat-label-row">
+            <span class="stat-label">Endereço na rede</span>
+            <button
+              type="button"
+              class="btn-icon-edit btn-copy-network-ip"
+              id="btn-copy-network-ip"
+              title="Copiar IP"
+              aria-label="Copiar IP da rede"
+              disabled
+            >
+              <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.75" />
+                <path
+                  d="M6.5 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.75"
+                  stroke-linecap="round"
+                />
+              </svg>
+              <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                <path
+                  d="M5 12.5 9.5 17 19 7.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+          <div class="alias-display" id="alias-display">
+            <strong class="stat-value stat-value-address" id="stat-alias">—</strong>
+          </div>
+          <span class="stat-sub" id="stat-ip">Acesso pelo IP (URL completa)</span>
+        </article>
+        <article class="stat">
+          <span class="stat-label">CPU</span>
+          <strong class="stat-value" id="stat-cpu">—</strong>
+          <span class="stat-sub">carga atual</span>
+        </article>
+        <article class="stat">
+          <span class="stat-label">Memória</span>
+          <strong class="stat-value" id="stat-mem">—</strong>
+          <span class="stat-sub" id="stat-mem-detail">—</span>
+        </article>
+        <article class="stat">
+          <span class="stat-label">Uptime</span>
+          <strong class="stat-value" id="stat-uptime">—</strong>
+          <span class="stat-sub" id="stat-host">—</span>
+        </article>
+        <button type="button" class="stat stat-action-card" id="stat-backup" title="Gerenciar backup: excluir ou carregar dados">
+          <span class="stat-label">Backup</span>
+          <strong class="stat-value">Gerenciar</strong>
+          <span class="stat-sub">excluir · carregar ZIP</span>
+        </button>
+      </section>
+
+      <section class="mid-grid">
+        <article class="panel panel-usage">
+          <div class="panel-head compact">
+            <h2>Uso por horário</h2>
+            <p class="panel-desc" id="usage-note">Requisições recentes</p>
+          </div>
+          <div class="chart-wrap">
+            <canvas id="chart-usage"></canvas>
+          </div>
+        </article>
+
+        <article class="panel panel-disk">
+          <div class="panel-head compact">
+            <h2>Disco</h2>
+            <p class="panel-desc">Espaço ocupado</p>
+          </div>
+          <div id="disk-tabs" class="disk-tabs" hidden></div>
+          <div class="pie3d-stage">
+            <div id="chart-disk" class="pie3d-chart"></div>
+            <div class="pie3d-glow" aria-hidden="true"></div>
+          </div>
+          <div id="disk-legend" class="disk-legend"></div>
+        </article>
+
+        <article class="panel panel-user-usage">
+          <div class="panel-head compact">
+            <h2>Tempo por usuário</h2>
+            <p class="panel-desc" id="user-usage-note">Sessões no sistema</p>
+          </div>
+          <div class="chart-wrap chart-wrap-usage-users">
+            <canvas id="chart-user-usage"></canvas>
+          </div>
+        </article>
+      </section>
+
+      <section class="bottom-grid">
+        <div class="bottom-pair">
+          <article class="panel panel-gestor panel-bottom">
+            <div class="panel-head compact">
+              <h2>Usuários do servidor</h2>
+            </div>
+            <div class="gestor-form">
+              <p class="gestor-summary" id="gestor-summary">Nenhum usuário HNMD cadastrado.</p>
+              <p class="gestor-hint" id="gestor-status" hidden></p>
+              <div class="gestor-row gestor-row-end">
+                <button type="button" class="btn-refresh" id="btn-open-cadastro">Cadastro</button>
+              </div>
+            </div>
+          </article>
+
+          <button
+            type="button"
+            class="panel panel-bottom panel-action-card"
+            id="btn-open-setores-hnmd"
+            title="Configuração de setores"
+            aria-label="Configuração de setores"
+          >
+            <span class="panel-action-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="22" height="22">
+                <path
+                  fill="currentColor"
+                  d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.2 7.2 0 0 0-1.62-.94l-.36-2.54A.48.48 0 0 0 13.92 2h-3.84a.48.48 0 0 0-.49.42l-.36 2.54c-.59.24-1.13.55-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.48a.49.49 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.83 14.7a.49.49 0 0 0-.12.61l1.92 3.32c.13.22.4.3.59.22l2.39-.96c.49.39 1.03.7 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.59-.24 1.13-.55 1.62-.94l2.39.96c.22.08.46 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"
+                />
+              </svg>
+            </span>
+            <strong class="panel-action-title">Configuração de setores</strong>
+            <span class="panel-desc">Catálogo HNMD</span>
+          </button>
+        </div>
+
+        <article class="panel panel-collapse panel-packs panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="packs"
+            data-detail-title="Pastas do pacote"
+            data-detail-sub="Tamanho no disco"
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Pastas do pacote</h2>
+              <p class="panel-desc">Tamanho no disco</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="packs" class="detail-store stack" hidden></div>
+        </article>
+
+        <article class="panel panel-collapse panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="services"
+            data-detail-title="Serviços"
+            data-detail-sub="Saúde HTTP"
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Serviços</h2>
+              <p class="panel-desc">Saúde HTTP</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="services" class="detail-store stack" hidden></div>
+        </article>
+
+        <article class="panel panel-collapse panel-bottom">
+          <button
+            type="button"
+            class="panel-head panel-head-toggle"
+            data-detail-open
+            data-detail-target="containers"
+            data-detail-title="Containers Docker"
+            data-detail-sub=""
+            aria-haspopup="dialog"
+          >
+            <div>
+              <h2>Containers Docker</h2>
+              <p class="panel-desc" id="docker-summary">—</p>
+            </div>
+            <span class="collapse-arrow" aria-hidden="true"></span>
+          </button>
+          <div id="containers" class="detail-store stack" hidden></div>
+        </article>
+      </section>
+    </main>
+
+    <div id="modal-detail" class="modal" hidden>
+      <div class="modal-backdrop" data-close-detail></div>
+      <div class="modal-card modal-card-detail" role="dialog" aria-modal="true" aria-labelledby="modal-detail-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-detail-title">Detalhes</h2>
+            <p class="panel-desc" id="modal-detail-sub"></p>
+          </div>
+          <button type="button" class="modal-close" data-close-detail aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <div id="modal-detail-body" class="stack detail-modal-stack"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-backup" class="modal" hidden>
+      <div class="modal-backdrop" data-close-backup></div>
+      <div class="modal-card modal-card-backup" role="dialog" aria-modal="true" aria-labelledby="modal-backup-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-backup-title">Backup</h2>
+            <p class="panel-desc">Excluir ou carregar dados do sistema</p>
+          </div>
+          <button type="button" class="modal-close" data-close-backup aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="panel-desc" id="backup-hub-hint">
+            Faça backup do servidor em ZIP (Downloads), recarregue quando quiser ou exclua todos os dados.
+          </p>
+          <div class="backup-hub-actions">
+            <button type="button" class="btn-action-block" id="btn-backup-fazer">
+              <strong>Fazer Backup</strong>
+              <span>Salva todo o servidor em ZIP na pasta Downloads</span>
+            </button>
+            <button type="button" class="btn-action-block" id="btn-backup-carregar-zip">
+              <strong>Carregar dados ZIP</strong>
+              <span>Escolhe um arquivo ZIP neste computador</span>
+            </button>
+            <input id="input-carregar-zip" type="file" accept=".zip,application/zip" hidden />
+            <button type="button" class="btn-danger-block" id="btn-backup-excluir">
+              <strong>Excluir dados</strong>
+              <span>Zera o servidor e os dados de todos os usuários</span>
+            </button>
+          </div>
+          <div id="backup-progress" class="backup-progress" hidden>
+            <div class="backup-progress-head">
+              <span id="backup-progress-label">Processando…</span>
+              <strong id="backup-progress-pct">0%</strong>
+            </div>
+            <div class="backup-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="backup-progress-bar">
+              <div class="backup-progress-fill" id="backup-progress-fill"></div>
+            </div>
+          </div>
+          <p class="modal-error" id="backup-hub-error" hidden></p>
+          <p class="modal-ok" id="backup-hub-ok" hidden></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-carregar-dados" class="modal" hidden>
+      <div class="modal-backdrop" data-close-carregar-dados></div>
+      <div class="modal-card modal-card-carregar" role="dialog" aria-modal="true" aria-labelledby="modal-carregar-dados-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-carregar-dados-title">Carregar dados</h2>
+            <p class="panel-desc">ZIPs salvos na pasta Dados ou em Downloads</p>
+          </div>
+          <button type="button" class="modal-close" data-close-carregar-dados aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="panel-desc" id="carregar-dados-hint">
+            Selecione um ZIP listado. A restauração substitui os dados atuais do servidor.
+          </p>
+          <div class="carregar-dados-toolbar">
+            <button type="button" class="btn-ghost" id="btn-carregar-refresh">Atualizar lista</button>
+          </div>
+          <ul id="list-carregar-dados" class="carregar-dados-list"></ul>
+          <p class="modal-error" id="carregar-dados-error" hidden></p>
+          <p class="modal-ok" id="carregar-dados-ok" hidden></p>
+          <div class="carregar-dados-actions">
+            <button type="button" class="btn-ghost" data-close-carregar-dados>Cancelar</button>
+            <button type="button" class="btn-refresh" id="btn-carregar-confirm" disabled>Restaurar selecionado</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-restore-ok" class="modal" hidden>
+      <div class="modal-backdrop" data-close-restore-ok></div>
+      <div class="modal-card modal-card-restore-ok" role="dialog" aria-modal="true" aria-labelledby="modal-restore-ok-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-restore-ok-title">Restauração</h2>
+          </div>
+          <button type="button" class="modal-close" data-close-restore-ok aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="restore-ok-message" id="modal-restore-ok-text">Sistema restaurado com sucesso</p>
+          <div class="carregar-dados-actions">
+            <button type="button" class="btn-refresh" id="btn-restore-ok" data-close-restore-ok>OK</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-setores-hnmd" class="modal" hidden>
+      <div class="modal-backdrop" data-close-setores-hnmd></div>
+      <div
+        class="modal-card modal-card-setores"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-setores-hnmd-title"
+      >
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-setores-hnmd-title">Setores HNMD</h2>
+            <p class="panel-desc">Catálogo usado no cadastro de usuários do servidor</p>
+          </div>
+          <button type="button" class="modal-close" data-close-setores-hnmd aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p class="cadastrados-hint">
+            Inclua, edite ou exclua setores. Ao mudar o código de um setor já cadastrado, os usuários
+            desse código são atualizados automaticamente.
+          </p>
+          <form id="form-setor-hnmd-novo" class="setor-novo-row">
+            <input
+              id="input-setor-novo-codigo"
+              type="text"
+              placeholder="HNMD-12.14"
+              autocomplete="off"
+              spellcheck="false"
+              required
+            />
+            <input
+              id="input-setor-novo-nome"
+              type="text"
+              placeholder="Nome do setor"
+              autocomplete="off"
+              required
+            />
+            <button type="submit" class="btn-refresh" id="btn-setor-novo">Incluir</button>
+          </form>
+          <div class="setores-table-wrap">
+            <table class="setores-table" aria-label="Catálogo de setores HNMD">
+              <thead>
+                <tr>
+                  <th scope="col">Código</th>
+                  <th scope="col">Nome</th>
+                  <th scope="col">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-setores-hnmd"></tbody>
+            </table>
+          </div>
+          <p class="modal-error" id="setores-hnmd-error" hidden></p>
+          <p class="modal-ok" id="setores-hnmd-ok" hidden></p>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-server-error" class="modal" hidden>
+      <div class="modal-backdrop" data-close-server-error></div>
+      <div class="modal-card modal-card-error" role="dialog" aria-modal="true" aria-labelledby="modal-server-error-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-server-error-title">Falha no servidor</h2>
+            <p class="panel-desc" id="modal-server-error-sub">O processo nao foi concluido</p>
+          </div>
+          <button type="button" class="modal-close" data-close-server-error aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <textarea id="modal-server-error-body" class="server-error-text" readonly rows="8"></textarea>
+          <div class="server-error-actions">
+            <button type="button" class="btn-ghost" data-close-server-error>Fechar</button>
+            <button type="button" class="btn-refresh" id="btn-server-error-retry">Tentar de novo</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-multi-setor" class="modal" hidden>
+      <div class="modal-backdrop" data-close-multi-setor></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-multi-setor-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-multi-setor-title">Pessoa em mais de um setor</h2>
+            <p class="panel-desc">Confirme se a mesma pessoa realmente atua nos setores</p>
+          </div>
+          <button type="button" class="modal-close" data-close-multi-setor aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p id="multi-setor-message" class="cadastrados-hint"></p>
+          <ul id="list-multi-setor" class="email-list"></ul>
+          <p class="field-hint">Se confirmar, o cadastro será incluído também neste setor (contas separadas por código HNMD).</p>
+          <p class="modal-error" id="multi-setor-error" hidden></p>
+          <div class="cadastrar-actions">
+            <button type="button" class="btn-ghost" data-close-multi-setor>Cancelar</button>
+            <button type="button" class="btn-refresh" id="btn-confirm-multi-setor">Confirmar multi-setor</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-tipo-em-uso" class="modal" hidden>
+      <div class="modal-backdrop" data-close-tipo-em-uso></div>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-tipo-em-uso-title">
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-tipo-em-uso-title">Tipo de cadastro já em uso</h2>
+            <p class="panel-desc">Exclua o cadastro atual antes de substituir a função</p>
+          </div>
+          <button type="button" class="modal-close" data-close-tipo-em-uso aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body">
+          <p id="tipo-em-uso-message" class="cadastrados-hint"></p>
+          <ul id="list-tipo-em-uso" class="email-list tipo-em-uso-list"></ul>
+          <p class="field-hint">
+            Clique no responsável para abrir <strong>Cadastrados</strong> e excluir o setor antes de atribuir este tipo a outro.
+          </p>
+          <div class="cadastrar-actions">
+            <button type="button" class="btn-refresh" data-close-tipo-em-uso>Entendi</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-cadastro" class="modal modal-fullscreen" hidden>
+      <div class="modal-backdrop" data-close-cadastro></div>
+      <div
+        class="modal-card modal-card-fullscreen workspace-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-cadastro-title"
+      >
+        <header class="workspace-head">
+          <div class="workspace-head-text">
+            <p class="workspace-kicker">Servidor AcompOMPS</p>
+            <h2 id="modal-cadastro-title">Cadastro</h2>
+          </div>
+          <div class="workspace-head-actions">
+            <button type="button" class="modal-close" data-close-cadastro aria-label="Fechar">×</button>
+          </div>
+        </header>
+
+        <div class="workspace-shell workspace-shell-cadastro">
+          <aside class="workspace-side">
+            <div class="workspace-panel workspace-side-tabs-panel">
+              <div class="workspace-side-tabs" role="tablist" aria-label="Cadastro e filtros">
+                <button
+                  type="button"
+                  class="workspace-side-tab is-active"
+                  role="tab"
+                  id="tab-novo-cadastro"
+                  data-side-tab="novo-cadastro"
+                  aria-selected="true"
+                  aria-controls="panel-novo-cadastro"
+                >
+                  Novo cadastro
+                </button>
+                <button
+                  type="button"
+                  class="workspace-side-tab"
+                  role="tab"
+                  id="tab-historico-filtros"
+                  data-side-tab="historico-filtros"
+                  aria-selected="false"
+                  aria-controls="panel-historico-filtros"
+                  tabindex="-1"
+                >
+                  Filtros do histórico
+                </button>
+              </div>
+
+              <div
+                class="workspace-side-tabpanel"
+                role="tabpanel"
+                id="panel-novo-cadastro"
+                data-side-panel="novo-cadastro"
+                aria-labelledby="tab-novo-cadastro"
+              >
+                <p class="workspace-side-tab-hint" id="cadastro-form-hint">Setor do Regimento Interno · token para primeiro acesso</p>
+                <form id="form-cadastrar-usuario" class="cadastrar-usuario-form" autocomplete="off" data-edit-codigo="">
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-nome">Nome da pessoa</label>
+                    <input id="input-user-nome" class="gestor-input" type="text" required placeholder="Nome completo" />
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-posto-display">Posto/Graduação</label>
+                    <div class="setor-combo" data-posto-combo>
+                      <input
+                        id="input-user-posto-display"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Selecione"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-user-posto"
+                        readonly
+                        required
+                      />
+                      <input id="input-user-posto" type="hidden" name="postoGraduacao" value="" />
+                      <ul id="list-user-posto" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-setor">Setor / Clínica</label>
+                    <div class="setor-combo" data-setor-combo="nome">
+                      <input
+                        id="input-user-setor"
+                        class="gestor-input"
+                        type="text"
+                        required
+                        placeholder="Ex.: Clínica de Traumato-Ortopedia"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-setor-nome"
+                      />
+                      <ul id="list-setor-nome" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-codigo">Identificação do setor</label>
+                    <div class="setor-combo" data-setor-combo="codigo">
+                      <input
+                        id="input-user-codigo"
+                        class="gestor-input"
+                        type="text"
+                        required
+                        placeholder="Ex.: HNMD-12.14"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-setor-codigo"
+                      />
+                      <ul id="list-setor-codigo" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+
+                  <div class="gestor-option-block" id="wrap-is-gestor">
+                    <label class="check-gestor" id="label-is-gestor">
+                      <input type="checkbox" id="input-user-is-gestor" />
+                      <span>
+                        Cadastrar como <strong>Gestor</strong><span id="gestor-label-suffix" hidden> (Gestor cadastrado)</span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <fieldset class="field-block tipo-cadastro-block" id="wrap-user-tipos">
+                    <legend class="field-label">Tipo de cadastro</legend>
+                    <div class="tipo-cadastro-grid" id="input-user-tipos" role="group" aria-label="Tipo de cadastro">
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CLINICA" name="user-tipo" value="CLINICA" data-user-tipo="CLINICA" /> Clínica</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-MEDICAMENTO" name="user-tipo" value="MEDICAMENTO" data-user-tipo="MEDICAMENTO" /> Medicamento</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-AUDITORIA" name="user-tipo" value="AUDITORIA" data-user-tipo="AUDITORIA" /> Auditoria</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CONTABILIDADE_IMH" name="user-tipo" value="CONTABILIDADE_IMH" data-user-tipo="CONTABILIDADE_IMH" /> IMH</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-CONFECCAO_SOLEMP" name="user-tipo" value="CONFECCAO_SOLEMP" data-user-tipo="CONFECCAO_SOLEMP" /> Confecção</label>
+                      <label class="check-tipo"><input type="checkbox" id="user-tipo-FINANCEIRO" name="user-tipo" value="FINANCEIRO" data-user-tipo="FINANCEIRO" /> Aguardando NE</label>
+                    </div>
+                  </fieldset>
+
+                  <div class="field-block">
+                    <label class="field-label" for="input-user-access-code">Token</label>
+                    <div class="access-code-row">
+                      <input
+                        id="input-user-access-code"
+                        class="gestor-input"
+                        type="text"
+                        readonly
+                        placeholder="Gere o token para entregar à pessoa"
+                        spellcheck="false"
+                        autocomplete="off"
+                      />
+                      <button
+                        type="button"
+                        class="btn-ghost"
+                        id="btn-gerar-access-code"
+                        disabled
+                        title="Preencha o formulário antes de gerar o token"
+                        aria-disabled="true"
+                      >
+                        Gerar token
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-icon-copy btn-copy-access-code"
+                        id="btn-copy-access-code"
+                        disabled
+                        title="Gere o token antes de copiar"
+                        aria-label="Copiar token gerado"
+                        aria-disabled="true"
+                      >
+                        <svg class="icon-copy" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                          <rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.75" />
+                          <path
+                            d="M6.5 15H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="1.75"
+                            stroke-linecap="round"
+                          />
+                        </svg>
+                        <svg class="icon-copied" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                          <path
+                            d="M5 12.5 9.5 17 19 7.5"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                          />
+                        </svg>
+                      </button>
+                      <button type="submit" class="btn-refresh access-code-save" id="btn-salvar-usuario">
+                        Salvar no servidor
+                      </button>
+                      <button type="button" class="btn-ghost" id="btn-cancelar-edicao" hidden>
+                        Cancelar edição
+                      </button>
+                    </div>
+                  </div>
+
+                  <p class="modal-error" id="cadastrar-usuario-error" hidden></p>
+                </form>
+              </div>
+
+              <div
+                class="workspace-side-tabpanel"
+                role="tabpanel"
+                id="panel-historico-filtros"
+                data-side-panel="historico-filtros"
+                aria-labelledby="tab-historico-filtros"
+                hidden
+              >
+                <p class="workspace-side-tab-hint">Localize registros por nome, setor ou período</p>
+                <div class="audit-inline-actions">
+                  <button type="button" class="btn-ghost" id="btn-audit-example" aria-pressed="false">Carregar exemplo</button>
+                  <button type="button" class="btn-ghost" id="btn-audit-export">Exportar CSV</button>
+                </div>
+                <form id="form-audit-filters" class="audit-filters" autocomplete="off">
+                  <div class="field-block">
+                    <label class="field-label" for="audit-pessoa">Nome</label>
+                    <div class="setor-combo" data-audit-combo="nome">
+                      <input
+                        id="audit-pessoa"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Digite ou escolha o nome"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-nomes"
+                      />
+                      <ul id="list-audit-nomes" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-setor">Setor / Clínica</label>
+                    <div class="setor-combo" data-setor-combo="audit-nome">
+                      <input
+                        id="audit-setor"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Ex.: Clínica de Traumato-Ortopedia"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-setor-nome"
+                      />
+                      <ul id="list-audit-setor-nome" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-codigo">Identificação do setor</label>
+                    <div class="setor-combo" data-setor-combo="audit-codigo">
+                      <input
+                        id="audit-codigo"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Ex.: HNMD-12.14"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-setor-codigo"
+                      />
+                      <ul id="list-audit-setor-codigo" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-block">
+                    <label class="field-label" for="audit-event-display">Evento</label>
+                    <div class="setor-combo" data-audit-combo="evento">
+                      <input
+                        id="audit-event-display"
+                        class="gestor-input"
+                        type="text"
+                        placeholder="Todos"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-autocomplete="list"
+                        aria-controls="list-audit-event"
+                        readonly
+                      />
+                      <input id="audit-event" type="hidden" value="" />
+                      <ul id="list-audit-event" class="setor-suggest" role="listbox" hidden></ul>
+                    </div>
+                  </div>
+                  <div class="field-row-2">
+                    <div class="field-block">
+                      <label class="field-label" for="audit-from">De</label>
+                      <input id="audit-from" class="gestor-input" type="date" />
+                    </div>
+                    <div class="field-block">
+                      <label class="field-label" for="audit-to">Até</label>
+                      <input id="audit-to" class="gestor-input" type="date" />
+                    </div>
+                  </div>
+                  <label class="check-gestor audit-only-swaps">
+                    <input type="checkbox" id="audit-only-swaps" />
+                    <span>Só inclusão / exclusão / troca de senha</span>
+                  </label>
+                  <div class="workspace-side-actions">
+                    <button type="button" class="btn-ghost" id="btn-audit-clear">Limpar</button>
+                    <button type="submit" class="btn-refresh" id="btn-audit-search">Filtrar</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </aside>
+
+          <section class="workspace-main">
+            <div
+              class="workspace-panel workspace-panel-fill workspace-main-panel"
+              data-main-panel="cadastrados"
+              id="panel-main-cadastrados"
+            >
+              <div class="workspace-panel-head">
+                <h3>Cadastrados</h3>
+                <p>Gestor no topo · senhas mascaradas · alteração/exclusão pelo CLTI</p>
+              </div>
+              <div class="workspace-main-panel-body">
+                <p class="modal-error" id="modal-emails-error" hidden></p>
+                <p class="modal-ok" id="modal-emails-ok" hidden></p>
+                <ul id="list-cadastrados" class="email-list cadastrados-list"></ul>
+              </div>
+            </div>
+
+            <div
+              class="workspace-panel workspace-panel-fill workspace-main-panel"
+              data-main-panel="historico"
+              id="panel-main-historico"
+              hidden
+            >
+              <div class="workspace-panel-head">
+                <h3 id="modal-audit-title">Histórico de acessos</h3>
+                <p>Resultados dos filtros · login, cadastro e senha</p>
+              </div>
+              <div class="workspace-main-panel-body">
+                <p class="audit-legend">
+                  <span class="audit-legend-register">Verde</span> inclusão ·
+                  <span class="audit-legend-user">Vermelho</span> exclusão ·
+                  <span class="audit-legend-password">Laranja</span> senha
+                </p>
+                <p class="modal-error" id="audit-error" hidden></p>
+                <p class="audit-example-banner" id="audit-example-banner" hidden>
+                  Prévia com dados fictícios — os filtros valem só nestes exemplos. Clique de novo em <strong>Exemplos carregados</strong> para voltar ao histórico real.
+                </p>
+                <ul id="list-audit-access" class="audit-list"></ul>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-tutorial" class="modal" hidden>
+      <div class="modal-backdrop" data-close-tutorial></div>
+      <div
+        class="modal-card modal-card-tutorial"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-tutorial-title"
+      >
+        <header class="modal-head">
+          <div>
+            <h2 id="modal-tutorial-title">Tutorial</h2>
+            <p class="panel-desc">Guia rápido para o administrador do servidor</p>
+          </div>
+          <button type="button" class="modal-close" data-close-tutorial aria-label="Fechar">×</button>
+        </header>
+        <div class="modal-body tutorial-body">
+          <div class="tutorial-tabs" role="tablist" aria-label="Tópicos do tutorial">
+            <button type="button" class="tutorial-tab is-active" role="tab" aria-selected="true" data-tutorial-tab="cadastro" id="tutorial-tab-cadastro">Cadastro</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="setores" id="tutorial-tab-setores">Configuração de setores</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="iniciar" id="tutorial-tab-iniciar">Iniciar Dashboard</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="backup" id="tutorial-tab-backup">Backup</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="acesso" id="tutorial-tab-acesso">Acesso ao Dashboard</button>
+            <button type="button" class="tutorial-tab" role="tab" aria-selected="false" data-tutorial-tab="auditoria" id="tutorial-tab-auditoria">Cadastrados e histórico</button>
+          </div>
+
+          <div class="tutorial-panels">
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-cadastro" data-tutorial-panel="cadastro" aria-labelledby="tutorial-tab-cadastro">
+              <h3>Cadastro de usuários</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/abrir-cadastro-setores.jpg?v=3" alt="Onde clicar em Cadastro no Dashboard" loading="lazy" />
+                <figcaption>1 = abrir Cadastro</figcaption>
+              </figure>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/cadastro.jpg?v=1" alt="Tela de cadastro com marcações" loading="lazy" />
+                <figcaption>Tela de Cadastro</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Clique em <strong>Cadastro</strong>.</li>
+                <li><strong>2</strong> Preencha nome, posto e setor.</li>
+                <li><strong>3</strong> Escolha o tipo de pessoa (veja abaixo).</li>
+                <li><strong>4</strong> Clique em <strong>Gerar token</strong> e copie o código.</li>
+                <li><strong>5</strong> Clique em <strong>Salvar no servidor</strong>.</li>
+                <li><strong>6</strong> A pessoa aparece em <strong>Cadastrados</strong>.</li>
+              </ol>
+              <div class="tutorial-split">
+                <div class="tutorial-case">
+                  <h4>Se for o Gestor</h4>
+                  <ol class="tutorial-steps">
+                    <li>Marque <strong>Cadastrar como Gestor</strong>.</li>
+                    <li>Os tipos de cadastro ficam ocultos — o gestor não precisa deles.</li>
+                    <li>Gere o token e salve.</li>
+                  </ol>
+                </div>
+                <div class="tutorial-case">
+                  <h4>Se NÃO for o Gestor</h4>
+                  <ol class="tutorial-steps">
+                    <li>Deixe <strong>Cadastrar como Gestor</strong> desmarcado.</li>
+                    <li>Aparece <strong>Tipo de cadastro</strong>: marque a função da pessoa (Clínica, Medicamento, Auditoria, IMH, Confecção, Aguardando NE).</li>
+                    <li>Pode marcar mais de um tipo, se a pessoa tiver várias funções.</li>
+                    <li>Gere o token e salve.</li>
+                  </ol>
+                </div>
+              </div>
+              <p class="tutorial-note">
+                O token é o primeiro acesso da pessoa no sistema. Entregue com segurança.
+                Tipos exclusivos (exceto Clínica) só podem ficar em um setor por vez — se já estiver em uso, o sistema avisa.
+              </p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-setores" data-tutorial-panel="setores" aria-labelledby="tutorial-tab-setores" hidden>
+              <h3>Configuração de setores</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/setores.jpg?v=1" alt="Tela de setores com marcações" loading="lazy" />
+                <figcaption>Tela de Setores HNMD</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Digite o código e o nome do setor.</li>
+                <li><strong>2</strong> Clique em <strong>Incluir</strong>.</li>
+                <li><strong>3</strong> Para alterar, edite a linha e clique em <strong>Salvar</strong>.</li>
+                <li><strong>4</strong> Para remover, clique em <strong>Excluir</strong>.</li>
+              </ol>
+              <p class="tutorial-note">Esses setores aparecem depois no cadastro de usuários.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-iniciar" data-tutorial-panel="iniciar" aria-labelledby="tutorial-tab-iniciar" hidden>
+              <h3>Instalar e iniciar o Dashboard</h3>
+              <p class="tutorial-lead">Primeiro instale pela pasta Servidor-final. Depois use o botão Iniciar no Dashboard.</p>
+
+              <h4 class="tutorial-subhead">A) Instalar o servidor (primeira vez)</h4>
+              <ol class="tutorial-steps">
+                <li>Abra a pasta <strong>Servidor-final</strong>.</li>
+                <li>Clique em <strong>Instalar-Servidor-AcompOPMS</strong>.</li>
+                <li>Aceite os avisos do Windows (UAC) quando aparecerem.</li>
+                <li>Se o Windows bloquear a instalação de aplicativos: <strong>Configurações → Aplicativos → Configurações avançadas de aplicativos → Escolher onde obter aplicativos → Qualquer lugar</strong>.</li>
+                <li>Aguarde <strong>todas as etapas</strong> da instalação até o fim. Não feche a janela no meio.</li>
+              </ol>
+              <div class="tutorial-case" style="margin-top:0.65rem">
+                <h4>O que acontece durante a instalação</h4>
+                <p class="tutorial-lead" style="margin-bottom:0.45rem">O assistente percorre estas etapas, uma por uma:</p>
+                <ol class="tutorial-steps">
+                  <li>Verificar pastas do pacote</li>
+                  <li>Visual C++ Redistributable</li>
+                  <li>WSL (pode pedir reinício do PC)</li>
+                  <li>Docker Desktop (deixe ficar Ready)</li>
+                  <li>Node.js</li>
+                  <li>Dependências do frontend (npm)</li>
+                  <li>Escolher IP do servidor</li>
+                  <li>Firewall, hosts e HTTPS (Admin)</li>
+                  <li>Iniciar Servidor OMPS</li>
+                  <li>Confiança do certificado neste PC</li>
+                  <li>Health-check (app + HTTPS)</li>
+                  <li>Abrir Dashboard e criar atalho</li>
+                </ol>
+                <p class="tutorial-note" style="margin-top:0.55rem">
+                  Se o WSL pedir para <strong>reiniciar o PC</strong>, reinicie, abra de novo a pasta <strong>Servidor-final</strong>,
+                  clique outra vez em <strong>Instalar-Servidor-AcompOPMS</strong> e continue até concluir.
+                </p>
+              </div>
+
+              <h4 class="tutorial-subhead">B) Ligar e desligar no Dashboard</h4>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/iniciar.jpg?v=1" alt="Botões principais do topo do Dashboard" loading="lazy" />
+                <figcaption>Topo do Dashboard</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> O <strong>?</strong> abre este Tutorial.</li>
+                <li><strong>2</strong> Use <strong>Iniciar / Parar servidor</strong> para ligar ou desligar o sistema na rede.</li>
+                <li><strong>3</strong> A pílula mostra se está tudo OK.</li>
+                <li><strong>4</strong> Clique em <strong>Atualizar</strong> para refrescar os dados.</li>
+              </ol>
+              <p class="tutorial-note">
+                Depois de instalado, no dia a dia abra o Dashboard e use o botão <strong>Iniciar servidor</strong>.
+                Espere terminar antes de fechar.
+              </p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-backup" data-tutorial-panel="backup" aria-labelledby="tutorial-tab-backup" hidden>
+              <h3>Backup dos dados</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/backup.jpg?v=1" alt="Janela de Backup com marcações" loading="lazy" />
+                <figcaption>Janela de Backup</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li>Abra o card <strong>Backup</strong> no topo.</li>
+                <li><strong>1</strong> <strong>Fazer Backup</strong> — salva um ZIP.</li>
+                <li><strong>2</strong> <strong>Carregar dados ZIP</strong> — restaura um backup.</li>
+                <li><strong>3</strong> <strong>Excluir dados</strong> — apaga tudo (cuidado).</li>
+              </ol>
+              <p class="tutorial-note">Faça backup com frequência e guarde o ZIP em local seguro.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-acesso" data-tutorial-panel="acesso" aria-labelledby="tutorial-tab-acesso" hidden>
+              <h3>Acesso ao Dashboard</h3>
+              <p class="tutorial-lead">Siga os números da imagem.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/login.jpg?v=1" alt="Tela de login do Dashboard com marcações" loading="lazy" />
+                <figcaption>Tela de login</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li><strong>1</strong> Digite o usuário administrador do Windows.</li>
+                <li><strong>2</strong> Digite a senha.</li>
+                <li><strong>3</strong> Clique em <strong>Entrar</strong>.</li>
+                <li>Quando terminar, use <strong>Sair</strong>.</li>
+              </ol>
+              <p class="tutorial-note">Só o administrador do servidor usa o Dashboard. Os demais entram pelo endereço na rede.</p>
+            </section>
+
+            <section class="tutorial-panel" role="tabpanel" id="tutorial-panel-auditoria" data-tutorial-panel="auditoria" aria-labelledby="tutorial-tab-auditoria" hidden>
+              <h3>Cadastrados e histórico</h3>
+              <p class="tutorial-lead">Na tela de Cadastro, use o lado direito e os filtros.</p>
+              <figure class="tutorial-figure">
+                <img src="/tutorial/cadastro.jpg?v=1" alt="Lista de cadastrados na tela de cadastro" loading="lazy" />
+                <figcaption>Cadastrados fica à direita</figcaption>
+              </figure>
+              <ol class="tutorial-steps">
+                <li>Abra <strong>Cadastro</strong>.</li>
+                <li>À direita veja <strong>Cadastrados</strong> (copiar token, editar, excluir).</li>
+                <li>Em <strong>Filtros do histórico</strong> busque por nome, setor ou período.</li>
+                <li>Cores: verde = inclusão · vermelho = exclusão · laranja = senha.</li>
+              </ol>
+              <p class="tutorial-note">Use o histórico para conferir quem entrou e o que foi alterado.</p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </body>
+</html>

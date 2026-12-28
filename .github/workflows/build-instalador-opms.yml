@@ -21,7 +21,7 @@ jobs:
         run: |
           $candidates = @(
             'Instalador OPMS',
-            'Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher'
+            'Geral/Arquivo/Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher'
           )
           $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $found) {
@@ -53,6 +53,6 @@ jobs:
           name: Instalar-AcompOPMS-Windows
           path: |
             Instalador OPMS/Para-distribuir/*.exe
-            Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher/**/dist/**/*.exe
+            Geral/Arquivo/Arquivos/Servidor/Gereal/AcompSolemp/desktop-launcher/**/dist/**/*.exe
           if-no-files-found: warn
           retention-days: 30
