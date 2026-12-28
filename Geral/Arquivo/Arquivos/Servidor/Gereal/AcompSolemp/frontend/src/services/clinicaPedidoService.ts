@@ -1,5 +1,5 @@
 import type { DadosClinicaLancamento, PacientePedido, PedidoComDetalhes } from '@/types'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
 import {
   DEMO_EXEMPLO_USER_PREFIX,
@@ -24,6 +24,7 @@ import { limparEstadoDevolucaoPlanilha } from '@/utils/devolverPlanilha'
 import { reabrirArquivosDasEtapasAtivas } from '@/utils/processoArquivamento'
 import { formatDuracaoEntre, formatTempoCorrecaoPrefixo } from '@/utils/format'
 import { requestDadosCsvExport } from '@/utils/exportDadosCsv'
+import { confirmWorkflowOrRollback, ensurePedidoOnServer } from '@/services/workflowServerService'
 import { appendPedidoAuditoria } from '@/utils/pedidoAuditoria'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
@@ -366,7 +367,7 @@ export const clinicaPedidoService = {
 
     notifySetoresEtapasAtivas(data, pedido.id)
     saveAppData(data)
-    if (useCloudAppDataSync() && !input.deferCloudSync) {
+    if (isCloudAppDataSync() && !input.deferCloudSync) {
       await flushSupabaseAppDataSync()
       const { pedidoEstaNoServidor } = await import('@/data/persistence/normalized/pedidosSync')
       if (!(await pedidoEstaNoServidor(pedido.id))) {
@@ -401,6 +402,7 @@ export const clinicaPedidoService = {
     }
 
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     if (!usuario) throw new Error('Usuário não encontrado')
 
@@ -517,8 +519,10 @@ export const clinicaPedidoService = {
     } else {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
-    if (useCloudAppDataSync() && !options?.deferCloudSync) {
+    await confirmWorkflowOrRollback({ acao: 'reenviar', pedidoId, before: dadosAntes, after: data })
+    if (isCloudAppDataSync() && !options?.deferCloudSync) {
       await flushSupabaseAppDataSync()
     }
 
@@ -532,13 +536,13 @@ export const clinicaPedidoService = {
     usuarioId: string,
     clinicaId: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 300)
 
     if (usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
       await ensureDemoUserById(usuarioId)
     }
 
     const data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     if (!usuario) throw new Error('Usuário não encontrado')
 
@@ -622,8 +626,10 @@ export const clinicaPedidoService = {
     } else {
       notifySetoresEtapasAtivas(data, pedidoId)
     }
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    await confirmWorkflowOrRollback({ acao: 'reenviar', pedidoId, before: dadosAntes, after: data })
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
 
@@ -633,8 +639,8 @@ export const clinicaPedidoService = {
   },
 
   async executarAcao(input: ExecutarAcaoInput): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === input.usuarioId)
     const pedido = data.pedidos.find(
       (p) => p.id === input.pedidoId && p.clinicaId === input.clinicaId,
@@ -701,7 +707,14 @@ export const clinicaPedidoService = {
       })
     }
 
+    await ensurePedidoOnServer(input.pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({
+      acao: 'avancar',
+      pedidoId: input.pedidoId,
+      before: dadosAntes,
+      after: data,
+    })
 
     const atualizado = pedidoAtualizado
     const enriched = enrichPedido(atualizado, getContext(data))
@@ -715,8 +728,8 @@ export const clinicaPedidoService = {
     clinicaId: string,
     motivo: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
     let data = loadAppData()
+    const dadosAntes = loadAppData()
     const usuario = data.usuarios.find((u) => u.id === usuarioId)
     const pedido = data.pedidos.find((p) => p.id === pedidoId && p.clinicaId === clinicaId)
     const clinica = data.clinicas.find((c) => c.id === clinicaId)
@@ -732,7 +745,9 @@ export const clinicaPedidoService = {
     }
 
     data = revertPedidoEtapa(data, pedidoId, usuario, motivo, clinica.nome)
+    await ensurePedidoOnServer(pedidoId, { before: dadosAntes, after: data })
     saveAppData(data)
+    await confirmWorkflowOrRollback({ acao: 'reverter', pedidoId, before: dadosAntes, after: data })
 
     const atualizado = data.pedidos.find((p) => p.id === pedidoId)!
     const enriched = enrichPedido(atualizado, getContext(data))
@@ -758,7 +773,6 @@ export const clinicaPedidoService = {
   },
 
   async deleteAllByClinica(clinicaId: string): Promise<number> {
-    await delay(null, 400)
     const data = loadAppData()
     const pedidoIds = new Set(
       data.pedidos.filter((p) => p.clinicaId === clinicaId).map((p) => p.id),
@@ -774,7 +788,6 @@ export const clinicaPedidoService = {
   },
 
   async deletePedidosByIds(pedidoIds: string[]): Promise<number> {
-    await delay(null, 300)
     const data = loadAppData()
     const ids = new Set(pedidoIds)
     if (ids.size === 0) {
@@ -792,7 +805,7 @@ export const clinicaPedidoService = {
  * rotina de fluxo; o valor corrigido segue no mesmo pedido.
  */
 export async function persistReenvioClinicaNoServidor(pedidoId: string): Promise<void> {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   const tenantId = getTenantId()
   if (!tenantId) throw new Error('Hospital não identificado.')
 

@@ -33,7 +33,8 @@ export function useClinicaPedidos() {
     // Ao voltar da correção, a tela precisa ler o pedido já reenviado.
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
-    refetchInterval: 20_000,
+    // Rede de segurança: realtime + invalidação por evento são o mecanismo principal.
+    refetchInterval: 60_000,
   })
 }
 
@@ -51,7 +52,8 @@ export function useClinicaPedido(id: string) {
     staleTime: 15_000,
     refetchOnMount: 'always',
     refetchOnWindowFocus: false,
-    refetchInterval: 20_000,
+    // Rede de segurança: realtime + invalidação por evento são o mecanismo principal.
+    refetchInterval: 60_000,
   })
 }
 

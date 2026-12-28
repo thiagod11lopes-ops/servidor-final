@@ -4,16 +4,17 @@ import { useAuth } from '@/contexts/AuthContext'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { canAccessGestorRoute, canAccessOrdenadorRoute, canAccessFinanceiroRoute } from '@/utils/permissions'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { syncRemoteDataWhenAuthenticated } from '@/data/initDataLayer'
 import { authService } from '@/services/authService'
+import { DEMO_ENTRY_OVERVIEW_PATH } from '@/utils/portalPaths'
 import { getHomeRouteForPerfil } from '@/utils/perfilEtapa'
 import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
 
 export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   const { gestorUser, isLoading } = useAuth()
   const location = useLocation()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const user = gestorUser ?? authService.getGestorUser()
 
   useEffect(() => {
@@ -34,7 +35,7 @@ export function ClinicaProtectedRoute({ children }: { children: ReactNode }) {
   const { clinicaUser, demoMode, isLoading, impersonationTargetEmail } = useAuth()
   const { isDemo } = usePortalPaths()
   const location = useLocation()
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
 
   const user =
     (isDemo && demoMode?.portal === 'clinica' ? demoMode.authUser : null) ??
@@ -60,6 +61,7 @@ export function ClinicaProtectedRoute({ children }: { children: ReactNode }) {
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -105,6 +107,7 @@ export function OrdenadorProtectedRoute({ children }: { children: ReactNode }) {
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -147,6 +150,7 @@ export function FinanceiroProtectedRoute({ children }: { children: ReactNode }) 
       }
       return <LoadingSpinner />
     }
+    if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 

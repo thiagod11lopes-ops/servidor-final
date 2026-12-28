@@ -1,6 +1,7 @@
-import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
+import type { AppData } from '@/types'
 import {
   APP_DATA_SEED_VERSION,
+  createAppDataSnapshot,
   deserializeAppData,
   serializeAppData,
   type AppDataPersistence,
@@ -10,15 +11,27 @@ import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId, setTenantId } from '@/services/tenantService'
 import { isImpersonationSession } from '@/config/dataSource'
 import { adminLoadAppState, adminSaveAppState } from '@/data/persistence/supabaseAdmin'
+import {
+  consumeWrittenDomains,
+  peekWrittenDomains,
+  registerGuardResetHook,
+} from '@/data/persistence/normalized/domainSync'
+import {
+  noteAppStateRev,
+  resetAppStateRev,
+  saveAppStateWithRev,
+} from '@/data/persistence/appStateRev'
 
-let appStateConfirmado: {
-  tenantId: string
-  rev: number
-  generation: number
-  conteudos: Map<string, string>
-} | null = null
-let appStateEscritas = 0
-let appStateParcialIndisponivel = false
+// Troca de tenant / wipe: esquece a versão conhecida do app_state.
+registerGuardResetHook(resetAppStateRev)
+
+/** Identifica esta aba/sessão como escritora do app_state (para detectar eventos perdidos). */
+const SYNC_WRITER_ID =
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `w-${Date.now()}-${Math.random().toString(36).slice(2)}`
+let syncWriterSeq = 0
+
 
 type AuthProfileMeta = { tenantId: string; perfil: string }
 
@@ -67,30 +80,33 @@ export async function loadAppDataFromSupabase(
   if (isImpersonationSession()) {
     const snapshot = await adminLoadAppState(id)
     if (!snapshot) return null
-    return {
-      version: snapshot.version,
-      payload: JSON.stringify(snapshot.payload),
-      updatedAt: new Date().toISOString(),
-    }
+    return createAppDataSnapshot(snapshot.version, snapshot.payload, new Date().toISOString())
   }
 
-  const { data, error } = await getSupabaseClient()
-    .from('app_state')
-    .select('version, payload, updated_at')
-    .eq('tenant_id', id)
-    .maybeSingle()
+  const client = getSupabaseClient()
+  const readState = (columns: string) =>
+    client.from('app_state').select(columns).eq('tenant_id', id).maybeSingle()
+  let { data, error } = await readState('version, payload, updated_at, rev')
+  if (error && /\brev\b/i.test(error.message)) {
+    // Servidor sem a migration de rev: lê sem versão.
+    ;({ data, error } = await readState('version, payload, updated_at'))
+  }
 
   if (error) throw new Error(error.message)
   if (!data) return null
 
-  return {
-    version: data.version as string,
-    payload:
-      typeof data.payload === 'string' ? data.payload : JSON.stringify(data.payload),
-    updatedAt: data.updated_at as string,
+  const row = data as unknown as {
+    version: string
+    payload: unknown
+    updated_at: string
+    rev?: unknown
   }
-}
+  // Versão lida + payload: base da gravação condicional e do merge em caso de conflito.
+  noteAppStateRev(row.rev, row.payload)
 
+  // Sem JSON.stringify -> JSON.parse: o jsonb já chegou como objeto.
+  return createAppDataSnapshot(row.version, row.payload, row.updated_at)
+}
 export async function saveAppDataToSupabase(
   appData: AppData,
   version: string = APP_DATA_SEED_VERSION,
@@ -132,29 +148,33 @@ export async function saveAppDataToSupabase(
     throw new Error('Tenant não definido para salvar AppData no Supabase.')
   }
 
+  // Módulos carregados em paralelo (antes eram 6 imports dinâmicos em sequência).
+  const [
+    { stripAnexoBase64FromAppData },
+    { stripNormalizedDomainsFromAppData },
+    {
+      dualWritePlanilhasLivres,
+      mergePlanilhasLivresFromNormalized,
+      omitEmptyPlanilhasLivres,
+    },
+    {
+      dualWriteConsumoPlanilha,
+      mergeConsumoPlanilhaFromNormalized,
+      omitEmptyConsumoPlanilha,
+    },
+    { dualWriteAppKv },
+    { dualWriteNormalizedDomains },
+  ] = await Promise.all([
+    import('@/data/persistence/appDataAnexoSanitize'),
+    import('@/data/persistence/normalized/stripFromBlob'),
+    import('@/data/persistence/normalized/planilhasLivresSync'),
+    import('@/data/persistence/normalized/consumoPlanilhaSync'),
+    import('@/data/persistence/normalized/appKvSync'),
+    import('@/data/persistence/normalized/dualWriteAll'),
+  ])
   // Fase 1: nunca persistir conteudoBase64 no monolito cloud (Storage + storagePath).
-  const { stripAnexoBase64FromAppData } = await import(
-    '@/data/persistence/appDataAnexoSanitize'
-  )
   // Fase 9: dual-write primeiro precisa do AppData completo; o blob salva versão enxuta.
-  const appDataLeve = stripAnexoBase64FromAppData(appData)
-  const { stripNormalizedDomainsFromAppData } = await import(
-    '@/data/persistence/normalized/stripFromBlob'
-  )
-  const {
-    dualWritePlanilhasLivres,
-    mergePlanilhasLivresFromNormalized,
-    omitEmptyPlanilhasLivres,
-  } = await import('@/data/persistence/normalized/planilhasLivresSync')
-  const {
-    dualWriteConsumoPlanilha,
-    mergeConsumoPlanilhaFromNormalized,
-    omitEmptyConsumoPlanilha,
-  } = await import('@/data/persistence/normalized/consumoPlanilhaSync')
-  const { dualWriteAppKv } = await import('@/data/persistence/normalized/appKvSync')
-  const { dualWriteNormalizedDomains } = await import(
-    '@/data/persistence/normalized/dualWriteAll'
-  )
+  let appDataLeve = stripAnexoBase64FromAppData(appData)
   const { dualWritePedidos } = await import('@/data/persistence/normalized/pedidosSync')
   const { dualWriteAnexos } = await import('@/data/persistence/normalized/anexosSync')
   const { dualWriteSimpleArray } = await import('@/data/persistence/normalized/simpleArraySync')
@@ -183,28 +203,26 @@ export async function saveAppDataToSupabase(
     console.warn('[AcompOPMS] dual-write domínios:', error)
   })
 
-  // Setor (não admin): já busca o estado remoto em paralelo para o merge de segurança.
-  let isAdminWriter = isImpersonationSession()
-  let existingSnapPromise: ReturnType<typeof loadAppDataFromSupabase> | null = null
-  if (!isAdminWriter) {
-    try {
-      const meta = await resolveAuthProfileMeta()
-      const { isAppStateAdminPerfil } = await import('@/data/persistence/appStateScopedMerge')
-      isAdminWriter = isAppStateAdminPerfil(meta?.perfil)
-      if (!isAdminWriter) {
-        existingSnapPromise = loadAppDataFromSupabase(id).catch(() => null)
-      }
-    } catch {
-      // Sem meta: segue o payload; o RPC aplica o merge se existir.
-    }
-  }
-
   // 1) SQL primeiro (planilhas / consumo / kv) — antes do strip do blob.
-  await Promise.all([
+  // Planilhas: só clínicas alteradas, com versão (conflito → merge + nova tentativa).
+  const [planilhasResult] = await Promise.all([
     dualWritePlanilhasLivres(appDataLeve),
     dualWriteConsumoPlanilha(appDataLeve),
     dualWriteAppKv(appDataLeve),
   ])
+  if (Object.keys(planilhasResult.merged).length > 0) {
+    // Outra estação editou a mesma clínica: o blob e o cache local passam a usar o resultado mesclado.
+    appDataLeve = {
+      ...appDataLeve,
+      planilhasLivres: { ...appDataLeve.planilhasLivres, ...planilhasResult.merged },
+    }
+    try {
+      const { applyMergedPlanilhas } = await import('@/services/clinicaPlanilhasLivresService')
+      applyMergedPlanilhas(planilhasResult.merged)
+    } catch (error) {
+      console.warn('[AcompOPMS] Falha ao aplicar planilha mesclada no cache local:', error)
+    }
+  }
 
   // 2) Blob: sem cascas vazias; remescla o que já está na tabela SQL (leituras em paralelo).
   const appDataBlob = omitEmptyConsumoPlanilha(
@@ -220,175 +238,55 @@ export async function saveAppDataToSupabase(
     consumoPlanilha: comConsumo.consumoPlanilha,
   }
 
-  const snapshot = serializeAppData(appDataComPlanilhas, version)
-  let payload = JSON.parse(snapshot.payload) as AppData
+  // Cópia rasa basta (o RPC serializa uma única vez): antes era stringify + parse só para clonar.
+  const payload: AppData = { ...appDataComPlanilhas }
+  const snapshot = { version, updatedAt: new Date().toISOString() }
 
-  // Defesa no cliente (espelha o merge do Postgres): setor não sobrescreve
-  // config sensível nem apaga gestor — o RPC no servidor é a barreira final.
-  if (existingSnapPromise) {
-    try {
-      const existingSnap = await existingSnapPromise
-      if (existingSnap?.payload) {
-        const { mergeAppStatePayloadForRole } = await import(
-          '@/data/persistence/appStateScopedMerge'
-        )
-        const existing = JSON.parse(existingSnap.payload) as AppData
-        payload = mergeAppStatePayloadForRole(existing, payload, false)
-      }
-    } catch {
-      // Sem estado prévio: segue o payload; o RPC aplica o merge se existir.
-    }
+  // Fase 0: inventário de tamanho do monolito (diagnóstico). Custa uma serialização extra: só em dev.
+  if (import.meta.env.DEV) {
+    const { logAppDataPayloadMetrics } = await import('@/data/persistence/appDataPayloadMetrics')
+    logAppDataPayloadMetrics(payload, `save tenant=${id}`)
   }
-
-  // Fase 0: inventário de tamanho do monolito (diagnóstico de egress).
-  const { logAppDataPayloadMetrics } = await import(
-    '@/data/persistence/appDataPayloadMetrics'
-  )
-  logAppDataPayloadMetrics(payload, `save tenant=${id}`)
 
   // As tabelas já estão gravadas antes do app_state: quem recebe o evento realtime
   // hidrata pedidos/anexos atualizados (sem janela com dados velhos).
   await domainsWrite
 
+  // Dica para as outras estações: quais domínios normalizados mudaram nesta gravação e a
+  // sequência do escritor (lacuna na sequência => evento perdido => hidratação completa).
+  const domainsSent = peekWrittenDomains()
+  const seq = syncWriterSeq + 1
+  ;(payload as AppData & { syncMeta?: unknown }).syncMeta = {
+    writer: SYNC_WRITER_ID,
+    seq,
+    domains: domainsSent,
+  }
+  const confirmSent = () => {
+    syncWriterSeq = seq
+    consumeWrittenDomains(domainsSent)
+  }
+
   if (isImpersonationSession()) {
     await adminSaveAppState(id, snapshot.version, payload)
+    confirmSent()
     return
   }
 
   const client = getSupabaseClient()
 
-  const { getPlanilhasWriteGeneration } = await import(
-    '@/data/persistence/normalized/domainSync'
-  )
-  const generation = getPlanilhasWriteGeneration()
-  const anterior = appStateConfirmado
-  const concorrente = appStateEscritas > 0
-  appStateEscritas += 1
-  appStateConfirmado = null
-
-  let conteudos: Map<string, string> | null = null
-  try {
-    if (payload.planilhasLivres && typeof payload.planilhasLivres === 'object') {
-      conteudos = new Map(
-        Object.entries(payload.planilhasLivres).map(([clinicaId, state]) => [
-          clinicaId,
-          JSON.stringify(state) ?? '',
-        ]),
-      )
-    }
-  } catch {
-    conteudos = null
-  }
-
-  let rpcError: { message: string; code?: string } | null = null
-  let rpcData: unknown = null
-  try {
-    let salvoParcial = false
-    if (
-      !concorrente &&
-      !appStateParcialIndisponivel &&
-      anterior &&
-      conteudos &&
-      anterior.tenantId === id &&
-      anterior.generation === generation
-    ) {
-      const preservar: string[] = []
-      const alteradas: Record<string, ClinicaPlanilhasLivresState> = {}
-      for (const [clinicaId, conteudo] of conteudos) {
-        if (anterior.conteudos.get(clinicaId) === conteudo) {
-          preservar.push(clinicaId)
-        } else {
-          alteradas[clinicaId] = payload.planilhasLivres![clinicaId]
-        }
-      }
-      if (preservar.length > 0) {
-        const parcial = await client.rpc('save_app_state_planilhas_parcial', {
-          p_tenant_id: id,
-          p_version: snapshot.version,
-          p_payload: { ...payload, planilhasLivres: alteradas },
-          p_preservar: preservar,
-          p_expected_rev: anterior.rev,
-        })
-        const resultado = Array.isArray(parcial.data) ? parcial.data[0] : parcial.data
-        if (!parcial.error && resultado?.result_status === 'ok') {
-          salvoParcial = true
-          rpcData = parcial.data
-        } else if (
-          parcial.error &&
-          /could not find the function|does not exist|PGRST202/i.test(
-            `${parcial.error.code ?? ''} ${parcial.error.message}`,
-          )
-        ) {
-          appStateParcialIndisponivel = true
-        } else if (parcial.error) {
-          throw new Error(parcial.error.message)
-        }
-      }
-    }
-
-    if (!salvoParcial) {
-      // RPC security definer: evita RLS no INSERT do upsert (Novo cadastro / sync).
-      // A sobrecarga de 4 argumentos tem padrão em p_expected_rev; sem o 4º nome o PostgREST não escolhe.
-      const completo = await client.rpc('save_app_state_for_tenant', {
-        p_tenant_id: id,
-        p_version: snapshot.version,
-        p_payload: payload,
-        p_expected_rev: null,
-      })
-      rpcError = completo.error
-      rpcData = completo.data
-    }
-
-    const resultado = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as
-      | { result_status?: string; result_rev?: number | string }
-      | null
-    if (
-      !rpcError &&
-      !concorrente &&
-      appStateEscritas === 1 &&
-      conteudos &&
-      generation === getPlanilhasWriteGeneration() &&
-      resultado?.result_status === 'ok' &&
-      resultado.result_rev != null &&
-      Number.isFinite(Number(resultado.result_rev))
-    ) {
-      appStateConfirmado = {
-        tenantId: id,
-        rev: Number(resultado.result_rev),
-        generation,
-        conteudos,
-      }
-    } else {
-      appStateConfirmado = null
-    }
-  } finally {
-    appStateEscritas -= 1
-  }
-
-  if (!rpcError) {
-    await domainsWrite
-    return
-  }
-
-  // Fallback enquanto a migration não foi aplicada no projeto.
-  if (/could not find the function|does not exist|PGRST202/i.test(rpcError.message)) {
-    const { error } = await client.from('app_state').upsert(
-      {
-        tenant_id: id,
-        version: snapshot.version,
-        payload,
-        updated_at: snapshot.updatedAt,
-      },
-      { onConflict: 'tenant_id' },
-    )
-    if (error) throw new Error(error.message)
-    await domainsWrite
-    return
-  }
-
-  throw new Error(rpcError.message)
+  // RPC security definer: evita RLS no INSERT do upsert (Novo cadastro / sync).
+  // Condicional por rev: conflito => merge com a versão do servidor + nova tentativa (até 3).
+  // Sem RPC o servidor não aplica o merge por papel nem a checagem de permissão: não há gravação direta
+  // em app_state (a escrita direta foi revogada no banco). Aplique supabase/migration_app_state_scoped_write.sql.
+  await saveAppStateWithRev({
+    rpc: (rpcArgs) => client.rpc('save_app_state_for_tenant', rpcArgs),
+    tenantId: id,
+    version: snapshot.version,
+    payload,
+  })
+  await domainsWrite
+  confirmSent()
 }
-
 export function createSupabaseAppDataPersistence(
   resolveTenantId: () => string | null = getTenantId,
 ): AppDataPersistence {

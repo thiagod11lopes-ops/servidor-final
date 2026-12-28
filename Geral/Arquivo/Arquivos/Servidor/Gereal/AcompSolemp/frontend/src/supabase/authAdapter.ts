@@ -1,5 +1,5 @@
 import type { Session, User as SupabaseUser } from '@supabase/supabase-js'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { getSupabaseClient } from '@/supabase/client'
 import { withSupabaseAuthError } from '@/supabase/authErrors'
 
@@ -10,18 +10,18 @@ export interface SupabaseAuthSession {
 
 export const supabaseAuthAdapter = {
   isEnabled(): boolean {
-    return useSupabaseDataSource()
+    return isSupabaseDataSource()
   },
 
   async getSession(): Promise<Session | null> {
-    if (!useSupabaseDataSource()) return null
+    if (!isSupabaseDataSource()) return null
     const { data, error } = await getSupabaseClient().auth.getSession()
     if (error) throw error
     return data.session
   },
 
   async waitForAuthReady(): Promise<Session | null> {
-    if (!useSupabaseDataSource()) return null
+    if (!isSupabaseDataSource()) return null
     const client = getSupabaseClient()
     await client.auth.getSession()
     return (await client.auth.getSession()).data.session
@@ -116,7 +116,7 @@ export const supabaseAuthAdapter = {
   },
 
   async signOut(): Promise<void> {
-    if (!useSupabaseDataSource()) return
+    if (!isSupabaseDataSource()) return
     const { error } = await getSupabaseClient().auth.signOut()
     if (error) throw error
   },
@@ -151,7 +151,7 @@ export const supabaseAuthAdapter = {
 
   /** Aguarda sessão de recovery (link do e-mail) ou sessão já ativa. */
   async waitForPasswordRecoverySession(timeoutMs = 15000): Promise<Session | null> {
-    if (!useSupabaseDataSource()) return null
+    if (!isSupabaseDataSource()) return null
     const client = getSupabaseClient()
 
     const fromHash = await sessionFromRecoveryHash(client)

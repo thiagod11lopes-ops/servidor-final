@@ -1170,7 +1170,10 @@ async function loadMetrics(opts = {}) {
   const btn = $('btn-refresh')
   if (!quiet && btn) btn.disabled = true
   try {
-    const url = light ? '/api/metrics?light=1' : fresh ? '/api/metrics?fresh=1' : '/api/metrics'
+    const qs = []
+    if (light) qs.push('light=1')
+    if (fresh || opts.refresh) qs.push('refresh=1')
+    const url = '/api/metrics' + (qs.length ? `?${qs.join('&')}` : '')
     const res = await fetch(url, { cache: 'no-store' })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = await res.json()
@@ -1328,7 +1331,13 @@ async function loadUserUsage() {
 async function loadGestorConfig() {
   try {
     const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
-    const data = await res.json()
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const summaryErr = $('gestor-summary')
+      if (summaryErr) summaryErr.textContent = 'Não foi possível carregar os usuários HNMD.'
+      setGestorStatus(data.error || `Falha ao carregar usuários (HTTP ${res.status})`, 'bad')
+      return
+    }
     const summary = $('gestor-summary')
     const gestorCodigo = data.gestorCodigo || ''
     const gestorNome = repairUtf8Mojibake(data.gestorNome || '')
@@ -1803,7 +1812,8 @@ async function refreshCadastradosList() {
   showCadastradosLoading(list)
   try {
     const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
-    const data = await res.json()
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `Falha ao carregar usuários (HTTP ${res.status})`)
     applyCadastradosPayload(data)
   } catch (e) {
     if (err) {

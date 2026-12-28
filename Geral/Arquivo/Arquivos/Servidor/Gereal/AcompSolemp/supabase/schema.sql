@@ -808,6 +808,7 @@ end;
 $$;
 
 -- Membros sincronizam o fluxo; admin grava tudo; setor não sobrescreve config sensível.
+-- NOTA: definicao substituida por migration_seguranca_rpcs.sql (canonica, com merge por papel).
 create or replace function public.save_app_state_for_tenant(
   p_tenant_id uuid,
   p_version text,

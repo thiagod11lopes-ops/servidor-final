@@ -529,12 +529,22 @@ function ImhMedicamentoPlanilhaPreviewInner({
             </Button>
           ) : null}
           {!readOnly ? (
-            <PlanilhaExpandButton
-              expanded={expanded}
-              onToggle={() => setExpanded((v) => !v)}
-              labelExpand="Editar Planilha IMH medicamento"
-              labelCollapse="Recolher planilha IMH medicamento"
-            />
+            <Box
+              sx={{
+                ml: 'auto',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 0.25,
+                flexShrink: 0,
+              }}
+            >
+              <PlanilhaExpandButton
+                expanded={expanded}
+                onToggle={() => setExpanded((v) => !v)}
+                labelExpand="Editar Planilha IMH medicamento"
+                labelCollapse="Recolher planilha IMH medicamento"
+              />
+            </Box>
           ) : null}
         </BarraPlanilhaUnificada>
 

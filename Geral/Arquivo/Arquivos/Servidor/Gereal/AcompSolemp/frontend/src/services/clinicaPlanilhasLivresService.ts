@@ -1,15 +1,12 @@
-import {
-  loadAppDataParaPlanilha as loadAppData,
-  saveAppDataPlanilha as saveAppData,
-} from '@/mocks/seed'
-import { useCloudAppDataSync } from '@/config/dataSource'
-import type { ClinicaPlanilhasLivresState } from '@/types'
+import { loadAppData, peekPlanilhaLivresSlice, savePlanilhasLivresSlices } from '@/mocks/seed'
+import { isCloudAppDataSync } from '@/config/dataSource'
+import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
 import {
   ensureFixedPlanilhas,
   type PlanilhasModo,
 } from '@/utils/planilhasFixas'
-import { normalizeConmedComrjForm } from '@/utils/conmedComrjForm'
 import { sortDivMaterialLinhas } from '@/utils/divMaterialForm'
+import { normalizeConmedComrjForm } from '@/utils/conmedComrjForm'
 import { normalizeImhAbaForm } from '@/utils/imhAbaForm'
 import { normalizeImhMedicamentoForm } from '@/utils/imhMedicamentoForm'
 import {
@@ -26,12 +23,24 @@ import {
   normalizePacientesPmeRows,
 } from '@/utils/pacientesPme'
 import {
-  pickRicherPlanilhasState,
   planilhasLivresContentScore,
+  readAllPlanilhasLivresBackups,
   readPlanilhasLivresBackup,
   writePlanilhasLivresBackup,
   clearPlanilhasLivresBackup,
 } from '@/utils/planilhasLivresBackup'
+import {
+  isPlanilhaNewer,
+  nextPlanilhaEditedAt,
+  pickNewestPlanilhasState,
+  planilhaContentEqual,
+} from '@/utils/planilhasLivresVersion'
+import {
+  errorMessage,
+  markPlanilhaSyncFailed,
+  markPlanilhaSyncOk,
+  registerPlanilhasSyncRetry,
+} from '@/utils/planilhasSyncStatus'
 
 export { resolveAbaSheet } from '@/utils/planilhasFixas'
 
@@ -81,11 +90,9 @@ function normalizeState(
           ),
         )
       : [],
-    linhasAjustadasManualmente: Boolean(state?.linhasAjustadasManualmente),
-    planilhaAtualizadaEm:
-      typeof state?.planilhaAtualizadaEm === 'string' && state.planilhaAtualizadaEm.trim()
-        ? state.planilhaAtualizadaEm
-        : undefined,
+    ...(typeof state?.planilhaAtualizadaEm === 'string' && state.planilhaAtualizadaEm.trim()
+      ? { planilhaAtualizadaEm: state.planilhaAtualizadaEm }
+      : {}),
     finalizedDivMaterialIds: Array.isArray(state?.finalizedDivMaterialIds)
       ? state.finalizedDivMaterialIds.filter((id) => typeof id === 'string')
       : [],
@@ -93,6 +100,7 @@ function normalizeState(
       ? state.devolvidosDivMaterialIds.filter((id) => typeof id === 'string')
       : [],
     planilhaFiltros: normalizePlanilhaFiltrosPersistidos(state?.planilhaFiltros),
+    ...(typeof state?.editedAt === 'string' && state.editedAt ? { editedAt: state.editedAt } : {}),
   }
 }
 
@@ -147,8 +155,33 @@ function rememberSticky(
   state: ClinicaPlanilhasLivresState,
 ): ClinicaPlanilhasLivresState {
   if (planilhasLivresContentScore(state) <= 0) return state
-  stickyPlanilhasByClinica.set(clinicaId, state)
-  return state
+  const prev = stickyPlanilhasByClinica.get(clinicaId)
+  // Vence a edição mais recente — o sticky pode encolher quando o usuário exclui linhas.
+  const newest = pickNewestPlanilhasState(prev, state) ?? state
+  stickyPlanilhasByClinica.set(clinicaId, newest)
+  return newest
+}
+
+/** Exclusões no servidor que falharam e precisam ser repetidas pelo "Tentar de novo". */
+const pendingServerDeletes = new Set<string>()
+
+async function deleteOnServer(clinicaId: string): Promise<boolean> {
+  pendingServerDeletes.add(clinicaId)
+  try {
+    const { deletePlanilhaLivresForClinica } = await import(
+      '@/data/persistence/normalized/planilhasLivresSync'
+    )
+    const deleted = await deletePlanilhaLivresForClinica(clinicaId)
+    if (!deleted) return false
+    const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
+    await flushSupabaseAppDataSync()
+    pendingServerDeletes.delete(clinicaId)
+    return true
+  } catch (error) {
+    console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
+    markPlanilhaSyncFailed(clinicaId, errorMessage(error))
+    return false
+  }
 }
 
 /** Edições seguidas na planilha viram um único envio (digitação não dispara upload a cada tecla). */
@@ -157,7 +190,7 @@ let planilhasSyncTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Garante app_state + tabela planilhas_livres no servidor (agrupado e só se houver algo pendente). */
 function syncPlanilhasToServer(): void {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   if (planilhasSyncTimer) clearTimeout(planilhasSyncTimer)
   planilhasSyncTimer = setTimeout(() => {
     planilhasSyncTimer = null
@@ -170,178 +203,184 @@ function syncPlanilhasToServer(): void {
         )
         // saveAppData já agendou o upload; se ele já saiu, não reenvia o sistema inteiro.
         if (isLocalAppDataSyncInFlight()) await flushSupabaseAppDataSync()
+        markPlanilhaSyncOk('*')
       } catch (error) {
         console.warn('[AcompOPMS] Falha ao sincronizar planilhas com o servidor:', error)
+        markPlanilhaSyncFailed('*', errorMessage(error))
       }
     })()
   }, PLANILHAS_SYNC_DEBOUNCE_MS)
 }
 
-function mesmaPlanilhaGravada(
-  a: ClinicaPlanilhasLivresState | undefined,
-  b: ClinicaPlanilhasLivresState,
-): boolean {
-  if (!a) return false
-  return (
-    (a.planilhaAtualizadaEm ?? '') === (b.planilhaAtualizadaEm ?? '') &&
-    planilhasLivresContentScore(a) === planilhasLivresContentScore(b) &&
-    (a.imh?.linhas?.length ?? 0) === (b.imh?.linhas?.length ?? 0) &&
-    (a.divMaterialLinhas?.length ?? 0) === (b.divMaterialLinhas?.length ?? 0) &&
-    (a.imhMedicamento?.linhas?.length ?? 0) === (b.imhMedicamento?.linhas?.length ?? 0)
-  )
-}
-
 function injectIntoAppData(clinicaId: string, state: ClinicaPlanilhasLivresState): void {
-  const data = loadAppData(clinicaId)
-  if (!data.planilhasLivres) data.planilhasLivres = {}
-  const prev = data.planilhasLivres[clinicaId]
-  const chosen = pickRicherPlanilhasState(prev, state) ?? state
-  if (mesmaPlanilhaGravada(prev, chosen)) return
-  data.planilhasLivres[clinicaId] = chosen
-  saveAppData(data, clinicaId)
+  const prev = peekPlanilhaLivresSlice(clinicaId)
+  if (!isPlanilhaNewer(state, prev)) return
+  savePlanilhasLivresSlices({ [clinicaId]: state })
 }
 
-function horarioGravacao(state: ClinicaPlanilhasLivresState | null | undefined): number {
-  const raw = state?.planilhaAtualizadaEm
-  if (typeof raw !== 'string' || !raw.trim()) return 0
-  const ms = Date.parse(raw.trim())
-  return Number.isFinite(ms) ? ms : 0
-}
+/**
+ * Gravações pendentes (debounce da tela de planilhas): quem lê o estado precisa vê-las antes.
+ * Cada tela registra uma função que grava na hora o que ainda está esperando o debounce.
+ */
+const pendingFlushers = new Set<() => void>()
+let flushingPending = false
 
-/** Escolhe a cópia antes de normalizar quando os horários já definem a mais recente. */
-function selecionarCopias(
-  data: ReturnType<typeof loadAppData>,
-  clinicaId: string,
-  modo: PlanilhasModo,
-) {
-  const appRaw = data.planilhasLivres?.[clinicaId]
-  const backupRaw = readPlanilhasLivresBackup(clinicaId)
-  const stickyRaw = stickyPlanilhasByClinica.get(clinicaId)
-  const normalizados = new Map<ClinicaPlanilhasLivresState | null | undefined, ClinicaPlanilhasLivresState>()
-
-  const normalizar = (state: ClinicaPlanilhasLivresState | null | undefined) => {
-    const cached = normalizados.get(state)
-    if (cached) return cached
-    const next = normalizeState(state ?? undefined, modo)
-    normalizados.set(state, next)
-    return next
+export function registerPlanilhasPendingFlusher(flusher: () => void): () => void {
+  pendingFlushers.add(flusher)
+  return () => {
+    pendingFlushers.delete(flusher)
   }
+}
 
-  const escolher = (
-    a: ClinicaPlanilhasLivresState | null | undefined,
-    b: ClinicaPlanilhasLivresState | null | undefined,
-  ): ClinicaPlanilhasLivresState | null | undefined => {
-    if (a === b) return a
-    const timeA = horarioGravacao(a)
-    const timeB = horarioGravacao(b)
-    if (timeA !== timeB) return timeB > timeA ? b : a
-    const na = normalizar(a)
-    const nb = normalizar(b)
-    return pickRicherPlanilhasState(na, nb) === nb ? b : a
+export function flushPendingPlanilhaWrites(): void {
+  if (flushingPending || pendingFlushers.size === 0) return
+  flushingPending = true
+  try {
+    for (const flusher of [...pendingFlushers]) flusher()
+  } finally {
+    flushingPending = false
   }
-
-  let escolhido: ClinicaPlanilhasLivresState | null | undefined = appRaw
-  if (backupRaw) escolhido = escolher(escolhido, backupRaw)
-  if (stickyRaw) escolhido = escolher(escolhido, stickyRaw)
-
-  return { appRaw, escolhido, normalizar }
 }
 
-function marcarGravacao(state: ClinicaPlanilhasLivresState): ClinicaPlanilhasLivresState {
-  return { ...state, planilhaAtualizadaEm: new Date().toISOString() }
+/** Adota localmente os estados mesclados com edições de outras estações (resultado do conflito de versão). */
+function applyMergedPlanilhas(merged: Record<string, ClinicaPlanilhasLivresState>): void {
+  const ids = Object.keys(merged)
+  if (ids.length === 0) return
+  const updates: Record<string, ClinicaPlanilhasLivresState> = {}
+  for (const id of ids) {
+    const state = merged[id]
+    if (!state) continue
+    updates[id] = state
+    stickyPlanilhasByClinica.set(id, state)
+  }
+  savePlanilhasLivresSlices(updates)
 }
 
-interface DadosParaGravacao {
-  imhMedicamento: { finalizedImhIds: string[]; devolvidosImhIds: string[] }
-  listaMateriais: ClinicaPlanilhasLivresState['listaMateriais']
-  linhasAjustadasManualmente: boolean
+/** "Tentar de novo": reenvia exclusões, planilhas pendentes (inclui backups locais) e o app_state. */
+async function retryPlanilhasSyncNow(): Promise<boolean> {
+  if (!isCloudAppDataSync()) return true
+  let ok = true
+  try {
+    const { ensureTenantIdForSync } = await import('@/services/ensureTenant')
+    await ensureTenantIdForSync()
+
+    for (const clinicaId of [...pendingServerDeletes]) {
+      if (!(await deleteOnServer(clinicaId))) ok = false
+    }
+
+    const data = loadAppData()
+    const map = { ...(data.planilhasLivres ?? {}) }
+    for (const [clinicaId, backup] of Object.entries(readAllPlanilhasLivresBackups())) {
+      if (isPlanilhaNewer(backup, map[clinicaId])) map[clinicaId] = backup
+    }
+    const { dualWritePlanilhasLivres } = await import(
+      '@/data/persistence/normalized/planilhasLivresSync'
+    )
+    const result = await dualWritePlanilhasLivres({ ...data, planilhasLivres: map })
+    applyMergedPlanilhas(result.merged)
+    if (!result.ok) ok = false
+
+    const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
+    await flushSupabaseAppDataSync()
+    markPlanilhaSyncOk('*')
+  } catch (error) {
+    markPlanilhaSyncFailed('*', errorMessage(error))
+    ok = false
+  }
+  return ok
 }
+
+registerPlanilhasSyncRetry(retryPlanilhasSyncNow)
+
+export { applyMergedPlanilhas }
 
 export const clinicaPlanilhasLivresService = {
   getState(
     clinicaId: string,
     modo: PlanilhasModo = 'clinica',
   ): ClinicaPlanilhasLivresState {
-    const data = loadAppData(clinicaId)
+    flushPendingPlanilhaWrites()
+    const fromApp = normalizeState(peekPlanilhaLivresSlice(clinicaId), modo)
+
     // Sempre considera sticky + backup local: evita perder import se o sync
     // na nuvem atrasar ou se o clinicaId HNMD acabou de ser vinculado.
-    const { appRaw, escolhido, normalizar } = selecionarCopias(data, clinicaId, modo)
-    const richer = normalizar(escolhido)
+    const fromBackupRaw = readPlanilhasLivresBackup(clinicaId)
+    const fromBackup = fromBackupRaw ? normalizeState(fromBackupRaw, modo) : undefined
+    const fromStickyRaw = stickyPlanilhasByClinica.get(clinicaId)
+    const fromSticky = fromStickyRaw ? normalizeState(fromStickyRaw, modo) : undefined
 
-    if (planilhasLivresContentScore(richer) > 0 || richer.planilhaAtualizadaEm) {
+    // Vence a edição mais recente (editedAt), não a cópia com mais conteúdo.
+    const richer =
+      pickNewestPlanilhasState(pickNewestPlanilhasState(fromApp, fromBackup), fromSticky) ??
+      fromApp
+
+    if (planilhasLivresContentScore(richer) > 0) {
       stickyPlanilhasByClinica.set(clinicaId, richer)
-      writePlanilhasLivresBackup(clinicaId, richer)
-      if (escolhido !== appRaw) {
-        const fromApp = normalizar(appRaw)
-        if (!mesmaPlanilhaGravada(fromApp, richer)) {
-          injectIntoAppData(clinicaId, richer)
-          syncPlanilhasToServer()
-        }
+      // Backup só quando mudou (antes regravava o localStorage inteiro a cada leitura).
+      if (
+        !isCloudAppDataSync() &&
+        (!fromBackupRaw || (fromBackupRaw.editedAt ?? '') !== (richer.editedAt ?? ''))
+      ) {
+        writePlanilhasLivresBackup(clinicaId, richer)
+      }
+      if (isPlanilhaNewer(richer, fromApp)) {
+        injectIntoAppData(clinicaId, richer)
+        syncPlanilhasToServer()
       }
     }
 
     return aplicarAbaAtivaLocal(clinicaId, richer)
   },
 
-  /** Lê apenas os dados necessários para preparar uma gravação. */
-  getDadosParaGravacao(
-    clinicaId: string,
-    modo: PlanilhasModo = 'clinica',
-    dadosCarregados?: ReturnType<typeof loadAppData>,
-    controle?: { recuperacao: boolean },
-  ): DadosParaGravacao {
-    const data = dadosCarregados ?? loadAppData(clinicaId)
-    const { appRaw, escolhido } = selecionarCopias(data, clinicaId, modo)
-    if (!escolhido || escolhido !== appRaw) {
-      if (controle) controle.recuperacao = true
-      const state = this.getState(clinicaId, modo)
-      return {
-        imhMedicamento: {
-          finalizedImhIds: state.imhMedicamento?.finalizedImhIds ?? [],
-          devolvidosImhIds: state.imhMedicamento?.devolvidosImhIds ?? [],
-        },
-        listaMateriais: state.listaMateriais,
-        linhasAjustadasManualmente: Boolean(state.linhasAjustadasManualmente),
-      }
-    }
-
-    const imh = escolhido.imhMedicamento
-    const finalized = Array.isArray(imh?.finalizedImhIds) ? imh.finalizedImhIds : []
-    const devolvidos = Array.isArray(imh?.devolvidosImhIds) ? imh.devolvidosImhIds : []
-
-    // Mantém as cópias de recuperação antes da gravação.
-    if (planilhasLivresContentScore(escolhido) > 0 || horarioGravacao(escolhido) > 0) {
-      stickyPlanilhasByClinica.set(clinicaId, escolhido)
-      writePlanilhasLivresBackup(clinicaId, escolhido)
-    }
-
+  /**
+   * Campos que a tela de planilhas não edita (gravados por outros fluxos), lidos da cópia mais
+   * recente sem normalizar a planilha inteira — usado a cada gravação da tela.
+   */
+  getStoredExtras(clinicaId: string): {
+    imhMedicamento: ReturnType<typeof normalizeImhMedicamentoForm>
+    listaMateriais: ReturnType<typeof normalizeListaMateriaisForm>
+  } {
+    const raw = pickNewestPlanilhasState(
+      pickNewestPlanilhasState(
+        peekPlanilhaLivresSlice(clinicaId),
+        readPlanilhasLivresBackup(clinicaId),
+      ),
+      stickyPlanilhasByClinica.get(clinicaId),
+    )
     return {
-      imhMedicamento: { finalizedImhIds: finalized, devolvidosImhIds: devolvidos },
-      listaMateriais: escolhido.listaMateriais,
-      linhasAjustadasManualmente: Boolean(escolhido.linhasAjustadasManualmente),
+      imhMedicamento: normalizeImhMedicamentoForm(raw?.imhMedicamento),
+      listaMateriais: normalizeListaMateriaisForm(raw?.listaMateriais),
     }
   },
 
-  /** Prepara e grava usando uma única leitura dos dados do sistema. */
+  /** Prepara e grava usando a cópia mais recente da clínica. */
   salvarComDadosAtuais(
     clinicaId: string,
-    criarEstado: (
-      stored: DadosParaGravacao,
-    ) => ClinicaPlanilhasLivresState,
+    criarEstado: (stored: {
+      imhMedicamento: { finalizedImhIds: string[]; devolvidosImhIds: string[] }
+      listaMateriais: ClinicaPlanilhasLivresState['listaMateriais']
+      linhasAjustadasManualmente: boolean
+    }) => ClinicaPlanilhasLivresState,
     modo: PlanilhasModo = 'clinica',
     options?: { allowEmptyOverwrite?: boolean },
   ): ClinicaPlanilhasLivresState {
-    const data = loadAppData(clinicaId)
-    const controle = { recuperacao: false }
-    const stored = this.getDadosParaGravacao(clinicaId, modo, data, controle)
-    const state = criarEstado(stored)
-    return this.saveState(
-      clinicaId,
-      state,
-      modo,
-      options,
-      controle.recuperacao ? undefined : data,
+    const extras = this.getStoredExtras(clinicaId)
+    const raw = pickNewestPlanilhasState(
+      pickNewestPlanilhasState(
+        peekPlanilhaLivresSlice(clinicaId),
+        readPlanilhasLivresBackup(clinicaId),
+      ),
+      stickyPlanilhasByClinica.get(clinicaId),
     )
+    const state = criarEstado({
+      imhMedicamento: {
+        finalizedImhIds: extras.imhMedicamento.finalizedImhIds ?? [],
+        devolvidosImhIds: extras.imhMedicamento.devolvidosImhIds ?? [],
+      },
+      listaMateriais: extras.listaMateriais,
+      linhasAjustadasManualmente: Boolean(raw?.linhasAjustadasManualmente),
+    })
+    return this.saveState(clinicaId, state, modo, options)
   },
 
   /** Lembra somente a aba selecionada, sem regravar o conteúdo das planilhas. */
@@ -354,20 +393,17 @@ export const clinicaPlanilhasLivresService = {
     state: ClinicaPlanilhasLivresState,
     modo: PlanilhasModo = 'clinica',
     options?: { allowEmptyOverwrite?: boolean },
-    dadosCarregados?: ReturnType<typeof loadAppData>,
   ): ClinicaPlanilhasLivresState {
-    const data = dadosCarregados ?? loadAppData(clinicaId)
-    if (!data.planilhasLivres) data.planilhasLivres = {}
-    const next = marcarGravacao(normalizeState(state, modo))
+    flushPendingPlanilhaWrites()
+    const next = normalizeState(state, modo)
     if (abaAtivaMemoria.has(clinicaId) || temAbaAtivaLocal(clinicaId)) {
       gravarAbaAtivaLocal(clinicaId, next.abaAtivaId)
     }
-    const prev = data.planilhasLivres[clinicaId]
+    const prev = peekPlanilhaLivresSlice(clinicaId)
     const fromBackup = readPlanilhasLivresBackup(clinicaId)
     const fromSticky = stickyPlanilhasByClinica.get(clinicaId)
     const baseline =
-      pickRicherPlanilhasState(pickRicherPlanilhasState(prev, fromBackup), fromSticky) ??
-      prev
+      pickNewestPlanilhasState(pickNewestPlanilhasState(prev, fromBackup), fromSticky) ?? prev
     const scoreNext = planilhasLivresContentScore(next)
     const scoreBase = planilhasLivresContentScore(baseline)
 
@@ -375,119 +411,61 @@ export const clinicaPlanilhasLivresService = {
     if (options?.allowEmptyOverwrite && scoreNext <= 0) {
       stickyPlanilhasByClinica.delete(clinicaId)
       clearPlanilhasLivresBackup(clinicaId)
-      data.planilhasLivres[clinicaId] = next
-      saveAppData(data, clinicaId)
-      if (useCloudAppDataSync()) {
-        void (async () => {
-          try {
-            const { deletePlanilhaLivresForClinica } = await import(
-              '@/data/persistence/normalized/planilhasLivresSync'
-            )
-            await deletePlanilhaLivresForClinica(clinicaId)
-            const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-            await flushSupabaseAppDataSync()
-          } catch (error) {
-            console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
-          }
-        })()
-      }
+      savePlanilhasLivresSlices({ [clinicaId]: next })
+      if (isCloudAppDataSync()) void deleteOnServer(clinicaId)
       return next
     }
 
     // Nunca grava vazio por cima de import rico (F5 / troca de aba / autofill).
-    if (
-      scoreNext <= 0 &&
-      scoreBase > 0 &&
-      baseline &&
-      !options?.allowEmptyOverwrite &&
-      !next.linhasAjustadasManualmente
-    ) {
+    if (scoreNext <= 0 && scoreBase > 0 && baseline && !next.linhasAjustadasManualmente) {
       return rememberSticky(clinicaId, normalizeState(baseline, modo))
     }
     if (scoreNext <= 0 && next.linhasAjustadasManualmente) {
+      const cleared = { ...next, editedAt: nextPlanilhaEditedAt(baseline) }
       stickyPlanilhasByClinica.delete(clinicaId)
       clearPlanilhasLivresBackup(clinicaId)
-      data.planilhasLivres[clinicaId] = next
-      saveAppData(data, clinicaId)
+      savePlanilhasLivresSlices({ [clinicaId]: cleared })
       syncPlanilhasToServer()
-      return next
+      return cleared
     }
     if (scoreNext <= 0) {
       return next
     }
 
-    // Mescla metadados da UI com o conteúdo mais rico (não perde IMH/DM).
-    let toSave = next
-    if (scoreNext < scoreBase && baseline) {
-      const nextImhLen = next.imh?.linhas?.length ?? 0
-      const baseImhLen = baseline.imh?.linhas?.length ?? 0
-      const nextDivLen = next.divMaterialLinhas?.length ?? 0
-      const baseDivLen = baseline.divMaterialLinhas?.length ?? 0
-      const nextConmed = next.conmedComrj?.pacientes?.length ?? 0
-      const baseConmed = baseline.conmedComrj?.pacientes?.length ?? 0
-      // Só aceita redução se ainda houver conteúdo e o usuário de fato editou
-      // (pelo menos um domínio continua com linhas). Caso contrário mantém baseline.
-      const intentionalReduce =
-        Boolean(next.linhasAjustadasManualmente) ||
-        ((nextImhLen > 0 || nextDivLen > 0 || nextConmed > 0) &&
-          (nextImhLen < baseImhLen || nextDivLen < baseDivLen || nextConmed < baseConmed))
-      if (!intentionalReduce) {
-        toSave = normalizeState(
-          {
-            ...baseline,
-            abaAtivaId: next.abaAtivaId ?? baseline.abaAtivaId,
-            abas: next.abas?.length ? next.abas : baseline.abas,
-            planilhaFiltros: next.planilhaFiltros ?? baseline.planilhaFiltros,
-            finalizedDivMaterialIds:
-              next.finalizedDivMaterialIds ?? baseline.finalizedDivMaterialIds,
-            devolvidosDivMaterialIds:
-              next.devolvidosDivMaterialIds ?? baseline.devolvidosDivMaterialIds,
-            imh: nextImhLen >= baseImhLen ? next.imh : baseline.imh,
-            conmedComrj: nextConmed >= baseConmed ? next.conmedComrj : baseline.conmedComrj,
-            divMaterialLinhas:
-              nextDivLen >= baseDivLen ? next.divMaterialLinhas : baseline.divMaterialLinhas,
-          },
-          modo,
-        )
-      }
-    }
-
-    data.planilhasLivres[clinicaId] = toSave
-    const atualizarPrecos = modo === 'medicamento' && Boolean(toSave.listaMedicamentos)
-    if (atualizarPrecos) {
-      data.medicamentosPrecos = listaMedicamentosToPrecosRows(toSave.listaMedicamentos!)
-    }
-    saveAppData(data, clinicaId, atualizarPrecos)
-    writePlanilhasLivresBackup(clinicaId, toSave)
+    // A edição do usuário (inclusive exclusão de linhas) é a versão mais nova: não é revertida
+    // pela cópia "mais rica". Só recebe novo carimbo se o conteúdo de fato mudou.
+    const baselineNorm = baseline ? normalizeState(baseline, modo) : undefined
+    const unchanged = Boolean(baselineNorm && planilhaContentEqual(next, baselineNorm))
+    const toSave: ClinicaPlanilhasLivresState = unchanged
+      ? baselineNorm?.editedAt
+        ? { ...next, editedAt: baselineNorm.editedAt }
+        : next
+      : { ...next, editedAt: nextPlanilhaEditedAt(baseline) }
+    savePlanilhasLivresSlices(
+      { [clinicaId]: toSave },
+      modo === 'medicamento' && toSave.listaMedicamentos
+        ? { medicamentosPrecos: listaMedicamentosToPrecosRows(toSave.listaMedicamentos) }
+        : undefined,
+    )
+    // Cópia de segurança até o servidor confirmar (em nuvem é apagada após a confirmação).
+    writePlanilhasLivresBackup(clinicaId, toSave, { pending: true })
     rememberSticky(clinicaId, toSave)
     syncPlanilhasToServer()
     return toSave
   },
 
   clearState(clinicaId: string): void {
+    flushPendingPlanilhaWrites()
     stickyPlanilhasByClinica.delete(clinicaId)
     limparAbaAtivaLocal(clinicaId)
-    const data = loadAppData(clinicaId)
-    if (!data.planilhasLivres?.[clinicaId]) {
+    if (!peekPlanilhaLivresSlice(clinicaId)) {
       clearPlanilhasLivresBackup(clinicaId)
       return
     }
-    delete data.planilhasLivres[clinicaId]
-    saveAppData(data, clinicaId)
+    savePlanilhasLivresSlices({ [clinicaId]: null })
     clearPlanilhasLivresBackup(clinicaId)
-    if (useCloudAppDataSync()) {
-      void (async () => {
-        try {
-          const { deletePlanilhaLivresForClinica } = await import(
-            '@/data/persistence/normalized/planilhasLivresSync'
-          )
-          await deletePlanilhaLivresForClinica(clinicaId)
-          const { flushSupabaseAppDataSync } = await import('@/data/persistence/supabaseSync')
-          await flushSupabaseAppDataSync()
-        } catch (error) {
-          console.warn('[AcompOPMS] Falha ao limpar planilha no servidor:', error)
-        }
-      })()
+    if (isCloudAppDataSync()) {
+      void deleteOnServer(clinicaId)
     } else {
       syncPlanilhasToServer()
     }
@@ -502,7 +480,7 @@ export const clinicaPlanilhasLivresService = {
     modo: PlanilhasModo = 'clinica',
   ): Promise<ClinicaPlanilhasLivresState> {
     const local = this.getState(clinicaId, modo)
-    if (!useCloudAppDataSync()) return local
+    if (!isCloudAppDataSync()) return local
 
     try {
       const { getTenantId } = await import('@/services/tenantService')
@@ -511,17 +489,22 @@ export const clinicaPlanilhasLivresService = {
         if (getTenantId()) break
       }
 
-      const { fetchPlanilhaLivresForClinica } = await import(
+      // Mescla com o servidor (ciente de edição local ainda não enviada): vence a mais recente.
+      const { mergePlanilhasLivresFromNormalized } = await import(
         '@/data/persistence/normalized/planilhasLivresSync'
       )
-      const remoteRaw = await fetchPlanilhaLivresForClinica(clinicaId)
+      // Só a fatia da clínica entra no merge (sem clonar o AppData inteiro).
+      const merged = await mergePlanilhasLivresFromNormalized(
+        { planilhasLivres: { [clinicaId]: local } } as unknown as AppData,
+        clinicaId,
+      )
+      const remoteRaw = merged.planilhasLivres?.[clinicaId]
       if (!remoteRaw) return aplicarAbaAtivaLocal(clinicaId, local)
-      const remote = normalizeState(remoteRaw, modo)
-      const richer = pickRicherPlanilhasState(local, remote) ?? local
+      const richer = normalizeState(remoteRaw, modo)
       if (planilhasLivresContentScore(richer) > 0) {
         rememberSticky(clinicaId, richer)
         writePlanilhasLivresBackup(clinicaId, richer)
-        if (!mesmaPlanilhaGravada(local, richer)) {
+        if (!planilhaContentEqual(richer, local) || richer.editedAt !== local.editedAt) {
           injectIntoAppData(clinicaId, richer)
         }
       }

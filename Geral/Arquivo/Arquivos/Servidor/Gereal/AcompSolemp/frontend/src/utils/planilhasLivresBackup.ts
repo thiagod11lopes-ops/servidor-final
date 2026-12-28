@@ -1,7 +1,20 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import type { ClinicaPlanilhasLivresState } from '@/types'
 
 const LS_PREFIX = 'acompopms:planilhas-livres:'
+
+/**
+ * Espelho em memória do backup (evita `localStorage.getItem` + `JSON.parse` de uma planilha grande
+ * a cada leitura). Mudanças feitas por OUTRA aba chegam pelo evento `storage` e invalidam a entrada.
+ */
+const memoryBackups = new Map<string, ClinicaPlanilhasLivresState | null>()
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === null) memoryBackups.clear()
+    else if (event.key.startsWith(LS_PREFIX)) memoryBackups.delete(event.key.slice(LS_PREFIX.length))
+  })
+}
 
 /** Pontuação de conteúdo útil (import CONMED/IMH etc.). */
 export function planilhasLivresContentScore(
@@ -42,16 +55,17 @@ export function planilhasLivresContentScore(
 }
 
 /**
- * Backup local — desativado com servidor na rede (fonte de verdade = Supabase).
- * Mantido só para instalação local sem nuvem / demo.
+ * Backup local. Com servidor na rede a fonte de verdade é o Supabase: o backup só é gravado
+ * como pending (cópia de segurança até o servidor confirmar) e é removido após a confirmação
+ * (clearPlanilhasLivresBackupIfConfirmed). Sem nuvem / demo é mantido sempre.
  */
 export function writePlanilhasLivresBackup(
   clinicaId: string,
   state: ClinicaPlanilhasLivresState,
-  options?: { allowEmptyOverwrite?: boolean },
+  options?: { allowEmptyOverwrite?: boolean; pending?: boolean },
 ): void {
   if (!clinicaId) return
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync() && !options?.pending) return
   // Nunca apaga backup rico com rascunho vazio (race do mount / F5).
   // Redução com conteúdo > 0 (apagar mês) continua permitida.
   if (planilhasLivresContentScore(state) <= 0 && !options?.allowEmptyOverwrite) {
@@ -59,6 +73,7 @@ export function writePlanilhasLivresBackup(
   }
   try {
     localStorage.setItem(`${LS_PREFIX}${clinicaId}`, JSON.stringify(state))
+    memoryBackups.set(clinicaId, state)
   } catch (error) {
     console.warn('[AcompOPMS] Falha ao gravar backup local da planilha:', error)
   }
@@ -73,6 +88,7 @@ export function clearAllPlanilhasLivresBackups(): void {
       if (key?.startsWith(LS_PREFIX)) keys.push(key)
     }
     for (const key of keys) localStorage.removeItem(key)
+    memoryBackups.clear()
   } catch {
     /* private mode */
   }
@@ -105,19 +121,38 @@ export function readPlanilhasLivresBackup(
   clinicaId: string,
 ): ClinicaPlanilhasLivresState | null {
   if (!clinicaId) return null
+  if (memoryBackups.has(clinicaId)) return memoryBackups.get(clinicaId) ?? null
   try {
     const raw = localStorage.getItem(`${LS_PREFIX}${clinicaId}`)
-    if (!raw) return null
-    return JSON.parse(raw) as ClinicaPlanilhasLivresState
+    const parsed = raw ? (JSON.parse(raw) as ClinicaPlanilhasLivresState) : null
+    memoryBackups.set(clinicaId, parsed)
+    return parsed
   } catch {
     return null
   }
+}
+
+/**
+ * Remove o backup local só depois de o servidor confirmar a gravação — e apenas se o backup
+ * não for mais novo que o estado confirmado (edição feita durante o envio permanece protegida).
+ */
+export function clearPlanilhasLivresBackupIfConfirmed(
+  clinicaId: string,
+  confirmed: ClinicaPlanilhasLivresState,
+): void {
+  const backup = readPlanilhasLivresBackup(clinicaId)
+  if (!backup) return
+  const backupMs = Date.parse(backup.editedAt ?? '')
+  const confirmedMs = Date.parse(confirmed.editedAt ?? '')
+  if (Number.isFinite(backupMs) && (!Number.isFinite(confirmedMs) || backupMs > confirmedMs)) return
+  clearPlanilhasLivresBackup(clinicaId)
 }
 
 export function clearPlanilhasLivresBackup(clinicaId: string): void {
   if (!clinicaId) return
   try {
     localStorage.removeItem(`${LS_PREFIX}${clinicaId}`)
+    memoryBackups.set(clinicaId, null)
   } catch {
     /* ignore */
   }

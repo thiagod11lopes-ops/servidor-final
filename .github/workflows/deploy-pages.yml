@@ -42,8 +42,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: |
           npm ci
-          # Deploy usa Vite direto: o `tsc -b` do npm run build ainda falha em
-          # tipagens legadas MUI/TS no monólito (fora do escopo deste fluxo).
+          # Type-check, lint e testes rodam no workflow CI (pull requests).
           npx vite build
           cp dist/index.html dist/404.html
 

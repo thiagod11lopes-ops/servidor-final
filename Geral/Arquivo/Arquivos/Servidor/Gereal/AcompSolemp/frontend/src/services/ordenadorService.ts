@@ -1,15 +1,27 @@
 import type { PedidoComDetalhes, User, UserRole } from '@/types'
-import { useCloudAppDataSync } from '@/config/dataSource'
-import { flushSupabaseAppDataSync } from '@/data/persistence/supabaseSync'
+import { isCloudAppDataSync } from '@/config/dataSource'
+import {
+  flushSupabaseAppDataSync,
+  refreshAppDataIfRemoteChanged,
+} from '@/data/persistence/supabaseSync'
 import {
   DEMO_EXEMPLO_USER_PREFIX,
   ensureDemoUserById,
 } from '@/services/demoCadastrosService'
-import { applyRemoteAppData, delay, loadAppData, loadLatestAppData, saveAppData } from '@/mocks/seed'
+import {
+  applyRemoteAppData,
+  delay,
+  loadAppData,
+  loadFreshAppDataReadonly,
+  loadLatestAppData,
+  saveAppData,
+} from '@/mocks/seed'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
 import type { Pedido } from '@/types'
-import { enrichPedido } from '@/utils/workflow'
+import { enrichPedido, enrichPedidoCached } from '@/utils/workflow'
+import { confirmRowFromServer } from '@/data/persistence/normalized/rowRevSync'
+import { markPedidoConfirmed } from '@/data/persistence/normalized/pedidosSync'
 import { advancePedidoEtapa, assinarSolempForPedido } from '@/utils/workflowAdvance'
 import {
   devolverPlanilhaParaDestino,
@@ -26,12 +38,17 @@ import {
 } from '@/utils/perfilEtapa'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
+import {
+  confirmWorkflowOrRollback,
+  ensurePedidoOnServer,
+  type WorkflowAcao,
+} from '@/services/workflowServerService'
 
 const CONFLITO_PEDIDO =
   'O pedido foi alterado por outra pessoa. Recarregue e tente de novo.'
 
 async function alinharPedidoAoServidor(): Promise<void> {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   // Conflito: a outra estação já gravou. A janela local não pode manter a etapa antiga.
   const { refreshAppDataFromCloud } = await import('@/data/persistence/supabaseSync')
   const remote = await refreshAppDataFromCloud()
@@ -79,12 +96,30 @@ function isRelacionadoPerfil(
   )
 }
 
-async function resolveDataForSetor(usuarioId: string): Promise<{
+async function resolveDataForSetor(
+  usuarioId: string,
+  options: { reload?: boolean } = {},
+): Promise<{
   data: ReturnType<typeof loadAppData>
   usuario: User | null
 }> {
-  // Sempre puxa a nuvem: o envio da clínica ocorre em outra sessão/aba.
-  let data = await loadLatestAppData()
+  // Ações que alteram dados (`reload`) puxam a nuvem antes. Leituras (lista/detalhe) usam os dados
+  // em memória: realtime/invalidations os mantêm atualizados e, como rede de segurança, uma
+  // consulta barata de `updated_at` (no máx. a cada 15 s) só baixa tudo se outra estação gravou.
+  let data: ReturnType<typeof loadAppData>
+  if (options.reload) {
+    data = await loadLatestAppData()
+  } else {
+    if (isCloudAppDataSync()) {
+      try {
+        await refreshAppDataIfRemoteChanged()
+      } catch {
+        // segue com a memória
+      }
+    }
+    // Leitura sem clonar o AppData inteiro (somente leitura; ações usam reload)
+    data = await loadFreshAppDataReadonly()
+  }
   let usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
 
   if (!usuario && usuarioId.startsWith(DEMO_EXEMPLO_USER_PREFIX)) {
@@ -134,9 +169,17 @@ async function resolveDataForSetor(usuarioId: string): Promise<{
   return { data, usuario }
 }
 
-async function persistSetorData(data: ReturnType<typeof loadAppData>): Promise<void> {
+async function persistSetorData(
+  data: ReturnType<typeof loadAppData>,
+  workflow?: { acao: WorkflowAcao; pedidoId: string; before: ReturnType<typeof loadAppData> },
+): Promise<void> {
+  // Otimista: aplica localmente; o servidor valida a mudança de etapa (perfil, etapa, rev) e,
+  // se negar, o estado anterior é restaurado e o motivo é lançado como erro.
   saveAppData(data)
-  if (useCloudAppDataSync()) {
+  if (workflow) {
+    await confirmWorkflowOrRollback({ ...workflow, after: data })
+  }
+  if (isCloudAppDataSync()) {
     await flushSupabaseAppDataSync()
   }
 }
@@ -163,7 +206,7 @@ async function persistAvancoSetorNoServidor(
     auditoria: ReturnType<typeof loadAppData>['auditoria']
   },
 ): Promise<void> {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   const tenantId = getTenantId()
   if (!tenantId) throw new Error('Hospital não identificado.')
   const pedidoNovo = data.pedidos.find((item) => item.id === pedidoId)
@@ -183,7 +226,7 @@ async function persistAvancoSetorNoServidor(
   })
   if (error) throw new Error(error.message)
   const row = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as
-    | { result_status?: string; result_message?: string | null }
+    | { result_status?: string; result_message?: string | null; result_rev?: unknown }
     | null
   if (!row?.result_status || row.result_status !== 'ok') {
     await alinharPedidoAoServidor()
@@ -192,6 +235,8 @@ async function persistAvancoSetorNoServidor(
     }
     throw new Error(row?.result_message || 'O servidor não permitiu enviar esta planilha.')
   }
+  confirmRowFromServer(tenantId, 'pedidos', pedidoId, row.result_rev, pedidoNovo)
+  markPedidoConfirmed(tenantId, pedidoNovo)
 }
 
 export const ordenadorService = {
@@ -203,7 +248,7 @@ export const ordenadorService = {
     const ctx = getContext(data)
     return data.pedidos
       .filter((p) => isPendentePerfil(p, data, usuario))
-      .map((p) => enrichPedido(p, ctx))
+      .map((p) => enrichPedidoCached(p, ctx))
       .filter((p): p is PedidoComDetalhes => p !== null)
       .sort((a, b) => new Date(b.dataSolicitacao).getTime() - new Date(a.dataSolicitacao).getTime())
   },
@@ -217,7 +262,7 @@ export const ordenadorService = {
     const ctx = getContext(data)
     return data.pedidos
       .filter((p) => isRelacionadoPerfil(p, data, usuario))
-      .map((p) => enrichPedido(p, ctx))
+      .map((p) => enrichPedidoCached(p, ctx))
       .filter((p): p is PedidoComDetalhes => p !== null)
       .sort((a, b) => new Date(b.dataSolicitacao).getTime() - new Date(a.dataSolicitacao).getTime())
   },
@@ -229,7 +274,7 @@ export const ordenadorService = {
 
     const pedido = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedido || !isRelacionadoPerfil(pedido, data, usuario)) return null
-    return enrichPedido(pedido, getContext(data))
+    return enrichPedidoCached(pedido, getContext(data))
   },
 
   async executarAcao(
@@ -245,12 +290,11 @@ export const ordenadorService = {
       observacoes?: string
     },
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 500)
-    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId)
+    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
     let data = initialData
     let revEsperada: number | null = null
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       const tenantId = getTenantId()
       if (!tenantId) throw new Error('Hospital não identificado.')
       const client = getSupabaseClient()
@@ -276,6 +320,7 @@ export const ordenadorService = {
 
     const pedidoAtual = data.pedidos.find((p) => p.id === pedidoId)
     if (!pedidoAtual) throw new Error('Pedido não encontrado')
+    await ensurePedidoOnServer(pedidoId)
 
     // SOLEMP / NE: força a trilha da Confecção mesmo se Auditoria também estiver pendente
     // (fluxo paralelo — qualquer uma das duas pode ser a primeira).
@@ -296,7 +341,7 @@ export const ordenadorService = {
           ? 'DIV_MAT_CONFECCAO_SOLEMP'
           : null
     if (
-      useCloudAppDataSync() &&
+      isCloudAppDataSync() &&
       etapaDaAcao &&
       !pedidoPendenteParaChave(
         pedidoAtual,
@@ -362,7 +407,7 @@ export const ordenadorService = {
 
     // O pedido já lido do servidor não tem mais etapa deste setor: outra estação concluiu.
     // Isso precisa vir antes do gate de recebimento, senão a segunda estação vê outro erro.
-    if (!chavePendente && useCloudAppDataSync()) {
+    if (!chavePendente && isCloudAppDataSync()) {
       await alinharPedidoAoServidor()
       throw new Error(CONFLITO_PEDIDO)
     }
@@ -410,7 +455,7 @@ export const ordenadorService = {
           data.processosArquivados,
         )
       ) {
-        if (useCloudAppDataSync()) {
+        if (isCloudAppDataSync()) {
           await alinharPedidoAoServidor()
           throw new Error(CONFLITO_PEDIDO)
         }
@@ -445,7 +490,7 @@ export const ordenadorService = {
           data.processosArquivados,
         )
       ) {
-        if (useCloudAppDataSync()) {
+        if (isCloudAppDataSync()) {
           await alinharPedidoAoServidor()
           throw new Error(CONFLITO_PEDIDO)
         }
@@ -516,7 +561,7 @@ export const ordenadorService = {
         (!usaCadeiaSolemp &&
           (chavePendente ?? PERFIL_PARA_CHAVE_ETAPA[usuario.perfil]) ===
             'DIV_MAT_AUDITORIA')) &&
-      useCloudAppDataSync()
+      isCloudAppDataSync()
     ) {
       await flushSupabaseAppDataSync()
     }
@@ -534,13 +579,13 @@ export const ordenadorService = {
     destino: DestinoDevolucaoPlanilha,
     justificativa: string,
   ): Promise<PedidoComDetalhes> {
-    await delay(null, 400)
-    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId)
+    const { data: initialData, usuario } = await resolveDataForSetor(usuarioId, { reload: true })
     if (!usuario) throw new Error('Usuário não autorizado')
+    await ensurePedidoOnServer(pedidoId)
 
     let dataBase = initialData
     let revEsperada: number | null = null
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       const tenantId = getTenantId()
       if (!tenantId) throw new Error('Hospital não identificado.')
       const client = getSupabaseClient()
@@ -575,7 +620,7 @@ export const ordenadorService = {
       justificativa,
     )
 
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       const tenantId = getTenantId()
       if (!tenantId) throw new Error('Hospital não identificado.')
       const pedidoNovo = data.pedidos.find((item) => item.id === pedidoId)
@@ -597,7 +642,7 @@ export const ordenadorService = {
       })
       if (error) throw new Error(error.message)
       const row = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as
-        | { result_status?: string; result_message?: string | null }
+        | { result_status?: string; result_message?: string | null; result_rev?: unknown }
         | null
       if (!row?.result_status || row.result_status !== 'ok') {
         await alinharPedidoAoServidor()
@@ -606,6 +651,8 @@ export const ordenadorService = {
         }
         throw new Error(row?.result_message || 'O servidor não permitiu devolver esta planilha.')
       }
+      confirmRowFromServer(tenantId, 'pedidos', pedidoId, row.result_rev, pedidoNovo)
+      markPedidoConfirmed(tenantId, pedidoNovo)
     }
 
     await persistSetorData(data)

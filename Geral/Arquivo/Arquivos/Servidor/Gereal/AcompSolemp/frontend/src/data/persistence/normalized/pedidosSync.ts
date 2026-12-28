@@ -5,8 +5,33 @@ import {
 } from '@/config/normalizedDataFlags'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
-import { unchangedWriteGuard } from '@/data/persistence/normalized/domainSync'
 import { clinicaIdDoLoginAtual } from '@/data/persistence/normalized/clinicaIdLogada'
+import {
+  fetchRowsWithRev,
+  markDomainWritten,
+  registerGuardResetHook,
+} from '@/data/persistence/normalized/domainSync'
+import { saveRowsWithRev } from '@/data/persistence/normalized/rowRevSync'
+import { clearSyncConflict, markSyncConflict } from '@/utils/syncConflictStatus'
+import { jsonSignature } from '@/utils/fastHash'
+
+/**
+ * Assinaturas (por pedido / por planilha-envio) da última versão CONFIRMADA no servidor.
+ * Só o que mudou é enviado — não todos os pedidos nem todo o mapa de planilha-envio.
+ */
+const confirmedRowSigs = new Map<string, string>()
+let lastFullPedidosSyncAt = 0
+/** Reenvio completo de segurança (o RPC é upsert idempotente). */
+const FULL_RESYNC_MS = 30 * 60_000
+/** Tamanho máximo de cada chamada ao RPC. */
+const PEDIDOS_BATCH = 200
+
+/** Esquece o que foi confirmado (troca de tenant / wipe) — força reenvio completo. */
+export function resetPedidosSyncSignatures(): void {
+  confirmedRowSigs.clear()
+  lastFullPedidosSyncAt = 0
+}
+
 
 const PERFIS_PORTAL = new Set(['CLINICA', 'MEDICAMENTO', 'EMPENHADO'])
 const PERFIS_SETOR = new Set(['AUDITORIA', 'CONTABILIDADE_IMH', 'CONFECCAO_SOLEMP', 'FINANCEIRO'])
@@ -98,67 +123,132 @@ async function pedidosDaClinicaLogada(
   return { pedidos: proprios, planilhas: planilhasProprias }
 }
 
-/** Dual-write: espelha pedidos + planilha envio nas tabelas normalizadas. */
+registerGuardResetHook(resetPedidosSyncSignatures)
+
+/** Pedido gravado pelas RPCs de fluxo: o dual-write não precisa (nem deve) reenviá-lo. */
+export function markPedidoConfirmed(tenantId: string, pedido: Pedido): void {
+  confirmedRowSigs.set(`${tenantId}:p:${pedido.id}`, jsonSignature(pedido))
+}
+
+/** Dual-write: espelha pedidos + planilha envio nas tabelas normalizadas (apenas os alterados). */
 export async function dualWritePedidos(data: AppData): Promise<void> {
   if (!isNormalizedDualWriteEnabled('pedidos')) return
   const tenantId = getTenantId()
   if (!tenantId) return
 
-  const guard = unchangedWriteGuard(`${tenantId}:pedidos`, [
-    data.pedidos ?? [],
-    data.pedidoPlanilhaEnvio ?? {},
-  ])
-  if (guard.skip) return
-
-  const client = getSupabaseClient()
-  const escopo = await pedidosDaClinicaLogada(client, data)
-  const { error } = await client.rpc('sync_pedidos_from_appdata', {
-    p_tenant_id: tenantId,
-    p_pedidos: escopo.pedidos,
-    p_planilha_envio: escopo.planilhas,
-  })
-  if (error) {
-    throw new Error(error.message || 'O servidor recusou a gravação do pedido.')
-  }
-
-  const ids = escopo.pedidos.map((pedido) => pedido.id).filter(Boolean)
-  if (ids.length > 0) {
-    const presentes = new Set<string>()
-    for (let i = 0; i < ids.length; i += 80) {
-      const fatia = ids.slice(i, i + 80)
-      const { data: gravados, error: leitura } = await client
-        .from('pedidos')
-        .select('id')
-        .eq('tenant_id', tenantId)
-        .in('id', fatia)
-      if (leitura) throw new Error(leitura.message)
-      for (const row of gravados ?? []) presentes.add(String(row.id))
-    }
-    if (ids.some((id) => !presentes.has(id))) {
-      throw new Error('Pedido não gravado no servidor.')
+  const escopo = await pedidosDaClinicaLogada(getSupabaseClient(), data)
+  const fullResync = Date.now() - lastFullPedidosSyncAt > FULL_RESYNC_MS
+  const changedPedidos: Array<{ key: string; sig: string; row: Pedido }> = []
+  for (const pedido of escopo.pedidos) {
+    if (!pedido?.id) continue
+    const key = `${tenantId}:p:${pedido.id}`
+    const sig = jsonSignature(pedido)
+    if (fullResync || confirmedRowSigs.get(key) !== sig) {
+      changedPedidos.push({ key, sig, row: pedido })
     }
   }
-
-  const planilhaIds = Object.keys(escopo.planilhas).filter(Boolean)
-  if (planilhaIds.length > 0) {
-    const presentes = new Set<string>()
-    for (let i = 0; i < planilhaIds.length; i += 80) {
-      const fatia = planilhaIds.slice(i, i + 80)
-      const { data: planilhas, error: leituraPlanilha } = await client
-        .from('pedido_planilha_envio')
-        .select('pedido_id')
-        .eq('tenant_id', tenantId)
-        .in('pedido_id', fatia)
-      if (leituraPlanilha) throw new Error(leituraPlanilha.message)
-      for (const row of planilhas ?? []) presentes.add(String(row.pedido_id))
-    }
-    if (planilhaIds.some((id) => !presentes.has(id))) {
-      throw new Error('Planilha enviada não gravada no servidor.')
+  const changedEnvio: Array<{ key: string; sig: string; id: string; row: PedidoPlanilhaEnvioState }> =
+    []
+  for (const [pedidoId, state] of Object.entries(escopo.planilhas)) {
+    if (!state) continue
+    const key = `${tenantId}:e:${pedidoId}`
+    const sig = jsonSignature(state)
+    if (fullResync || confirmedRowSigs.get(key) !== sig) {
+      changedEnvio.push({ key, sig, id: pedidoId, row: state })
     }
   }
-  guard.commit()
+  if (changedPedidos.length === 0 && changedEnvio.length === 0) {
+    if (fullResync) lastFullPedidosSyncAt = Date.now()
+    return
+  }
+
+  try {
+    // Gravação condicional por rev (conflito => merge + nova tentativa; ver rowRevSync).
+    const pedidosOut = await saveRowsWithRev(
+      tenantId,
+      'pedidos',
+      changedPedidos.map((item) => ({ id: item.row.id, data: item.row })),
+    )
+    if (pedidosOut.unsupported) {
+      await dualWritePedidosLegacy(tenantId, changedPedidos, changedEnvio, fullResync)
+      return
+    }
+    const envioOut = await saveRowsWithRev(
+      tenantId,
+      'pedido_planilha_envio',
+      changedEnvio.map((item) => ({ id: item.id, data: item.row })),
+    )
+    if (envioOut.unsupported) {
+      await dualWritePedidosLegacy(tenantId, changedPedidos, changedEnvio, fullResync)
+      return
+    }
+
+    const confirmRows = (
+      items: Array<{ key: string; sig: string }>,
+      ids: string[],
+      out: typeof pedidosOut,
+    ) => {
+      items.forEach((item, index) => {
+        if (!out.confirmed.has(ids[index])) return
+        // Adotada/mesclada: o estado local passa a ser a versão final (assinatura própria).
+        confirmedRowSigs.set(
+          item.key,
+          out.merged.has(ids[index]) ? jsonSignature(out.confirmed.get(ids[index])) : item.sig,
+        )
+      })
+    }
+    confirmRows(changedPedidos, changedPedidos.map((i) => i.row.id), pedidosOut)
+    confirmRows(changedEnvio, changedEnvio.map((i) => i.id), envioOut)
+
+    if (pedidosOut.merged.size > 0 || envioOut.merged.size > 0) {
+      const { applyMergedRows } = await import('@/data/persistence/normalized/mergedRowsApply')
+      await applyMergedRows('pedidos', pedidosOut.merged)
+      await applyMergedRows('pedido_planilha_envio', envioOut.merged)
+    }
+
+    const failed = [...pedidosOut.failed.values(), ...envioOut.failed.values()]
+    if (failed.length > 0) {
+      console.warn('[AcompOPMS] dual-write pedidos:', failed[0].message)
+      if (failed.some((f) => f.conflict)) markSyncConflict('pedidos', failed[0].message)
+      throw new Error(failed[0].message || 'O servidor recusou a gravação do pedido.')
+    }
+    clearSyncConflict('pedidos')
+    if (fullResync) lastFullPedidosSyncAt = Date.now()
+    markDomainWritten('pedidos')
+  } catch (error) {
+    console.warn('[AcompOPMS] dual-write pedidos indisponível:', error)
+    throw error
+  }
 }
 
+/** Servidor sem a migration de rev: upsert sem condição (RPC antiga). */
+async function dualWritePedidosLegacy(
+  tenantId: string,
+  changedPedidos: Array<{ key: string; sig: string; row: Pedido }>,
+  changedEnvio: Array<{ key: string; sig: string; id: string; row: PedidoPlanilhaEnvioState }>,
+  fullResync: boolean,
+): Promise<void> {
+  const client = getSupabaseClient()
+  const batches = Math.max(
+    Math.ceil(changedPedidos.length / PEDIDOS_BATCH),
+    Math.ceil(changedEnvio.length / PEDIDOS_BATCH),
+  )
+  for (let i = 0; i < batches; i += 1) {
+    const pedidos = changedPedidos.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
+    const envio = changedEnvio.slice(i * PEDIDOS_BATCH, (i + 1) * PEDIDOS_BATCH)
+    const { error } = await client.rpc('sync_pedidos_from_appdata', {
+      p_tenant_id: tenantId,
+      p_pedidos: pedidos.map((item) => item.row),
+      p_planilha_envio: Object.fromEntries(envio.map((item) => [item.id, item.row])),
+    })
+    if (error) {
+      throw new Error(error.message || 'O servidor recusou a gravação do pedido.')
+    }
+    for (const item of [...pedidos, ...envio]) confirmedRowSigs.set(item.key, item.sig)
+  }
+  if (fullResync) lastFullPedidosSyncAt = Date.now()
+  markDomainWritten('pedidos')
+}
 /** Confere se a planilha enviada do pedido já está no servidor. */
 export async function planilhaEnvioEstaNoServidor(pedidoId: string): Promise<boolean> {
   const tenantId = getTenantId()
@@ -230,18 +320,21 @@ export async function mergePedidosFromNormalized(data: AppData): Promise<AppData
   if (!tenantId) return data
 
   try {
-    const client = getSupabaseClient()
+    // Paginado: o servidor limita a resposta a `max_rows` (padrão 1000) e truncaria em silêncio.
+    // Cada linha lida registra `rev` + dados (base das gravações condicionais).
     const [pedidosRes, planilhaRes] = await Promise.all([
-      client.from('pedidos').select('id, data').eq('tenant_id', tenantId),
-      client.from('pedido_planilha_envio').select('pedido_id, data').eq('tenant_id', tenantId),
+      fetchRowsWithRev<{ id: string; data: unknown }>('pedidos', 'id', tenantId),
+      fetchRowsWithRev<{ pedido_id: string; data: unknown }>(
+        'pedido_planilha_envio',
+        'pedido_id',
+        tenantId,
+      ),
     ])
-
     if (pedidosRes.error) {
-      console.warn('[AcompOPMS] read pedidos:', pedidosRes.error.message)
+      console.warn('[AcompOPMS] read pedidos:', pedidosRes.error)
       return data
     }
-
-    const pedidos = (pedidosRes.data ?? [])
+    const pedidos = pedidosRes.rows
       .map((row) => row.data as Pedido)
       .filter((p) => p && typeof p.id === 'string')
 
@@ -254,7 +347,7 @@ export async function mergePedidosFromNormalized(data: AppData): Promise<AppData
       ...(data.pedidoPlanilhaEnvio ?? {}),
     }
     if (!planilhaRes.error) {
-      for (const row of planilhaRes.data ?? []) {
+      for (const row of planilhaRes.rows) {
         const pedidoId = String(row.pedido_id)
         pedidoPlanilhaEnvio[pedidoId] = row.data as PedidoPlanilhaEnvioState
       }

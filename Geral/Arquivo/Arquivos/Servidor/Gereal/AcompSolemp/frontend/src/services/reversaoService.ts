@@ -17,7 +17,6 @@ export const reversaoService = {
   },
 
   async marcarCiente(reversaoId: string, _gestorId: string, gestorNome: string): Promise<void> {
-    await delay(null, 300)
     const data = loadAppData()
     const rev = data.reversoes?.find((r) => r.id === reversaoId)
     if (!rev) throw new Error('Reversão não encontrada')
@@ -51,7 +50,6 @@ export const reversaoService = {
     gestorNome: string,
     resposta: string,
   ): Promise<void> {
-    await delay(null, 300)
     const data = loadAppData()
     const rev = data.reversoes?.find((r) => r.id === reversaoId)
     if (!rev) throw new Error('Reversão não encontrada')

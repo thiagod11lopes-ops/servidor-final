@@ -84,6 +84,81 @@ function LazyPage({ children }: { children: React.ReactNode }) {
   )
 }
 
+/** Rotas de cada portal: a mesma definição serve o portal real e o demo (`/gestor/demo/<portal>`). */
+function gestorPortalRoutes(base: string) {
+  return (
+    <>
+      <Route path={base} element={<Navigate to={`${base}/dashboard`} replace />} />
+      <Route path={`${base}/dashboard`} element={<LazyPage><DashboardPage /></LazyPage>} />
+      <Route path={`${base}/processos`} element={<LazyPage><ProcessosPage /></LazyPage>} />
+      <Route path={`${base}/processos/:id`} element={<LazyPage><ProcessoDetailPage /></LazyPage>} />
+      <Route path={`${base}/cadastros`} element={<LazyPage><CadastrosPage /></LazyPage>} />
+      <Route path={`${base}/workflow`} element={<Navigate to={`${base}/dashboard`} replace />} />
+      <Route path={`${base}/relatorios`} element={<LazyPage><RelatoriosPage /></LazyPage>} />
+      <Route path={`${base}/configuracao`} element={<LazyPage><ConfiguracaoPage /></LazyPage>} />
+      <Route path={`${base}/reversoes`} element={<LazyPage><GestorReversoesPage /></LazyPage>} />
+      <Route path={`${base}/timeline`} element={<LazyPage><GestorTimelinesPage /></LazyPage>} />
+      <Route path={`${base}/timeline/:id`} element={<LazyPage><GestorTimelineDetailPage /></LazyPage>} />
+      <Route path={`${base}/arquivados`} element={<LazyPage><GestorArquivadosPage /></LazyPage>} />
+      <Route path={`${base}/prazos`} element={<LazyPage><ConfigurarPrazosPage /></LazyPage>} />
+      <Route path={`${base}/balanco`} element={<LazyPage><GestorBalancoPage /></LazyPage>} />
+      <Route path={`${base}/bate-papo`} element={<LazyPage><ChatPage /></LazyPage>} />
+    </>
+  )
+}
+
+function clinicaPortalRoutes(base: string, indexRedirect: boolean) {
+  return (
+    <>
+      {indexRedirect ? (
+        <Route path={base} element={<Navigate to={`${base}/dashboard`} replace />} />
+      ) : null}
+      <Route path={`${base}/dashboard`} element={<LazyPage><ClinicaDashboardPage /></LazyPage>} />
+      <Route path={`${base}/planilhas`} element={<LazyPage><ClinicaNovoPedidoPage /></LazyPage>} />
+      <Route path={`${base}/timelines`} element={<LazyPage><ClinicaTimelinePage /></LazyPage>} />
+      <Route path={`${base}/pedidos`} element={<LazyPage><ClinicaPedidosPage /></LazyPage>} />
+      <Route path={`${base}/pedidos/novo`} element={<LazyPage><ClinicaNovoPedidoPage /></LazyPage>} />
+      <Route path={`${base}/balanco`} element={<LazyPage><ClinicaBalancoGeralPage /></LazyPage>} />
+      <Route path={`${base}/timeline/:id`} element={<LazyPage><ClinicaTimelineDetailPage /></LazyPage>} />
+      <Route path={`${base}/pedidos/:id`} element={<LazyPage><ClinicaPedidoDetailPage /></LazyPage>} />
+      <Route path={`${base}/bate-papo`} element={<LazyPage><ChatPage /></LazyPage>} />
+    </>
+  )
+}
+
+function ordenadorPortalRoutes(base: string, indexRedirect: boolean) {
+  return (
+    <>
+      {indexRedirect ? (
+        <Route path={base} element={<Navigate to={`${base}/timelines`} replace />} />
+      ) : null}
+      <Route path={`${base}/dashboard`} element={<LazyPage><DashboardPage /></LazyPage>} />
+      <Route path={`${base}/timelines`} element={<LazyPage><OrdenadorTimelinesPage /></LazyPage>} />
+      <Route path={`${base}/timelines/:id`} element={<LazyPage><OrdenadorTimelineDetailPage /></LazyPage>} />
+      <Route path={`${base}/balanco`} element={<LazyPage><GestorBalancoPage /></LazyPage>} />
+      <Route path={`${base}/arquivados`} element={<LazyPage><OrdenadorArquivadosPage /></LazyPage>} />
+      <Route path={`${base}/bate-papo`} element={<LazyPage><ChatPage /></LazyPage>} />
+    </>
+  )
+}
+
+function financeiroPortalRoutes(base: string, indexRedirect: boolean) {
+  return (
+    <>
+      {indexRedirect ? (
+        <Route path={base} element={<Navigate to={`${base}/pagamentos`} replace />} />
+      ) : null}
+      <Route path={`${base}/dashboard`} element={<LazyPage><DashboardPage /></LazyPage>} />
+      <Route path={`${base}/pagamentos`} element={<LazyPage><FinanceiroPagamentosPage /></LazyPage>} />
+      <Route path={`${base}/pagamentos/:id`} element={<LazyPage><FinanceiroPagamentoDetailPage /></LazyPage>} />
+      <Route path={`${base}/aguardando-empenho`} element={<LazyPage><FinanceiroAguardandoEmpenhoPage /></LazyPage>} />
+      <Route path={`${base}/balanco`} element={<LazyPage><GestorBalancoPage /></LazyPage>} />
+      <Route path={`${base}/arquivados`} element={<LazyPage><FinanceiroArquivadosPage /></LazyPage>} />
+      <Route path={`${base}/bate-papo`} element={<LazyPage><ChatPage /></LazyPage>} />
+    </>
+  )
+}
+
 export function AppRoutes() {
   const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || undefined
 
@@ -140,26 +215,12 @@ export function AppRoutes() {
             </GestorProtectedRoute>
           }
         >
-          <Route path="/gestor" element={<Navigate to="/gestor/dashboard" replace />} />
-          <Route path="/gestor/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
-          <Route path="/gestor/processos" element={<LazyPage><ProcessosPage /></LazyPage>} />
-          <Route path="/gestor/processos/:id" element={<LazyPage><ProcessoDetailPage /></LazyPage>} />
-          <Route path="/gestor/cadastros" element={<LazyPage><CadastrosPage /></LazyPage>} />
-          <Route path="/gestor/workflow" element={<Navigate to="/gestor/dashboard" replace />} />
-          <Route path="/gestor/relatorios" element={<LazyPage><RelatoriosPage /></LazyPage>} />
-          <Route path="/gestor/configuracao" element={<LazyPage><ConfiguracaoPage /></LazyPage>} />
+          {gestorPortalRoutes('/gestor')}
           <Route path="/gestor/servidor" element={<LazyPage><GestorServidorPage /></LazyPage>} />
-          <Route path="/gestor/reversoes" element={<LazyPage><GestorReversoesPage /></LazyPage>} />
-          <Route path="/gestor/timeline" element={<LazyPage><GestorTimelinesPage /></LazyPage>} />
-          <Route path="/gestor/timeline/:id" element={<LazyPage><GestorTimelineDetailPage /></LazyPage>} />
-          <Route path="/gestor/arquivados" element={<LazyPage><GestorArquivadosPage /></LazyPage>} />
           <Route
             path="/gestor/emails-cadastrados"
             element={<Navigate to="/gestor/dashboard" replace />}
           />
-          <Route path="/gestor/prazos" element={<LazyPage><ConfigurarPrazosPage /></LazyPage>} />
-          <Route path="/gestor/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
-          <Route path="/gestor/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
         </Route>
 
         <Route path="/gestor/demo" element={<Navigate to="/" replace />} />
@@ -175,16 +236,7 @@ export function AppRoutes() {
             </ClinicaProtectedRoute>
           }
         >
-          <Route path="/clinica" element={<Navigate to="/clinica/dashboard" replace />} />
-          <Route path="/clinica/dashboard" element={<LazyPage><ClinicaDashboardPage /></LazyPage>} />
-          <Route path="/clinica/planilhas" element={<LazyPage><ClinicaNovoPedidoPage /></LazyPage>} />
-          <Route path="/clinica/timelines" element={<LazyPage><ClinicaTimelinePage /></LazyPage>} />
-          <Route path="/clinica/pedidos" element={<LazyPage><ClinicaPedidosPage /></LazyPage>} />
-          <Route path="/clinica/pedidos/novo" element={<LazyPage><ClinicaNovoPedidoPage /></LazyPage>} />
-          <Route path="/clinica/balanco" element={<LazyPage><ClinicaBalancoGeralPage /></LazyPage>} />
-          <Route path="/clinica/timeline/:id" element={<LazyPage><ClinicaTimelineDetailPage /></LazyPage>} />
-          <Route path="/clinica/pedidos/:id" element={<LazyPage><ClinicaPedidoDetailPage /></LazyPage>} />
-          <Route path="/clinica/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
+          {clinicaPortalRoutes('/clinica', true)}
         </Route>
 
         {/* Portal do Ordenador de Despesa */}
@@ -197,13 +249,7 @@ export function AppRoutes() {
             </OrdenadorProtectedRoute>
           }
         >
-          <Route path="/ordenador" element={<Navigate to="/ordenador/timelines" replace />} />
-          <Route path="/ordenador/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
-          <Route path="/ordenador/timelines" element={<LazyPage><OrdenadorTimelinesPage /></LazyPage>} />
-          <Route path="/ordenador/timelines/:id" element={<LazyPage><OrdenadorTimelineDetailPage /></LazyPage>} />
-          <Route path="/ordenador/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
-          <Route path="/ordenador/arquivados" element={<LazyPage><OrdenadorArquivadosPage /></LazyPage>} />
-          <Route path="/ordenador/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
+          {ordenadorPortalRoutes('/ordenador', true)}
         </Route>
 
         {/* Portal do Financeiro */}
@@ -216,14 +262,7 @@ export function AppRoutes() {
             </FinanceiroProtectedRoute>
           }
         >
-          <Route path="/financeiro" element={<Navigate to="/financeiro/pagamentos" replace />} />
-          <Route path="/financeiro/dashboard" element={<LazyPage><DashboardPage /></LazyPage>} />
-          <Route path="/financeiro/pagamentos" element={<LazyPage><FinanceiroPagamentosPage /></LazyPage>} />
-          <Route path="/financeiro/pagamentos/:id" element={<LazyPage><FinanceiroPagamentoDetailPage /></LazyPage>} />
-          <Route path="/financeiro/aguardando-empenho" element={<LazyPage><FinanceiroAguardandoEmpenhoPage /></LazyPage>} />
-          <Route path="/financeiro/balanco" element={<LazyPage><GestorBalancoPage /></LazyPage>} />
-          <Route path="/financeiro/arquivados" element={<LazyPage><FinanceiroArquivadosPage /></LazyPage>} />
-          <Route path="/financeiro/bate-papo" element={<LazyPage><ChatPage /></LazyPage>} />
+          {financeiroPortalRoutes('/financeiro', true)}
         </Route>
 
         {/* Rotas legadas */}

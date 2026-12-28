@@ -3,17 +3,28 @@ import { ordenadorService } from '@/services/ordenadorService'
 import { useOrdenadorAuth } from '@/contexts/AuthContext'
 import type { DestinoDevolucaoPlanilha } from '@/utils/devolverPlanilha'
 
+/** Rede de segurança: o mecanismo principal é realtime + invalidação por evento. */
+export const ORDENADOR_SAFETY_POLL_MS = 60_000
+
+/**
+ * Opções ÚNICAS da lista do Ordenador — usadas por `useOrdenadorPedidos` e por
+ * `useContagemPendenciasSetores` (mesma query key ⇒ um só cálculo/ciclo de polling).
+ */
+export function ordenadorPedidosQueryOptions(userId: string | undefined) {
+  return {
+    queryKey: ['ordenador-pedidos', userId] as const,
+    queryFn: () => ordenadorService.listTimelines(userId!),
+    enabled: Boolean(userId),
+    staleTime: 30_000,
+    refetchOnMount: false as const,
+    refetchOnWindowFocus: false as const,
+    refetchInterval: ORDENADOR_SAFETY_POLL_MS,
+  }
+}
+
 export function useOrdenadorPedidos() {
   const { user } = useOrdenadorAuth()
-  return useQuery({
-    queryKey: ['ordenador-pedidos', user?.id],
-    queryFn: () => ordenadorService.listTimelines(user!.id),
-    enabled: Boolean(user?.id),
-    staleTime: 5_000,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 12_000,
-  })
+  return useQuery(ordenadorPedidosQueryOptions(user?.id))
 }
 
 export function useOrdenadorPedido(id: string) {
@@ -22,10 +33,11 @@ export function useOrdenadorPedido(id: string) {
     queryKey: ['ordenador-pedido', id, user?.id],
     queryFn: () => ordenadorService.getById(id, user!.id),
     enabled: Boolean(id && user?.id),
-    staleTime: 5_000,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 12_000,
+    staleTime: 30_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    // Sem polling próprio: a lista já faz a verificação periódica e o evento invalida o detalhe.
+    refetchInterval: false,
   })
 }
 

@@ -1,14 +1,15 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import {
   deserializeAppData,
   loadAppDataFromSupabase,
   saveAppDataToSupabase,
 } from '@/data/persistence/supabaseAppDataPersistence'
-import { APP_DATA_SEED_VERSION } from '@/data/persistence/types'
+import { APP_DATA_SEED_VERSION, createAppDataSnapshot } from '@/data/persistence/types'
 import type { AppData } from '@/types'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
 import { resetPlanilhasWriteGuards } from '@/data/persistence/normalized/domainSync'
+import { noteAppStateRev } from '@/data/persistence/appStateRev'
 
 let syncTimer: ReturnType<typeof setTimeout> | null = null
 let pendingData: AppData | null = null
@@ -23,7 +24,17 @@ let latestScheduleSeq = 0
 /** Invalida uploads em voo (ex.: seed fictício) para o restore real prevalecer. */
 let writeEpoch = 0
 
-function isFictionalDashboardSeedActive(): boolean {
+/** Maior `updated_at` do app_state já aplicado localmente (ms) — base do "algo mudou?" barato. */
+let lastRemoteSeenMs = 0
+let lastRemoteProbeAtMs = 0
+
+export function noteRemoteAppStateSeen(updatedAtMs: number): void {
+  if (Number.isFinite(updatedAtMs) && updatedAtMs > lastRemoteSeenMs) {
+    lastRemoteSeenMs = updatedAtMs
+  }
+}
+
+export function isFictionalDashboardSeedActive(): boolean {
   return false
 }
 
@@ -85,12 +96,13 @@ export function invalidateSupabaseAppDataSyncGeneration(): void {
 export async function hydrateLocalCacheFromSupabase(
   apply: (data: AppData) => void,
 ): Promise<boolean> {
-  if (!useCloudAppDataSync()) return false
+  if (!isCloudAppDataSync()) return false
   const tenantId = getTenantId()
   if (!tenantId) return false
 
   const snapshot = await loadAppDataFromSupabase(tenantId)
   if (!snapshot) return false
+  noteRemoteAppStateSeen(Date.parse(snapshot.updatedAt))
 
   const { hydrateAppDataFromCloudSnapshot } = await import(
     '@/data/persistence/normalized/hydrateNormalized'
@@ -112,10 +124,52 @@ export async function hydrateLocalCacheFromSupabase(
 export async function refreshAppDataFromCloud(): Promise<AppData | null> {
   const snapshot = await loadAppDataFromSupabase()
   if (!snapshot) return null
+  noteRemoteAppStateSeen(Date.parse(snapshot.updatedAt))
   const { hydrateAppDataFromCloudSnapshot } = await import(
     '@/data/persistence/normalized/hydrateNormalized'
   )
   return hydrateAppDataFromCloudSnapshot(snapshot)
+}
+
+/**
+ * Rede de segurança barata (substitui o recarregamento completo periódico): consulta só o
+ * `updated_at` do app_state e baixa/hidrata tudo apenas se outra estação gravou algo que ainda
+ * não foi aplicado aqui (realtime é o mecanismo principal). Limitado a 1 consulta por `minIntervalMs`.
+ * Resolve `true` quando recarregou.
+ */
+export async function refreshAppDataIfRemoteChanged(minIntervalMs = 15_000): Promise<boolean> {
+  if (!isCloudAppDataSync() || isFictionalDashboardSeedActive()) return false
+  const now = Date.now()
+  if (now - lastRemoteProbeAtMs < minIntervalMs) return false
+  lastRemoteProbeAtMs = now
+  if (isLocalAppDataSyncInFlight()) return false
+  const tenantId = getTenantId()
+  if (!tenantId) return false
+
+  try {
+    const { data, error } = await getSupabaseClient()
+      .from('app_state')
+      .select('updated_at')
+      .eq('tenant_id', tenantId)
+      .maybeSingle()
+    if (error || !data?.updated_at) return false
+    const remoteMs = Date.parse(String(data.updated_at))
+    if (!Number.isFinite(remoteMs) || remoteMs <= lastRemoteSeenMs) return false
+    // Eco da nossa própria gravação (ou mais antigo): já está em memória.
+    const localMark = Math.max(lastLocalFlushAtMs, lastLocalMutationAtMs)
+    if (localMark && remoteMs <= localMark + 2_000) {
+      noteRemoteAppStateSeen(remoteMs)
+      return false
+    }
+
+    const remote = await refreshAppDataFromCloud()
+    if (!remote) return false
+    const { applyRemoteAppData } = await import('@/mocks/seed')
+    applyRemoteAppData(remote)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -126,9 +180,8 @@ export function scheduleSupabaseAppDataSync(
   data: AppData,
   version: string = APP_DATA_SEED_VERSION,
   scheduleSeq?: number,
-  adiarCopia = false,
 ): void {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   // Seed fictício do dashboard nunca sobe para o Supabase.
   if (isFictionalDashboardSeedActive()) return
 
@@ -136,17 +189,9 @@ export function scheduleSupabaseAppDataSync(
   if (seq < latestScheduleSeq) return
   latestScheduleSeq = seq
   lastLocalMutationAtMs = Date.now()
-  // A planilha substitui objetos no cache; a cópia isolada é feita somente no envio.
-  if (adiarCopia) {
-    pendingData = data
-  } else {
-    // Clone profundo: evita que mutações/strip no cache alterem o snapshot pendente.
-    try {
-      pendingData = JSON.parse(JSON.stringify(data)) as AppData
-    } catch {
-      pendingData = data
-    }
-  }
+  // Sem novo clone: `saveAppData` já entrega uma cópia isolada (única clonagem por mutação) e o
+  // cache/uploads só a substituem, nunca a alteram no lugar.
+  pendingData = data
   pendingVersion = version
   if (syncTimer) clearTimeout(syncTimer)
   // 400 ms: edições seguidas (planilha) viram um único upload; fluxos críticos chamam flush direto.
@@ -157,7 +202,7 @@ export function scheduleSupabaseAppDataSync(
 }
 
 export async function flushSupabaseAppDataSync(): Promise<void> {
-  if (!useCloudAppDataSync()) return
+  if (!isCloudAppDataSync()) return
   if (isFictionalDashboardSeedActive()) {
     pendingData = null
     if (syncTimer) {
@@ -196,9 +241,8 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
   // saveAppData agenda o sync via import() dinâmico — se flush rodar antes,
   // pendingData ainda é null e a gravação na nuvem era ignorada (1º cadastro sumia).
   if (!pendingData) {
-    const { loadAppData, peekAppDataCache } = await import('@/mocks/seed')
-    // A cópia isolada é feita abaixo, na borda do upload.
-    pendingData = peekAppDataCache() ?? loadAppData()
+    const { loadAppData } = await import('@/mocks/seed')
+    pendingData = loadAppData() // já devolve uma cópia isolada
     pendingVersion = APP_DATA_SEED_VERSION
   }
 
@@ -207,13 +251,8 @@ export async function flushSupabaseAppDataSync(): Promise<void> {
   pendingData = null
   const epoch = writeEpoch
 
-  // Segundo clone na borda do upload (strip faz shallow copy de planilhasLivres).
-  let dataToSave = data
-  try {
-    dataToSave = JSON.parse(JSON.stringify(data)) as AppData
-  } catch {
-    dataToSave = data
-  }
+  // O caminho de upload (strip/omitEmpty/merge) só faz cópias rasas e nunca altera `data`.
+  const dataToSave = data
 
   // Proteção: não sobrescrever restore/servidor rico com memória oca do navegador.
   try {
@@ -289,10 +328,38 @@ export async function flushSupabaseAppDataSyncWithRetry(
  * Escuta alterações de `app_state` no Supabase e aplica o payload remoto.
  * Necessário para que outro usuário (ex.: ordenador) veja envio/devolução na hora.
  */
+/** Dica gravada pelo escritor no blob: o que mudou na gravação (ver saveAppDataToSupabase). */
+export interface AppStateSyncMeta {
+  writer: string
+  seq: number
+  domains: string[]
+}
+
+function readSyncMeta(rawPayload: unknown): AppStateSyncMeta | null {
+  try {
+    const obj =
+      typeof rawPayload === 'string'
+        ? (JSON.parse(rawPayload) as { syncMeta?: Partial<AppStateSyncMeta> })
+        : (rawPayload as { syncMeta?: Partial<AppStateSyncMeta> })
+    const meta = obj?.syncMeta
+    if (
+      meta &&
+      typeof meta.writer === 'string' &&
+      typeof meta.seq === 'number' &&
+      Array.isArray(meta.domains)
+    ) {
+      return { writer: meta.writer, seq: meta.seq, domains: meta.domains.map(String) }
+    }
+  } catch {
+    // sem dica: hidratação completa
+  }
+  return null
+}
+
 export function subscribeAppStateRealtime(
-  onRemote: (data: AppData, updatedAtMs: number) => void,
+  onRemote: (data: AppData, updatedAtMs: number, meta: AppStateSyncMeta | null) => void,
 ): () => void {
-  if (!useCloudAppDataSync()) return () => undefined
+  if (!isCloudAppDataSync()) return () => undefined
   const tenantId = getTenantId()
   if (!tenantId) return () => undefined
 
@@ -312,19 +379,18 @@ export function subscribeAppStateRealtime(
           payload?: unknown
           version?: string
           updated_at?: string
+          rev?: unknown
         } | null
         if (!row?.payload) return
         try {
           const updatedAt = row.updated_at ?? new Date().toISOString()
           const updatedAtMs = Date.parse(updatedAt)
-          const snapshot = {
-            version: row.version ?? APP_DATA_SEED_VERSION,
-            payload:
-              typeof row.payload === 'string'
-                ? row.payload
-                : JSON.stringify(row.payload),
+          // Payload já vem como objeto do realtime: sem re-serializar para parsear de novo.
+          const snapshot = createAppDataSnapshot(
+            row.version ?? APP_DATA_SEED_VERSION,
+            row.payload,
             updatedAt,
-          }
+          )
           const remoteData = deserializeAppData(snapshot)
           // Wipe/restore global do Dashboard: nunca ignorar por janela de mutação local.
           const authority =
@@ -334,7 +400,10 @@ export function subscribeAppStateRealtime(
           const wipeId = String(authority?.systemWipeId || '').trim()
           const restoreId = String(authority?.systemRestoreId || '').trim()
           if (!wipeId && !restoreId && shouldIgnoreRemoteAppData(updatedAtMs)) return
-          onRemote(remoteData, updatedAtMs)
+          noteRemoteAppStateSeen(updatedAtMs)
+          // Remoto aplicado: a versão (rev) e o payload viram a base da próxima gravação condicional.
+          noteAppStateRev(row.rev, row.payload)
+          onRemote(remoteData, updatedAtMs, readSyncMeta(row.payload))
         } catch (error) {
           console.warn('[AcompOPMS] Falha ao aplicar app_state remoto', error)
         }

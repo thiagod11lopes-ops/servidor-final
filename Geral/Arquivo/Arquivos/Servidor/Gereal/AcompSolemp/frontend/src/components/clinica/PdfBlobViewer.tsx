@@ -1,9 +1,19 @@
 import { Box, CircularProgress, Typography } from '@mui/material'
 import { useEffect, useRef, useState } from 'react'
-import * as pdfjs from 'pdfjs-dist'
-import pdfWorkerSrc from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import type { PDFDocumentLoadingTask } from 'pdfjs-dist'
 
-pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerSrc
+/** pdf.js (e o worker) só é baixado quando um PDF é realmente aberto. */
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null
+function loadPdfjs(): Promise<typeof import('pdfjs-dist')> {
+  pdfjsPromise ??= Promise.all([
+    import('pdfjs-dist'),
+    import('pdfjs-dist/build/pdf.worker.min.mjs?url'),
+  ]).then(([pdfjs, worker]) => {
+    pdfjs.GlobalWorkerOptions.workerSrc = worker.default
+    return pdfjs
+  })
+  return pdfjsPromise
+}
 
 interface PdfBlobViewerProps {
   /** Blob do PDF com type application/pdf (preferencial). */
@@ -23,7 +33,7 @@ export function PdfBlobViewer({ blob, fileName }: PdfBlobViewerProps) {
 
   useEffect(() => {
     let cancelled = false
-    let loadingTask: pdfjs.PDFDocumentLoadingTask | null = null
+    let loadingTask: PDFDocumentLoadingTask | null = null
     const host = hostRef.current
     if (!host) return
 
@@ -35,6 +45,8 @@ export function PdfBlobViewer({ blob, fileName }: PdfBlobViewerProps) {
     void (async () => {
       try {
         const data = new Uint8Array(await blob.arrayBuffer())
+        if (cancelled) return
+        const pdfjs = await loadPdfjs()
         if (cancelled) return
         loadingTask = pdfjs.getDocument({ data, useSystemFonts: true })
         const pdf = await loadingTask.promise

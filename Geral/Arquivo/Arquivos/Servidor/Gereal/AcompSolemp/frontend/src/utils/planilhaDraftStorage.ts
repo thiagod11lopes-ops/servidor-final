@@ -1,4 +1,4 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import type { ImhCabecalho, ImhLinha } from '@/utils/imhPlanilhaTemplate'
 
 export type PlanilhaDraftType = 'imh' | 'material'
@@ -28,7 +28,7 @@ export function loadPlanilhaDraft(
   type: PlanilhaDraftType,
   rowIds: string[],
 ): PlanilhaDraft | null {
-  if (useCloudAppDataSync()) return null
+  if (isCloudAppDataSync()) return null
   if (rowIds.length === 0) return null
   try {
     const raw = localStorage.getItem(draftKey(type, rowIds))
@@ -51,7 +51,7 @@ export function savePlanilhaDraft(
   linhas: ImhLinha[],
 ): string {
   const savedAt = new Date().toISOString()
-  if (useCloudAppDataSync()) return savedAt
+  if (isCloudAppDataSync()) return savedAt
   const draft: PlanilhaDraft = { cabecalho, linhas, rowIds: [...rowIds].sort(), savedAt }
   localStorage.setItem(draftKey(type, rowIds), JSON.stringify(draft))
   return savedAt

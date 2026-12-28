@@ -20,9 +20,24 @@ jobs:
           cache: npm
           cache-dependency-path: ${{ env.APP_DIR }}/frontend/package-lock.json
 
-      - name: Install and build
+      - name: Install
         working-directory: ${{ env.APP_DIR }}/frontend
-        run: |
-          npm ci
-          # Mesmo critério do Deploy Pages: build de produção via Vite.
-          npx vite build
+        run: npm ci
+
+      - name: Type-check (tsc)
+        working-directory: ${{ env.APP_DIR }}/frontend
+        # tsconfig.json raiz só tem "references"; o código do app está em tsconfig.app.json.
+        run: npx tsc --noEmit -p tsconfig.app.json
+
+      - name: Lint (oxlint)
+        working-directory: ${{ env.APP_DIR }}/frontend
+        run: npx oxlint
+
+      - name: Testes (vitest)
+        working-directory: ${{ env.APP_DIR }}/frontend
+        run: npx vitest run
+
+      - name: Build (vite)
+        working-directory: ${{ env.APP_DIR }}/frontend
+        # Mesmo critério do Deploy Pages: build de produção via Vite.
+        run: npx vite build

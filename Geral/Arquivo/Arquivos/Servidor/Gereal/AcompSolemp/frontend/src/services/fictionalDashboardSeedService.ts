@@ -10,7 +10,7 @@ import type {
   Solemp,
   WorkflowEtapa,
 } from '@/types'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import {
   loadAppData,
   replaceAppDataCache,
@@ -745,7 +745,7 @@ export async function deactivateFictionalDashboardSeed(): Promise<void> {
     // Mesmo sem flag, remove resíduos e limpa a aba Demonstração.
     const cleaned = stripFictionalSeedArtifacts(loadAppData())
     replaceAppDataCache(cleaned)
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
     await wipeDemoAppDataStore()
@@ -771,7 +771,7 @@ export async function deactivateFictionalDashboardSeed(): Promise<void> {
   replaceAppDataCache(stripFictionalSeedArtifacts(restored))
 
   // Garante que a nuvem volte ao snapshot real (sobrescreve flush fictício antigo).
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     await flushSupabaseAppDataSync()
   }
 

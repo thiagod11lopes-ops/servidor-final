@@ -26,7 +26,7 @@ import {
 } from '@/storage/indexedDb'
 import {
   isDemoDataSession,
-  useCloudAppDataSync,
+  isCloudAppDataSync,
   usesIndexedDbAppData,
 } from '@/config/dataSource'
 import { normalizeUserPerfis } from '@/utils/userPerfis'
@@ -40,10 +40,10 @@ import { env } from '@/config/env'
 import { isMarinhaEmail } from '@/utils/email'
 import {
   clearAllPlanilhasLivresBackups,
-  pickRicherPlanilhasState,
   readAllPlanilhasLivresBackups,
   readPlanilhasLivresBackup,
 } from '@/utils/planilhasLivresBackup'
+import { pickNewestPlanilhasState } from '@/utils/planilhasLivresVersion'
 import { clearAllPlanilhaDrafts } from '@/utils/planilhaDraftStorage'
 import {
   invalidateSupabaseAppDataSyncGeneration,
@@ -459,7 +459,7 @@ export function generateSeedData(): AppData {
  * O seed local/demo continua em generateSeedData().
  */
 function stripDemoConfeccaoFromCloudTenant(data: AppData): boolean {
-  if (!useCloudAppDataSync() || !data.tenantMeta) return false
+  if (!isCloudAppDataSync() || !data.tenantMeta) return false
   const before = data.usuarios.length
   data.usuarios = (data.usuarios ?? []).filter((user) => {
     if (user.id !== USUARIO_CONFECCAO_SOLEMP_ID) return true
@@ -480,7 +480,7 @@ function stripDemoConfeccaoFromCloudTenant(data: AppData): boolean {
  * Evita duplicata no bate-papo da clínica (seed + cadastro HNMD/Auth).
  */
 function stripDemoGestorFromCloudTenant(data: AppData): boolean {
-  if (!useCloudAppDataSync() || !data.tenantMeta) return false
+  if (!isCloudAppDataSync() || !data.tenantMeta) return false
   const usuarios = data.usuarios ?? []
   const hasRealGestor = usuarios.some(
     (user) => user.ativo && user.perfil === 'GESTOR' && user.id !== 'user-gestor',
@@ -906,7 +906,7 @@ function migrateRemoveActiveTimelines(data: AppData): AppData {
   return data
 }
 
-function cloneData(data: AppData): AppData {
+function cloneData<T>(data: T): T {
   try {
     if (typeof structuredClone === 'function') {
       return structuredClone(data)
@@ -914,12 +914,12 @@ function cloneData(data: AppData): AppData {
   } catch {
     // fallback abaixo
   }
-  return JSON.parse(JSON.stringify(data)) as AppData
+  return JSON.parse(JSON.stringify(data)) as T
 }
 
 /** Carrega dados do IndexedDB (local/demo) ou cache em memória (Supabase) */
 export function initAppData(): AppData {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     if (appDataCache) return cloneData(appDataCache)
     const { data } = normalizeAppData(generateEmptyTenantData())
     appDataCache = data
@@ -1003,7 +1003,7 @@ export function loadAppDataParaPlanilha(clinicaId: string): AppData {
 
 /** Recarrega dados do IndexedDB ou cache em memória (Supabase) */
 export function reloadAppDataFromStorage(): AppData {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     return loadAppData()
   }
 
@@ -1034,7 +1034,7 @@ function persistAppData(
   options?: { silent?: boolean; somentePlanilha?: boolean; change?: AppDataChange },
 ): void {
   const change = options?.change
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     // Nunca sobe espelho oco para a nuvem (apaga restore do Dashboard).
     if (isHollowAppData(data)) {
       if (import.meta.env.DEV) {
@@ -1052,22 +1052,19 @@ function persistAppData(
     }
     // Schedule síncrono (sem import dinâmico): evita race em que um schedule
     // atrasado reenvia AppData velho e apaga cadastro acabado de criar.
-    if (options?.somentePlanilha) {
-      scheduleSupabaseAppDataSync(data, SEED_VERSION, ++persistScheduleSeq, true)
-    } else {
-      scheduleSupabaseAppDataSync(data, SEED_VERSION, ++persistScheduleSeq)
-    }
+    scheduleSupabaseAppDataSync(data, SEED_VERSION, ++persistScheduleSeq)
     // Espelho IndexedDB (cache) — SoT continua no Supabase.
     const cacheGeneration = getCloudCacheClearGeneration()
     void Promise.all([
       import('@/services/tenantService'),
       import('@/data/persistence/cloudAppDataCache'),
     ]).then(([{ getTenantId }, cache]) => {
-      if (options?.somentePlanilha && cacheGeneration !== getCloudCacheClearGeneration()) return
+      if (cacheGeneration !== getCloudCacheClearGeneration()) return
+      // Debounce: rajadas de edição gravam o espelho uma única vez (última versão).
       if (options?.somentePlanilha) {
         cache.scheduleCloudAppDataCache(getTenantId(), data)
       } else {
-        cache.writeCloudAppDataCache(getTenantId(), data)
+        cache.scheduleCloudAppDataCacheWrite(getTenantId(), data)
       }
     })
     // Notifica abas locais imediatamente; outras sessões entram via realtime.
@@ -1109,10 +1106,13 @@ const APP_DATA_TAB_ID =
     ? crypto.randomUUID()
     : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
-export interface AppDataChange {
-  tipo: 'planilha'
-  clinicaIds: string[]
+export interface AppDataChangeInfo {
+  changedFields?: string[]
 }
+
+export type AppDataChange =
+  | (AppDataChangeInfo & { tipo: 'planilha'; clinicaIds: string[] })
+  | (AppDataChangeInfo & { tipo?: undefined; clinicaIds?: undefined })
 
 function dadosIguais(a: unknown, b: unknown): boolean {
   if (a === b) return true
@@ -1143,7 +1143,7 @@ function identificarMudancaRemota(
   const a = anterior as unknown as Record<string, unknown>
   const b = atual as unknown as Record<string, unknown>
   for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
-    if (key === 'planilhasLivres' || key === 'medicamentosPrecos') continue
+    if (key === 'planilhasLivres' || key === 'medicamentosPrecos' || key === 'syncMeta') continue
     if (!dadosIguais(a[key], b[key])) return undefined
   }
   const antes = anterior.planilhasLivres ?? {}
@@ -1170,6 +1170,29 @@ function notifyAppDataChangedLocal(change?: AppDataChange): void {
   window.dispatchEvent(new CustomEvent(APP_DATA_CHANGED_EVENT, { detail: change }))
 }
 
+/**
+ * Campos de topo do AppData cujo conteúdo difere entre `prev` e `next`.
+ * `null` quando não há cache anterior (primeira hidratação: tudo é novo).
+ */
+function diffAppDataFields(prev: AppData | null, next: AppData): string[] | null {
+  if (!prev) return null
+  const keys = new Set([...Object.keys(prev), ...Object.keys(next)])
+  const changed: string[] = []
+  for (const key of keys) {
+    if (key === 'syncMeta') continue
+    const a = (prev as unknown as Record<string, unknown>)[key]
+    const b = (next as unknown as Record<string, unknown>)[key]
+    if (a === b) continue
+    try {
+      if (JSON.stringify(a) === JSON.stringify(b)) continue
+    } catch {
+      // não serializável: considera alterado
+    }
+    changed.push(key)
+  }
+  return changed
+}
+
 function broadcastAppDataToPeers(change?: AppDataChange): void {
   if (typeof window === 'undefined') return
   const message = { type: APP_DATA_CHANGED_EVENT, tabId: APP_DATA_TAB_ID, change }
@@ -1192,7 +1215,7 @@ export function notifyDemoAppDataChanged(): void {
 }
 
 async function reloadCacheFromPeerStorage(): Promise<void> {
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync()) return
   const key = getAppDataStorageKey()
   const before = storageGet(key)
   // Retry curto: cobre latência residual do IDB mesmo após broadcast pós-gravação.
@@ -1390,6 +1413,46 @@ export function saveAppData(data: AppData): void {
   salvarAppDataPreparado(cloneData(data), false)
 }
 
+type PlanilhaSlice = NonNullable<AppData['planilhasLivres']>[string]
+
+/** Planilha de uma clínica direto da memória (sem clonar o AppData). Somente leitura. */
+export function peekPlanilhaLivresSlice(clinicaId: string): PlanilhaSlice | undefined {
+  if (!appDataCache) initAppData()
+  return appDataCache?.planilhasLivres?.[clinicaId]
+}
+
+/**
+ * Atualiza só `planilhasLivres[clinicaId]` (e opcionalmente `medicamentosPrecos`) sem clonar o
+ * AppData inteiro: o restante do cache é reaproveitado (imutável por convenção) e apenas as
+ * fatias recebidas são copiadas. `null` remove a clínica.
+ */
+export function savePlanilhasLivresSlices(
+  updates: Record<string, PlanilhaSlice | null>,
+  extra?: { medicamentosPrecos?: AppData['medicamentosPrecos'] },
+): void {
+  if (!appDataCache) initAppData()
+  const base = appDataCache
+  if (!base) return
+  const planilhasLivres = { ...(base.planilhasLivres ?? {}) }
+  for (const [clinicaId, state] of Object.entries(updates)) {
+    if (state === null) delete planilhasLivres[clinicaId]
+    else planilhasLivres[clinicaId] = cloneData(state)
+  }
+  const next: AppData = { ...base, planilhasLivres }
+  if (extra?.medicamentosPrecos !== undefined) {
+    next.medicamentosPrecos = cloneData(extra.medicamentosPrecos)
+  }
+  salvarAppDataPreparado(next, true, {
+    tipo: 'planilha',
+    clinicaIds: [
+      ...new Set([
+        ...Object.keys(updates),
+        ...(extra?.medicamentosPrecos !== undefined ? Object.keys(planilhasLivres) : []),
+      ]),
+    ],
+  })
+}
+
 function salvarAppDataPreparado(
   next: AppData,
   somentePlanilha: boolean,
@@ -1397,7 +1460,7 @@ function salvarAppDataPreparado(
 ): void {
   // Memória do navegador oca não pode apagar estado rico já hidratado do servidor.
   if (
-    useCloudAppDataSync() &&
+    isCloudAppDataSync() &&
     isHollowAppData(next) &&
     !isHollowAppData(appDataCache) &&
     appDataSubstanceScore(appDataCache) > 0
@@ -1670,8 +1733,8 @@ function mergePlanilhasLivresMaps(
     const r = remote?.[clinicaId]
     const l = local?.[clinicaId]
     const backup = readPlanilhasLivresBackup(clinicaId)
-    const richer = pickRicherPlanilhasState(pickRicherPlanilhasState(r, l), backup)
-    if (richer) out[clinicaId] = richer
+    const newest = pickNewestPlanilhasState(pickNewestPlanilhasState(r, l), backup)
+    if (newest) out[clinicaId] = newest
   }
   return out
 }
@@ -1877,11 +1940,19 @@ export function applyRemoteAppData(raw: AppData): AppData {
         user.nome?.trim().toLowerCase() === 'solemp'),
   )
   const { data, changed } = normalizeAppData(mergedRaw)
+  // Nada mudou em relação ao que já está em memória: não persiste, não notifica
+  // (evita invalidar dezenas de queries e o ciclo notificação → refetch → notificação).
+  const changedFields = diffAppDataFields(appDataCache, data)
+  if (changedFields && changedFields.length === 0) {
+    return cloneData(appDataCache!)
+  }
   const change = identificarMudancaRemota(appDataCache, data)
   appDataCache = data
   if (usesIndexedDbAppData() && !isDemoDataSession()) {
-    persistAppData(data, { change })
-  } else if (useCloudAppDataSync()) {
+    persistAppData(data, {
+      change: change ?? (changedFields ? { changedFields } : undefined),
+    })
+  } else if (isCloudAppDataSync()) {
     void Promise.all([
       import('@/services/tenantService'),
       import('@/data/persistence/cloudAppDataCache'),
@@ -1904,7 +1975,7 @@ export function applyRemoteAppData(raw: AppData): AppData {
   // No modo local, persistAppData já notificou esta aba.
   if (!(usesIndexedDbAppData() && !isDemoDataSession())) {
     // Notifica a UI (ex.: aba Enviar) quando a nuvem/tabela SQL traz planilhas.
-    notifyAppDataChangedLocal(change)
+    notifyAppDataChangedLocal(change ?? (changedFields ? { changedFields } : undefined))
   }
   return cloneData(data)
 }
@@ -1914,7 +1985,7 @@ export function applyRemoteAppData(raw: AppData): AppData {
  * Não grava no Supabase — só acelera a 1ª pintura.
  */
 export function seedAppDataCacheFromLocalCloudCache(tenantId: string | null): boolean {
-  if (!useCloudAppDataSync() || !tenantId) return false
+  if (!isCloudAppDataSync() || !tenantId) return false
   try {
     // Import síncrono via storage já hidratado — parse local.
     const raw = storageGet(STORAGE_KEYS.CLOUD_APP_CACHE)
@@ -1951,7 +2022,7 @@ export function resetAppData(): AppData {
 /** Remove dados persistidos e sessões (mantém tema) */
 export function clearAllSystemData(): AppData {
   cancelPendingCloudCache()
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     storageRemove(STORAGE_KEYS.AUTH_LEGACY)
     storageRemove(STORAGE_KEYS.AUTH_GESTOR)
     storageRemove(STORAGE_KEYS.AUTH_CLINICA)
@@ -1967,7 +2038,7 @@ export function clearAllSystemData(): AppData {
 
 /** Recarrega da fonte ativa — Supabase em nuvem, IndexedDB em local/demo */
 export async function reloadFreshAppData(): Promise<AppData> {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     const { refreshAppDataFromCloud, shouldPreferLocalAppData } = await import(
       '@/data/persistence/supabaseSync'
     )
@@ -1984,7 +2055,7 @@ export async function reloadFreshAppData(): Promise<AppData> {
 
 /** Carrega AppData atualizado antes de listagens compartilhadas entre portais/abas */
 export async function loadFreshAppData(): Promise<AppData> {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     // Preferência: cache em memória já hidratado — evita refetch na nuvem a cada listagem,
     // que deixava a UI do gestor "piscando" enquanto esperava a rede.
     if (appDataCache) return cloneData(appDataCache)
@@ -2006,11 +2077,27 @@ export async function loadFreshAppData(): Promise<AppData> {
 }
 
 /**
+ * Como `loadFreshAppData`, mas em nuvem devolve o cache em memória SEM clonar (listagens/KPIs
+ * só leem). O chamador NÃO pode alterar o objeto; para gravar, use `loadAppData()` (cópia).
+ * As referências são estáveis entre leituras, o que permite cachear o enriquecimento dos pedidos.
+ */
+export async function loadFreshAppDataReadonly(): Promise<AppData> {
+  if (
+    isCloudAppDataSync() &&
+    appDataCache &&
+    storageGet(STORAGE_KEYS.FICTIONAL_ACTIVE) !== '1'
+  ) {
+    return appDataCache
+  }
+  return loadFreshAppData()
+}
+
+/**
  * Sempre busca a versão mais recente (nuvem ou IndexedDB).
  * Usar em polling de chat/badge — `loadFreshAppData` pode devolver cache obsoleto.
  */
 export async function loadLatestAppData(): Promise<AppData> {
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     return reloadFreshAppData()
   }
 
@@ -2032,7 +2119,7 @@ export function replaceAppDataCache(data: AppData): void {
  * Mantido como no-op para não quebrar imports antigos.
  */
 export function seedPlanilhasLivresFromLocalBackupsIntoCache(): void {
-  if (useCloudAppDataSync()) return
+  if (isCloudAppDataSync()) return
   if (!appDataCache) return
   const backups = readAllPlanilhasLivresBackups()
   if (Object.keys(backups).length === 0) return

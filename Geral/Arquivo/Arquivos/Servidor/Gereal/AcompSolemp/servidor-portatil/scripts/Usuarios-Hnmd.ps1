@@ -168,7 +168,17 @@ function Read-UsuariosHnmdStore {
     }
   }
   try {
-    $raw = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    # Leituras sem trava podem pegar o arquivo no meio de uma gravacao: tenta de novo antes de falhar.
+    $raw = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      try {
+        $raw = Get-Content $path -Raw -Encoding UTF8 | ConvertFrom-Json
+        break
+      } catch {
+        if ($attempt -ge 3) { throw }
+        Start-Sleep -Milliseconds 60
+      }
+    }
     $users = @()
     $changed = $false
     foreach ($u in @($raw.users)) {
@@ -194,10 +204,9 @@ function Read-UsuariosHnmdStore {
     }
     return $store
   } catch {
-    return @{
-      updatedAt = (Get-Date).ToString('o')
-      users     = @()
-    }
+    # Arquivo existe mas nao le/parseia: erro real (nao devolve lista vazia, que parece 'nenhum usuario'
+    # e levaria um proximo cadastro a sobrescrever o arquivo).
+    throw ("Falha ao ler usuarios-hnmd.json: {0}" -f $_.Exception.Message)
   }
 }
 
@@ -271,6 +280,18 @@ function Update-ServerConfigGestorCodigo([string]$Codigo, [string]$AuthEmail, [s
   ($lines -join "`r`n") + "`r`n" | Set-Content -Path $jsPath -Encoding UTF8
 }
 
+# app_metadata so pode ser gravado pela service role (admin API); o usuario nao consegue editar,
+# ao contrario de user_metadata. O banco (ensure_hnmd_member_profile) usa isso para decidir o perfil.
+function Get-HnmdAuthAppMetadata($Metadata) {
+  $funcoes = @()
+  if ($null -ne $Metadata -and $null -ne $Metadata.funcoes) { $funcoes = @($Metadata.funcoes) }
+  return @{
+    hnmd     = $true
+    funcoes  = $funcoes
+    isGestor = [bool]$Metadata.isGestor
+  }
+}
+
 function Invoke-AuthAdminCreateUser([string]$AuthEmail, [string]$Password, [hashtable]$Metadata) {
   $cfg = Import-ServidorConfig
   $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
@@ -283,6 +304,7 @@ function Invoke-AuthAdminCreateUser([string]$AuthEmail, [string]$Password, [hash
     password      = $Password
     email_confirm = $true
     user_metadata = $Metadata
+    app_metadata  = (Get-HnmdAuthAppMetadata $Metadata)
   }
   $bodyJson = $bodyObj | ConvertTo-Json -Depth 6 -Compress
   $tmpBody = Join-Path $env:TEMP ("acomp-hnmd-create-" + [guid]::NewGuid().ToString('N') + '.json')
@@ -325,7 +347,10 @@ function Invoke-AuthAdminUpdatePassword([string]$UserId, [string]$Password, [has
   if (-not $port) { $port = '8000' }
   $serviceKey = Get-ServiceRoleKeyFromSupabase $dockerDir
   $bodyObj = @{ password = $Password }
-  if ($null -ne $Metadata) { $bodyObj.user_metadata = $Metadata }
+  if ($null -ne $Metadata) {
+    $bodyObj.user_metadata = $Metadata
+    $bodyObj.app_metadata = (Get-HnmdAuthAppMetadata $Metadata)
+  }
   $bodyJson = $bodyObj | ConvertTo-Json -Depth 6 -Compress
   $tmpBody = Join-Path $env:TEMP ("acomp-hnmd-pwd-" + [guid]::NewGuid().ToString('N') + '.json')
   $tmpOut = Join-Path $env:TEMP ("acomp-hnmd-pwd-out-" + [guid]::NewGuid().ToString('N') + '.txt')
@@ -350,6 +375,9 @@ function Invoke-AuthAdminUpdatePassword([string]$UserId, [string]$Password, [has
 function Invoke-AuthAdminUpdateUser([string]$UserId, [hashtable]$BodyObj) {
   if (-not $UserId) { return }
   if ($null -eq $BodyObj -or $BodyObj.Count -lt 1) { return }
+  if ($BodyObj.ContainsKey('user_metadata') -and $BodyObj.user_metadata -is [hashtable] -and -not $BodyObj.ContainsKey('app_metadata')) {
+    $BodyObj.app_metadata = (Get-HnmdAuthAppMetadata $BodyObj.user_metadata)
+  }
   $cfg = Import-ServidorConfig
   $dockerDir = [string]$cfg.SUPABASE_DOCKER_DIR
   $port = [string]$cfg.SUPABASE_PORT
@@ -410,6 +438,11 @@ function Normalize-HnmdAccessCode([string]$Raw) {
 }
 
 function Get-UsuariosHnmdLists {
+  # -Public: visao para quem NAO tem sessao de admin do Dashboard (app na LAN via gateway).
+  #   Nunca expoe accessCode, authEmail, createdAt nem passwordMask.
+  #   userId (UUID do Auth) so aparece para quem ja definiu senha: o bate-papo precisa dele
+  #   e ele nao e credencial. Sem -Public (admin/uso interno) a resposta e a completa.
+  param([switch]$Public)
   $store = Read-UsuariosHnmdStore
   $sorted = Sort-UsuariosHnmd @($store.users)
   $cadastrados = @()
@@ -425,6 +458,25 @@ function Get-UsuariosHnmdLists {
     $hasAccessCode = $accessCode.Length -gt 0 -and -not $hasPassword
     $pessoaNome = Repair-Utf8Mojibake ([string]$u.nome)
     $nomeGuerra = Repair-Utf8Mojibake ([string]$u.nomeGuerra)
+    if ($Public) {
+      $cadastrados += [pscustomobject]@{
+        id              = [string]$u.id
+        nome            = $pessoaNome
+        nomeGuerra      = $nomeGuerra
+        displayNome     = if ($nomeGuerra) { $nomeGuerra } else { $pessoaNome }
+        postoGraduacao  = [string]$u.postoGraduacao
+        codigo          = [string]$u.codigo
+        setorNome       = [string]$u.setorNome
+        isGestor        = [bool]$u.isGestor
+        funcoes         = $funcoes
+        setorNumero     = [long](Get-HnmdSetorNumero ([string]$u.codigo))
+        hasPassword     = $hasPassword
+        # Apenas o indicador (bool); o codigo em si nunca sai na lista publica.
+        hasAccessCode   = $hasAccessCode
+        userId          = if ($hasPassword) { [string]$u.userId } else { '' }
+      }
+      continue
+    }
     $cadastrados += [pscustomobject]@{
       id              = [string]$u.id
       nome            = $pessoaNome

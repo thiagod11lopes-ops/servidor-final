@@ -13,6 +13,8 @@ import { useLiveAppDataSync } from '@/hooks/useLiveAppDataSync'
 import { usePlanilhaFontZoom } from '@/hooks/usePlanilhaFontZoom'
 import { useServerReachable } from '@/hooks/useServerReachable'
 import { SistemaForaDoArModal } from '@/components/common/SistemaForaDoArModal'
+import { PlanilhasSyncAlert } from '@/components/common/PlanilhasSyncAlert'
+import { SyncConflictAlert } from '@/components/common/SyncConflictAlert'
 import { NonProductionDataSourceGate } from '@/components/common/NonProductionDataSourceGate'
 import { evaluateDataSourceGuard } from '@/config/productionGuard'
 
@@ -53,6 +55,8 @@ function NetworkGate({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
+      <PlanilhasSyncAlert />
+      <SyncConflictAlert />
       <SistemaForaDoArModal
         open={!reachable}
         checking={checking && !reachable}

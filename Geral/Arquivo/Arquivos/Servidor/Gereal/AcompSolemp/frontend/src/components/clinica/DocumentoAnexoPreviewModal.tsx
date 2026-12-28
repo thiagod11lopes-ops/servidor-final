@@ -12,7 +12,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import DownloadIcon from '@mui/icons-material/Download'
 import AttachFileIcon from '@mui/icons-material/AttachFile'
 import { useEffect, useMemo, useState } from 'react'
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { EXCEL_SHEET } from '@/components/clinica/spreadsheetExcelTheme'
 import { PdfBlobViewer } from '@/components/clinica/PdfBlobViewer'
 import { pedidoAnexoService } from '@/services/pedidoAnexoService'
@@ -120,7 +120,7 @@ export function DocumentoAnexoPreviewModal({
   onClose,
   initialArquivoId = null,
 }: DocumentoAnexoPreviewModalProps) {
-  const cloudSync = useCloudAppDataSync()
+  const cloudSync = isCloudAppDataSync()
   const [anexos, setAnexos] = useState<ArquivoAnexo[]>([])
   const [loadingList, setLoadingList] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)

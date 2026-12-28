@@ -10,6 +10,11 @@ function Get-AccessAuditSqlPath {
 function Ensure-AccessAuditLog {
   # docker+psql por request deixava o Dashboard lento; cacheia após a 1ª aplicação
   if ($script:AccessAuditEnsured) { return $true }
+  # Runspaces do Dashboard compartilham o flag (nao reaplica o SQL em cada um).
+  if ($script:DashShared -and $script:DashShared.AuditEnsured) {
+    $script:AccessAuditEnsured = $true
+    return $true
+  }
   $sqlPath = Get-AccessAuditSqlPath
   if (-not (Test-Path -LiteralPath $sqlPath)) {
     throw "SQL de auditoria nao encontrado: $sqlPath"
@@ -17,6 +22,7 @@ function Ensure-AccessAuditLog {
   $sql = [System.IO.File]::ReadAllText($sqlPath, [System.Text.UTF8Encoding]::new($false))
   [void](Invoke-SupabaseSql $sql)
   $script:AccessAuditEnsured = $true
+  if ($script:DashShared) { $script:DashShared.AuditEnsured = $true }
   return $true
 }
 

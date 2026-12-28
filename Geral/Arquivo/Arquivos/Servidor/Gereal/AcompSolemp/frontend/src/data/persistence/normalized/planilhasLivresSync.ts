@@ -2,63 +2,28 @@ import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
 import { isDemoDataSession } from '@/config/dataSource'
 import { getTenantId } from '@/services/tenantService'
 import { getSupabaseClient } from '@/supabase/client'
-import {
-  pickRicherPlanilhasState,
-  planilhasLivresContentScore,
-} from '@/utils/planilhasLivresBackup'
 import { clinicaIdDoLoginAtual } from '@/data/persistence/normalized/clinicaIdLogada'
 import {
-  confirmarPlanilha,
-  esquecerPlanilha,
-  getPlanilhaConfirmada,
-  getPlanilhasWriteGeneration,
-  planilhaJaConfirmada,
-  listarPlanilhasConfirmadas,
-  resetPlanilhasWriteGuards,
+  fetchAllRows,
+  forgetUnchangedWriteGuard,
+  markDomainWritten,
+  unchangedWriteGuard,
 } from '@/data/persistence/normalized/domainSync'
-
-const escritasAtivas = new Map<string, number>()
-
-function chavePlanilha(tenantId: string, clinicaId: string): string {
-  return `${tenantId}:${clinicaId}`
-}
-
-function mesmoConteudo(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
-    return a.every((item, index) => mesmoConteudo(item, b[index]))
-  }
-  const aa = a as Record<string, unknown>
-  const bb = b as Record<string, unknown>
-  const ak = Object.keys(aa)
-  const bk = Object.keys(bb)
-  if (ak.length !== bk.length) return false
-  return ak.every(
-    (key) => Object.prototype.hasOwnProperty.call(bb, key) && mesmoConteudo(aa[key], bb[key]),
-  )
-}
-
-function conferirPlanilhasRemotas(
-  tenantId: string,
-  rows: { clinica_id: string; data: ClinicaPlanilhasLivresState }[],
-): void {
-  const confirmadas = listarPlanilhasConfirmadas(`${tenantId}:`)
-  if (confirmadas.length === 0) return
-  const remotas = new Map(rows.map((row) => [chavePlanilha(tenantId, row.clinica_id), row.data]))
-  for (const key of confirmadas) {
-    const anterior = getPlanilhaConfirmada(key)
-    if (anterior === undefined) continue
-    try {
-      if (!remotas.has(key) || !mesmoConteudo(JSON.parse(anterior), remotas.get(key))) {
-        esquecerPlanilha(key)
-      }
-    } catch {
-      esquecerPlanilha(key)
-    }
-  }
-}
+import {
+  clearPlanilhasLivresBackupIfConfirmed,
+  planilhasLivresContentScore,
+} from '@/utils/planilhasLivresBackup'
+import {
+  jsonEqual,
+  mergePlanilhasLivresStates,
+  pickNewestPlanilhasState,
+  isPlanilhaNewer,
+} from '@/utils/planilhasLivresVersion'
+import {
+  errorMessage,
+  markPlanilhaSyncFailed,
+  markPlanilhaSyncOk,
+} from '@/utils/planilhasSyncStatus'
 
 /** Remove clínicas com planilha vazia — evita casca oca no blob apagar o SQL no F5. */
 export function omitEmptyPlanilhasLivres(data: AppData): AppData {
@@ -72,42 +37,201 @@ export function omitEmptyPlanilhasLivres(data: AppData): AppData {
   return { ...data, planilhasLivres: next }
 }
 
+interface PlanilhaRow {
+  clinica_id: string
+  data: ClinicaPlanilhasLivresState
+  /** Versão do servidor (coluna rev); ausente se a migration ainda não foi aplicada. */
+  rev?: number
+}
+
+/** Última versão do servidor conhecida por clínica — base do merge de 3 vias. */
+const serverSnapshots = new Map<string, { rev: number; state: ClinicaPlanilhasLivresState }>()
+
+const MAX_WRITE_ATTEMPTS = 4
+
+function snapshotKey(tenantId: string, clinicaId: string): string {
+  return `${tenantId}|${clinicaId}`
+}
+
+function cloneState(state: ClinicaPlanilhasLivresState): ClinicaPlanilhasLivresState {
+  return JSON.parse(JSON.stringify(state)) as ClinicaPlanilhasLivresState
+}
+
+function rememberServerSnapshot(
+  tenantId: string,
+  clinicaId: string,
+  rev: number | undefined,
+  state: ClinicaPlanilhasLivresState,
+): void {
+  if (typeof rev !== 'number' || !Number.isFinite(rev)) return
+  serverSnapshots.set(snapshotKey(tenantId, clinicaId), { rev, state: cloneState(state) })
+}
+
+/** Esquece as versões conhecidas (troca de tenant / wipe). */
+export function resetPlanilhasLivresServerSnapshots(): void {
+  serverSnapshots.clear()
+}
+
+function isMissingRpcError(message: string): boolean {
+  return /could not find the function|does not exist|PGRST202/i.test(message)
+}
+
+function toRev(value: unknown): number | undefined {
+  const n = typeof value === 'string' ? Number(value) : value
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined
+}
+
+/**
+ * Lê planilhas do servidor. Com `clinicaId` busca só aquela clínica (RPC com parâmetro,
+ * depois filtro no banco); sem ele, todas (paginado).
+ */
 async function readPlanilhasLivresRows(
   tenantId: string,
-): Promise<{ clinica_id: string; data: ClinicaPlanilhasLivresState }[]> {
+  clinicaId?: string,
+): Promise<PlanilhaRow[]> {
   const client = getSupabaseClient()
 
-  // Preferência: RPC security definer (robusto após F5).
-  const { data: rpcRows, error: rpcError } = await client.rpc(
-    'fetch_planilhas_livres_for_tenant',
-    { p_tenant_id: tenantId },
-  )
-  if (!rpcError && Array.isArray(rpcRows)) {
-    const result = rpcRows.map((row) => ({
+  const toRows = (rows: unknown[]): PlanilhaRow[] => {
+    const parsed = rows.map((row) => ({
       clinica_id: String((row as { clinica_id?: string }).clinica_id ?? ''),
       data: (row as { data?: ClinicaPlanilhasLivresState }).data as ClinicaPlanilhasLivresState,
+      rev: toRev((row as { rev?: unknown }).rev),
     }))
-    conferirPlanilhasRemotas(tenantId, result)
-    return result
-  }
-  if (rpcError && !/could not find the function|does not exist|PGRST202/i.test(rpcError.message)) {
-    console.warn('[AcompOPMS] RPC planilhas_livres:', rpcError.message)
+    // Primeiro contato com a clínica: a versão lida vira a base. Depois disso a base só avança
+    // ao mesclar/adotar/gravar (senão uma edição local ainda não enviada perderia a referência).
+    for (const row of parsed) {
+      if (row.clinica_id && row.data && !serverSnapshots.has(snapshotKey(tenantId, row.clinica_id))) {
+        rememberServerSnapshot(tenantId, row.clinica_id, row.rev, row.data)
+      }
+    }
+    return parsed
   }
 
-  const { data: rows, error } = await client
-    .from('planilhas_livres')
-    .select('clinica_id, data')
-    .eq('tenant_id', tenantId)
-  if (error) {
-    console.warn('[AcompOPMS] read planilhas_livres:', error.message)
+  // Preferência: RPC security definer (robusto após F5). Uma clínica => RPC com parâmetro.
+  const rpcName = clinicaId ? 'fetch_planilha_livre_for_clinica' : 'fetch_planilhas_livres_for_tenant'
+  const { data: rpcRows, error: rpcError } = await client.rpc(
+    rpcName,
+    clinicaId ? { p_tenant_id: tenantId, p_clinica_id: clinicaId } : { p_tenant_id: tenantId },
+  )
+  if (!rpcError && Array.isArray(rpcRows)) return toRows(rpcRows)
+  if (rpcError && !isMissingRpcError(rpcError.message)) {
+    console.warn(`[AcompOPMS] RPC ${rpcName}:`, rpcError.message)
+  }
+
+  // Fallback: tabela (paginada; filtrada por clínica quando pedido).
+  const selectTable = async (columns: string) => {
+    const result = await fetchAllRows<unknown>((from, to, withCount) => {
+      let query = client
+        .from('planilhas_livres')
+        .select(columns, withCount ? { count: 'exact' } : undefined)
+        .eq('tenant_id', tenantId)
+      if (clinicaId) query = query.eq('clinica_id', clinicaId)
+      return query.order('clinica_id').range(from, to)
+    })
+    return result
+  }
+
+  const withRev = await selectTable('clinica_id, data, rev')
+  if (!withRev.error) return toRows(withRev.rows)
+
+  // Migration de rev ainda não aplicada: lê sem versão.
+  const plain = await selectTable('clinica_id, data')
+  if (plain.error) {
+    console.warn('[AcompOPMS] read planilhas_livres:', plain.error)
     return []
   }
-  const result = (rows ?? []).map((row) => ({
-    clinica_id: String(row.clinica_id ?? ''),
-    data: row.data as ClinicaPlanilhasLivresState,
-  }))
-  conferirPlanilhasRemotas(tenantId, result)
-  return result
+  return toRows(plain.rows)
+}
+
+export interface PlanilhasWriteResult {
+  /** True quando toda clínica alterada foi confirmada pelo servidor. */
+  ok: boolean
+  /** Clínicas que falharam (id → mensagem). O backup local permanece. */
+  failed: Record<string, string>
+  /** Estados resultantes de merge com edição de outra estação (o cliente deve adotá-los). */
+  merged: Record<string, ClinicaPlanilhasLivresState>
+}
+
+type SaveRpcRow = {
+  result_status?: string
+  result_rev?: unknown
+  result_data?: ClinicaPlanilhasLivresState | null
+}
+
+let conditionalRpcMissing = false
+
+
+type WriteOutcome =
+  | { ok: true; state: ClinicaPlanilhasLivresState; changed: boolean }
+  | { ok: false; message: string }
+
+/** Grava uma clínica de forma condicional (rev); em conflito mescla com a versão do servidor e repete. */
+async function writeClinicaConditional(
+  tenantId: string,
+  clinicaId: string,
+  initial: ClinicaPlanilhasLivresState,
+): Promise<WriteOutcome> {
+  const client = getSupabaseClient()
+  const key = snapshotKey(tenantId, clinicaId)
+  let current = initial
+
+  // Base desconhecida (ex.: nada lido ainda nesta sessão): busca a versão do servidor antes de gravar.
+  if (!serverSnapshots.has(key)) {
+    await readPlanilhasLivresRows(tenantId, clinicaId)
+    const firstContact = serverSnapshots.get(key)
+    // Sem base comum não há merge confiável: a cópia do servidor mais nova que a minha é adotada.
+    if (firstContact && isPlanilhaNewer(firstContact.state, current)) {
+      return { ok: true, state: firstContact.state, changed: true }
+    }
+  }
+
+  for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt += 1) {
+    const base = serverSnapshots.get(key)
+
+    const { data, error } = await client.rpc('save_planilha_livre_for_clinica', {
+      p_tenant_id: tenantId,
+      p_clinica_id: clinicaId,
+      p_data: current,
+      p_base_rev: base?.rev ?? 0,
+    })
+
+    if (error) {
+      if (isMissingRpcError(error.message)) {
+        // Sem gravação direta na tabela (revogada no banco): a migration é obrigatória.
+        conditionalRpcMissing = true
+        return {
+          ok: false,
+          message: 'Servidor sem a RPC save_planilha_livre_for_clinica (aplique migration_planilhas_livres_rev.sql)',
+        }
+      }
+      return { ok: false, message: error.message }
+    }
+
+    const row = (Array.isArray(data) ? data[0] : data) as SaveRpcRow | undefined
+    if (!row?.result_status) return { ok: false, message: 'Resposta inválida do servidor' }
+
+    if (row.result_status === 'ok') {
+      rememberServerSnapshot(tenantId, clinicaId, toRev(row.result_rev), current)
+      return { ok: true, state: current, changed: current !== initial }
+    }
+
+    // Conflito: outra estação gravou depois da versão que conheço.
+    const theirs = row.result_data ?? null
+    if (!theirs) {
+      // Linha excluída por outra estação: minha edição prevalece (recria).
+      serverSnapshots.delete(key)
+      continue
+    }
+    const merged = mergePlanilhasLivresStates(base?.state, current, theirs)
+    rememberServerSnapshot(tenantId, clinicaId, toRev(row.result_rev), theirs)
+    if (jsonEqual(merged, theirs)) {
+      // Nada meu a acrescentar: basta adotar a versão do servidor.
+      return { ok: true, state: theirs, changed: true }
+    }
+    current = merged
+  }
+
+  return { ok: false, message: 'Conflito de versão persistente ao gravar a planilha' }
 }
 
 const PERFIS_PORTAL = new Set(['CLINICA', 'MEDICAMENTO', 'EMPENHADO'])
@@ -130,132 +254,126 @@ async function clinicaIdDaPlanilhaLivre(
   return clinicaIdDoLoginAtual(client)
 }
 
-/** Grava planilhasLivres na tabela dedicada do servidor (além do app_state). */
-export async function dualWritePlanilhasLivres(data: AppData): Promise<void> {
+/**
+ * Grava no servidor (tabela dedicada) apenas as clínicas alteradas desde a última gravação
+ * confirmada, com controle de versão: escrita sobre versão mais nova é rejeitada, mesclada e repetida.
+ */
+export async function dualWritePlanilhasLivres(data: AppData): Promise<PlanilhasWriteResult> {
+  const result: PlanilhasWriteResult = { ok: true, failed: {}, merged: {} }
   // Demonstração: dados só no IndexedDB local — nunca grava na rede.
-  if (isDemoDataSession()) return
+  if (isDemoDataSession()) return result
   const tenantId = getTenantId()
-  if (!tenantId) return
+  if (!tenantId) return result
   const map = data.planilhasLivres ?? {}
-  const generation = getPlanilhasWriteGeneration()
-
+  if (Object.keys(map).length === 0) return result
+  let clinicaDona: string | null | undefined
   try {
-    const client = getSupabaseClient()
-    const clinicaDona = await clinicaIdDaPlanilhaLivre(client)
-    // undefined: sessão ainda não identificada. null: setor sem permissão de gravar planilha livre.
-    if (clinicaDona === null) return
-    // Não grava rascunho vazio por cima do SQL. Conteúdo > 0 sobe mesmo se o score
-    // caiu (apagar um mês / linhas) — saveState local já bloqueia flush acidental vazio.
-    const rows = Object.entries(map)
-      .filter(([clinicaId, state]) => {
-        if (!clinicaId || !state) return false
-        if (clinicaDona && clinicaId !== clinicaDona) return false
-        return planilhasLivresContentScore(state) > 0
-      })
-      .map(([clinicaId, state]) => ({
-        tenant_id: tenantId,
-        clinica_id: clinicaId,
-        data: state as ClinicaPlanilhasLivresState,
-        updated_at: new Date().toISOString(),
-      }))
-
-    for (const [clinicaId, state] of Object.entries(map)) {
-      if (clinicaDona && clinicaId !== clinicaDona) continue
-      if (!state || planilhasLivresContentScore(state) <= 0) {
-        esquecerPlanilha(chavePlanilha(tenantId, clinicaId))
-      }
-    }
-
-    const alteradas = rows
-      .map((row) => {
-        const key = chavePlanilha(tenantId, row.clinica_id)
-        let conteudo: string | null = null
-        try {
-          conteudo = JSON.stringify(row.data) ?? ''
-        } catch {
-          // Sem assinatura: envia a planilha.
-        }
-        return { row, key, conteudo }
-      })
-      .filter(
-        ({ key, conteudo }) => conteudo === null || !planilhaJaConfirmada(key, conteudo),
-      )
-
-    if (alteradas.length === 0) return
-
-    // Enquanto o envio não termina, outro envio não deve considerar este conteúdo confirmado.
-    const sobrepostas = new Set<string>()
-    for (const { key } of alteradas) {
-      esquecerPlanilha(key)
-      const ativos = escritasAtivas.get(key) ?? 0
-      if (ativos > 0) sobrepostas.add(key)
-      escritasAtivas.set(key, ativos + 1)
-    }
-
-    try {
-      const { error } = await client
-        .from('planilhas_livres')
-        .upsert(
-          alteradas.map(({ row }) => row),
-          { onConflict: 'tenant_id,clinica_id' },
-        )
-      if (error) {
-        console.warn('[AcompOPMS] dual-write planilhas_livres:', error.message)
-      } else {
-        for (const { key, conteudo } of alteradas) {
-          if (
-            conteudo !== null &&
-            !sobrepostas.has(key) &&
-            escritasAtivas.get(key) === 1
-          ) {
-            confirmarPlanilha(key, conteudo, generation)
-          } else {
-            esquecerPlanilha(key)
-          }
-        }
-      }
-    } finally {
-      for (const { key } of alteradas) {
-        const ativos = (escritasAtivas.get(key) ?? 1) - 1
-        if (ativos > 0) escritasAtivas.set(key, ativos)
-        else escritasAtivas.delete(key)
-      }
-    }
+    clinicaDona = await clinicaIdDaPlanilhaLivre(getSupabaseClient())
   } catch (error) {
     console.warn('[AcompOPMS] dual-write planilhas_livres indisponível:', error)
+    result.ok = false
+    for (const clinicaId of Object.keys(map)) {
+      result.failed[clinicaId] = errorMessage(error)
+      markPlanilhaSyncFailed(clinicaId, errorMessage(error))
+    }
+    return result
   }
+  // null: setor sem permissão de gravar planilha livre.
+  if (clinicaDona === null) return result
+
+  // Não grava rascunho vazio por cima do SQL. Conteúdo > 0 sobe mesmo se o score
+  // caiu (apagar um mês / linhas) — saveState local já bloqueia flush acidental vazio.
+  const pending = Object.entries(map)
+    .filter(([clinicaId, state]) => {
+      if (!clinicaId || !state) return false
+      if (clinicaDona && clinicaId !== clinicaDona) return false
+      return planilhasLivresContentScore(state) > 0
+    })
+    .map(([clinicaId, state]) => ({
+      clinicaId,
+      state,
+      guard: unchangedWriteGuard(`planilhas_livres:${tenantId}:${clinicaId}`, state),
+    }))
+    .filter((item) => !item.guard.skip)
+
+  await Promise.all(
+    pending.map(async ({ clinicaId, state, guard }) => {
+      let outcome: WriteOutcome
+      try {
+        outcome = await writeClinicaConditional(tenantId, clinicaId, state)
+      } catch (error) {
+        outcome = { ok: false, message: errorMessage(error) }
+      }
+
+      if (!outcome.ok) {
+        result.ok = false
+        result.failed[clinicaId] = outcome.message
+        markPlanilhaSyncFailed(clinicaId, outcome.message)
+        console.warn('[AcompOPMS] dual-write planilhas_livres:', clinicaId, outcome.message)
+        return
+      }
+
+      markPlanilhaSyncOk(clinicaId)
+      markDomainWritten('planilhas')
+      if (outcome.changed) {
+        result.merged[clinicaId] = outcome.state
+        forgetUnchangedWriteGuard(`planilhas_livres:${tenantId}:${clinicaId}`)
+      } else {
+        guard.commit()
+      }
+      // Servidor confirmou: só agora a cópia de segurança local pode sair.
+      clearPlanilhasLivresBackupIfConfirmed(clinicaId, outcome.state)
+    }),
+  )
+
+  if (conditionalRpcMissing) {
+    console.warn(
+      '[AcompOPMS] Aplique supabase/migration_planilhas_livres_rev.sql para ativar o controle de versão das planilhas.',
+    )
+  }
+  return result
 }
 
-/** Remove planilha da tabela SQL (apagar tudo / clearState). */
-export async function deletePlanilhaLivresForClinica(clinicaId: string): Promise<void> {
-  if (isDemoDataSession()) return
+/** Remove planilha da tabela SQL (apagar tudo / clearState). `true` quando o servidor confirmou. */
+export async function deletePlanilhaLivresForClinica(clinicaId: string): Promise<boolean> {
+  if (isDemoDataSession()) return true
   const tenantId = getTenantId()
-  if (!tenantId || !clinicaId) return
-  resetPlanilhasWriteGuards()
+  if (!tenantId || !clinicaId) return true
   try {
     const client = getSupabaseClient()
-    const { error } = await client
-      .from('planilhas_livres')
-      .delete()
-      .eq('tenant_id', tenantId)
-      .eq('clinica_id', clinicaId)
+    const { error } = await client.rpc('delete_planilha_livre_for_clinica', {
+      p_tenant_id: tenantId,
+      p_clinica_id: clinicaId,
+    })
     if (error) {
       console.warn('[AcompOPMS] delete planilhas_livres:', error.message)
+      markPlanilhaSyncFailed(clinicaId, error.message)
+      return false
     }
+    serverSnapshots.delete(snapshotKey(tenantId, clinicaId))
+    forgetUnchangedWriteGuard(`planilhas_livres:${tenantId}:${clinicaId}`)
+    markPlanilhaSyncOk(clinicaId)
+    return true
   } catch (error) {
     console.warn('[AcompOPMS] delete planilhas_livres indisponível:', error)
-  } finally {
-    resetPlanilhasWriteGuards()
+    markPlanilhaSyncFailed(clinicaId, errorMessage(error))
+    return false
   }
 }
 
-/** Mescla planilhas da tabela SQL no AppData (fonte servidor). */
-export async function mergePlanilhasLivresFromNormalized(data: AppData): Promise<AppData> {
+/**
+ * Mescla planilhas da tabela SQL no AppData (fonte servidor): vence a edição mais recente.
+ * Com onlyClinicaId lê só essa clínica do servidor.
+ */
+export async function mergePlanilhasLivresFromNormalized(
+  data: AppData,
+  onlyClinicaId?: string,
+): Promise<AppData> {
   const tenantId = getTenantId()
   if (!tenantId) return data
 
   try {
-    const rows = await readPlanilhasLivresRows(tenantId)
+    const rows = await readPlanilhasLivresRows(tenantId, onlyClinicaId)
     if (!rows.length) return omitEmptyPlanilhasLivres(data)
 
     const next: Record<string, ClinicaPlanilhasLivresState> = {
@@ -266,8 +384,22 @@ export async function mergePlanilhasLivresFromNormalized(data: AppData): Promise
       const remote = row.data
       if (!clinicaId || !remote) continue
       const local = next[clinicaId]
-      const richer = pickRicherPlanilhasState(local, remote)
-      if (richer) next[clinicaId] = richer
+      const base = serverSnapshots.get(snapshotKey(tenantId, clinicaId))
+      const localDirty = Boolean(local && base && !jsonEqual(local, base.state))
+      const remoteChanged = Boolean(base && !jsonEqual(remote, base.state))
+
+      if (local && localDirty && remoteChanged && base) {
+        // Edição local ainda não enviada + edição de outra estação: mescla em vez de descartar uma delas.
+        next[clinicaId] = mergePlanilhasLivresStates(base.state, local, remote)
+        rememberServerSnapshot(tenantId, clinicaId, row.rev, remote)
+        continue
+      }
+      const newest = pickNewestPlanilhasState(local, remote)
+      if (newest) next[clinicaId] = newest
+      // Cópia local sem alterações pendentes: acompanha o servidor.
+      if (newest === remote && !localDirty) {
+        rememberServerSnapshot(tenantId, clinicaId, row.rev, remote)
+      }
     }
     return { ...data, planilhasLivres: next }
   } catch (error) {
@@ -283,7 +415,7 @@ export async function fetchPlanilhaLivresForClinica(
   const tenantId = getTenantId()
   if (!tenantId || !clinicaId) return null
   try {
-    const rows = await readPlanilhasLivresRows(tenantId)
+    const rows = await readPlanilhasLivresRows(tenantId, clinicaId)
     const row = rows.find((r) => r.clinica_id === clinicaId)
     return row?.data ?? null
   } catch (error) {

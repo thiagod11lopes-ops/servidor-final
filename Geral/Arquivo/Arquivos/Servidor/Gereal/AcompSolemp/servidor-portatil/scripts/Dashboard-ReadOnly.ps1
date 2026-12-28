@@ -123,7 +123,8 @@ function New-ViewSession([string]$AccessToken) {
 
   $now = [DateTimeOffset]::UtcNow
   foreach ($key in @($script:ViewSessions.Keys)) {
-    if ($now -ge $script:ViewSessions[$key].expires) { $script:ViewSessions.Remove($key) }
+    $existing = $script:ViewSessions[$key]
+    if ($existing -and $now -ge $existing.expires) { $script:ViewSessions.Remove($key) }
   }
   $bytes = New-Object byte[] 32
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()

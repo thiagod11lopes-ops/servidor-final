@@ -9,12 +9,12 @@ import {
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { authService } from '@/services/authService'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { getPasswordPolicyError, PASSWORD_POLICY_HINT } from '@/utils/passwordPolicy'
 
 export default function ResetPasswordPage() {
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const navigate = useNavigate()
   const [ready, setReady] = useState(false)
   const [sessionOk, setSessionOk] = useState(false)

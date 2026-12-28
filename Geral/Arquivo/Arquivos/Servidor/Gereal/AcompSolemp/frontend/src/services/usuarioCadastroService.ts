@@ -1,7 +1,7 @@
 import type { User, UserRole } from '@/types'
 import { assertMarinhaEmail } from '@/utils/email'
-import { useSupabaseDataSource, useCloudAppDataSync } from '@/config/dataSource'
-import { delay, loadAppData, saveAppData } from '@/mocks/seed'
+import { isSupabaseDataSource, isCloudAppDataSync } from '@/config/dataSource'
+import { loadAppData, saveAppData } from '@/mocks/seed'
 import { ensureUniqueLogin, slugLogin } from '@/utils/loginSlug'
 import { getTenantId } from '@/services/tenantService'
 import {
@@ -152,11 +152,10 @@ export const usuarioCadastroService = {
     assertEmailAvailableLocal(email)
 
     const tenantId = getTenantId()
-    if (useSupabaseDataSource() && !tenantId) {
+    if (isSupabaseDataSource() && !tenantId) {
       throw new Error('Organização do gestor não encontrada. Faça login novamente.')
     }
 
-    await delay(null, 200)
 
     const data = loadAppData()
     const logins = getExistingLogins(data)
@@ -198,7 +197,7 @@ export const usuarioCadastroService = {
       )
       if (existingIdx >= 0) {
         const existing = data.usuarios[existingIdx]
-        if (useCloudAppDataSync() && existing.email && existing.email !== email) {
+        if (isCloudAppDataSync() && existing.email && existing.email !== email) {
           await removeEmailAccess(existing.email, tenantId)
         }
         existing.nome = nome
@@ -259,12 +258,12 @@ export const usuarioCadastroService = {
       return { user, login }
     }
 
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
 
     // Sem sync em nuvem (demo/local): não grava email_access.
-    if (useCloudAppDataSync() && tenantId) {
+    if (isCloudAppDataSync() && tenantId) {
       await upsertEmailAccess({
         email,
         tenantId,
@@ -279,13 +278,12 @@ export const usuarioCadastroService = {
   },
 
   async deleteCadastro(input: { isEntidadeClinica: boolean; id: string }): Promise<void> {
-    await delay(null, 300)
     const data = loadAppData()
     const tenantId = getTenantId()
 
     /** Remove o e-mail de email_access na nuvem e confirma que não há mais acesso. */
     const revokeEmailsFromDatabase = async (emails: string[]) => {
-      if (!useCloudAppDataSync()) return
+      if (!isCloudAppDataSync()) return
       const unique = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))]
       for (const email of unique) {
         let lastError: Error | null = null
@@ -350,7 +348,7 @@ export const usuarioCadastroService = {
         }
       }
       saveAppData(data)
-      if (useCloudAppDataSync()) {
+      if (isCloudAppDataSync()) {
         await flushSupabaseAppDataSync()
       }
       return
@@ -372,7 +370,7 @@ export const usuarioCadastroService = {
 
     user.ativo = false
     saveAppData(data)
-    if (useCloudAppDataSync()) {
+    if (isCloudAppDataSync()) {
       await flushSupabaseAppDataSync()
     }
   },

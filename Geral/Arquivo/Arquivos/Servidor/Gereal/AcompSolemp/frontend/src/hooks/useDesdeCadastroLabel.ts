@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSupabaseDataSource } from '@/config/dataSource'
+import { isSupabaseDataSource } from '@/config/dataSource'
 import {
   formatGestorDesdeLabel,
   getProfileForCurrentUser,
@@ -26,7 +26,7 @@ export function useDesdeCadastroLabel(options: {
   displayName: string
 }): DesdeCadastroInfo {
   const { enabled, isGestorRole, displayName } = options
-  const isSupabase = useSupabaseDataSource()
+  const isSupabase = isSupabaseDataSource()
   const [dateLabel, setDateLabel] = useState<string | null>(null)
   const [setorNome, setSetorNome] = useState<string | null>(null)
 

@@ -97,4 +97,18 @@ describe('mergeAppStatePayloadForRole', () => {
     expect(merged.tenantMeta).toEqual(base.tenantMeta)
     expect(merged.pedidosExcluidosIds).toEqual(['p-old'])
   })
+
+  it('setor nao cria chave sensivel que o servidor ainda nao tem', () => {
+    const existing = { ...base, tenantMeta: undefined } as AppData
+    delete (existing as { tenantMeta?: unknown }).tenantMeta
+    const incoming = { ...base, credenciais: { hack: { senha: 'x', userId: 'h' } } } as AppData
+    const merged = mergeAppStatePayloadForRole(existing, incoming, false)
+    expect(merged.tenantMeta).toBeUndefined()
+    expect(merged.credenciais).toEqual(base.credenciais)
+  })
+
+  it('primeiro estado (sem existente) grava o payload do setor integral', () => {
+    const incoming = { ...base, pedidosExcluidosIds: ['p-first'] } as AppData
+    expect(mergeAppStatePayloadForRole(null, incoming, false)).toBe(incoming)
+  })
 })

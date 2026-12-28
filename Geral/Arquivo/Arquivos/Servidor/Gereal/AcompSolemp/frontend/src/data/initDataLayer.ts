@@ -1,7 +1,7 @@
 import {
   getActiveDataSourceLabel,
   useCloudAppDataSync,
-  useSupabaseDataSource,
+  isSupabaseDataSource,
 } from '@/config/dataSource'
 import { getRepositories } from '@/data/repositories'
 import {
@@ -133,7 +133,7 @@ export function reloadAppDataSnapshot(): AppData {
 }
 
 export async function syncRemoteDataWhenAuthenticated(): Promise<boolean> {
-  if (!useSupabaseDataSource()) return false
+  if (!isSupabaseDataSource()) return false
   const profile = await getProfileForCurrentUser()
   if (!profile) return false
   setTenantId(profile.tenant_id)
