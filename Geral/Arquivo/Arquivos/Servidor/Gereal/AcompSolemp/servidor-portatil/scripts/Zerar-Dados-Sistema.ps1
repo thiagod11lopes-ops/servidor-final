@@ -53,7 +53,7 @@ $emptyObj = $emptyPayload | ConvertFrom-Json
 $payloadJson = ($emptyObj | ConvertTo-Json -Depth 40 -Compress)
 
 $tables = @(
-  'pedidos', 'pedido_planilha_envio', 'anexos', 'planilhas_livres', 'consumo_planilha',
+  'pedidos_excluidos', 'pedidos', 'pedido_planilha_envio', 'anexos', 'planilhas_livres', 'consumo_planilha',
   'app_kv', 'pedido_historico', 'chat_mensagens', 'reversoes', 'notificacoes',
   'processos_arquivados', 'clinicas', 'empresas', 'materiais', 'usuarios',
   'workflow_etapas', 'solemp', 'notas_fiscais', 'auditoria', 'medicamentos_precos'
@@ -92,6 +92,13 @@ $sb = New-Object System.Text.StringBuilder
 [void]$sb.AppendLine('  WHERE tenant_id = tid;')
 [void]$sb.AppendLine('')
 [void]$sb.Append($deleteBlocks.ToString())
+[void]$sb.AppendLine('  IF to_regclass(''public.workflow_etapas'') IS NOT NULL THEN')
+[void]$sb.AppendLine('    INSERT INTO public.workflow_etapas (tenant_id, id, data, updated_at)')
+[void]$sb.AppendLine('    SELECT s.tenant_id, e->>''id'', e, now()')
+[void]$sb.AppendLine('    FROM public.app_state s')
+[void]$sb.AppendLine('    CROSS JOIN LATERAL jsonb_array_elements(s.payload->''workflowEtapas'') e')
+[void]$sb.AppendLine('    WHERE s.tenant_id = tid;')
+[void]$sb.AppendLine('  END IF;')
 [void]$sb.AppendLine('END;')
 [void]$sb.AppendLine('$$;')
 [void]$sb.AppendLine("SELECT 'ok';")

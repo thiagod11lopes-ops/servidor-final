@@ -1558,7 +1558,9 @@ function renderCadastradosList(ul, items, emptyText) {
       item.hasPassword === true ||
       (Boolean(item.userId) && !accessCode && item.hasPassword !== false && item.hasAccessCode !== true)
     const isGestor = Boolean(item.isGestor) || String(item.perfil || '').toUpperCase() === 'GESTOR'
+    const isAdmin = !isGestor && Boolean(item.isAdmin)
     li.dataset.isGestor = isGestor ? '1' : '0'
+    li.dataset.isAdmin = isAdmin ? '1' : '0'
     li.dataset.hasPassword = hasPassword ? '1' : '0'
     if (postoGraduacao) li.dataset.posto = postoGraduacao
     else delete li.dataset.posto
@@ -1577,14 +1579,14 @@ function renderCadastradosList(ul, items, emptyText) {
         ? accessCode
         : 'Aguardando senha'
     const funcoesLabels = formatFuncoesLabels(item.funcoes || item.tipos || [])
-    const perfilLabel = isGestor ? 'GESTOR' : funcoesLabels || 'SETOR'
+    const perfilLabel = isGestor ? 'GESTOR' : isAdmin ? 'ADMIN' : funcoesLabels || 'SETOR'
     const metaParts = [perfilLabel]
     if (postoGraduacao) metaParts.push(postoGraduacao)
     if (nome) metaParts.push(nome)
     if (setorNome) metaParts.push(setorNome)
     const meta = metaParts.join(' · ')
     const excluirBtn = `<button type="button" class="btn-excluir-usuario" data-excluir-usuario title="${
-      isGestor ? 'Excluir cadastro do gestor' : 'Excluir cadastro deste setor'
+      isGestor ? 'Excluir cadastro do gestor' : isAdmin ? 'Excluir cadastro do Admin' : 'Excluir cadastro deste setor'
     }">Excluir</button>`
     const copyAccessBtn = showAccessCode
       ? `<button type="button" class="btn-copy-cadastrado-code" data-copy-access-code title="Copiar token" aria-label="Copiar token">Copiar</button>`
@@ -2014,6 +2016,7 @@ async function startEditUsuarioFromRow(li) {
     .map((s) => s.trim())
     .filter(Boolean)
   const isGestor = li.dataset.isGestor === '1'
+  const isAdmin = li.dataset.isAdmin === '1'
   const hasPassword = li.dataset.hasPassword === '1'
   const accessCode = String(li.dataset.accessCode || '').trim().toUpperCase()
 
@@ -2033,13 +2036,18 @@ async function startEditUsuarioFromRow(li) {
     check.checked = isGestor
     check.dataset.userTouched = '1'
   }
+  const checkAdmin = $('input-user-is-admin')
+  if (checkAdmin) {
+    checkAdmin.checked = isAdmin
+    checkAdmin.dataset.userTouched = '1'
+  }
 
   const tokenEl = $('input-user-access-code')
   if (tokenEl) tokenEl.value = hasPassword ? '' : accessCode
 
   setCadastroEditMode({ codigo, hasPassword })
   syncUserTiposVisibility()
-  if (!isGestor) applySelectedUserTipos(funcoes)
+  if (!isGestor && !isAdmin) applySelectedUserTipos(funcoes)
   else clearSelectedUserTipos()
   syncUserTipoAvailability()
   setCadastroSideTab('novo-cadastro')
@@ -2069,7 +2077,7 @@ function enableUserTipoInputs() {
 /** Acinzenta tipos exclusivos já usados por outro setor (visual igual ao bloco Gestor). */
 function syncUserTipoAvailability() {
   const ignore = getIgnoreCodigoForTipoConflict()
-  const gestorMode = isGestorCadastroChecked()
+  const gestorMode = isPrivilegedCadastroChecked()
   getTipoCheckboxNodes().forEach((el) => {
     const tipo = normalizeUserTipoValue(el.value || el.getAttribute('data-user-tipo'))
     const label = el.closest('label.check-tipo')
@@ -2107,6 +2115,15 @@ function isGestorCadastroChecked() {
   return Boolean(check && check.checked && !check.disabled)
 }
 
+function isAdminCadastroChecked() {
+  const check = $('input-user-is-admin')
+  return Boolean(check && check.checked)
+}
+
+function isPrivilegedCadastroChecked() {
+  return isGestorCadastroChecked() || isAdminCadastroChecked()
+}
+
 function getIgnoreCodigoForTipoConflict() {
   const editing = getEditingUsuarioCodigo()
   if (editing) return normalizeHnmdCodigoClient(editing)
@@ -2122,7 +2139,7 @@ function findHoldersForTipo(tipo, ignoreCodigo) {
   if (!isUserTipoExclusive(key)) return []
   const ignore = normalizeHnmdCodigoClient(ignoreCodigo || '')
   return (cachedCadastrados || []).filter((item) => {
-    if (!item || item.isGestor) return false
+    if (!item || item.isGestor || item.isAdmin) return false
     const codigo = normalizeHnmdCodigoClient(item.codigo || '')
     if (ignore && codigo && codigo === ignore) return false
     const funcoes = Array.isArray(item.funcoes)
@@ -2269,7 +2286,7 @@ function syncUserTiposVisibility() {
   const wrap = $('wrap-user-tipos')
   if (!wrap) return
   // Gestor marcado (e disponível) → sem tipos. Se gestor bloqueado/desmarcado → tipos ativos.
-  const isGestorChecked = isGestorCadastroChecked()
+  const isGestorChecked = isPrivilegedCadastroChecked()
   wrap.hidden = isGestorChecked
   if (isGestorChecked) wrap.setAttribute('hidden', '')
   else wrap.removeAttribute('hidden')
@@ -2302,6 +2319,11 @@ async function openCadastroModal({
     clearSelectedUserTipos()
     const check = $('input-user-is-gestor')
     if (check) delete check.dataset.userTouched
+    const checkAdmin = $('input-user-is-admin')
+    if (checkAdmin) {
+      checkAdmin.checked = false
+      delete checkAdmin.dataset.userTouched
+    }
     const err = $('cadastrar-usuario-error')
     if (err) {
       err.hidden = true
@@ -2779,7 +2801,7 @@ function isCadastroFormReadyForToken() {
   const setor = resolveSetorForCadastro(codigo, setorNome)
   if (!setor || !setor.nome || !setor.codigo) return false
 
-  if (!isGestorCadastroChecked()) {
+  if (!isPrivilegedCadastroChecked()) {
     syncSelectedUserTiposStateFromDom()
     if (getSelectedUserTipos().length === 0) return false
   }
@@ -3011,14 +3033,16 @@ async function saveUsuarioHnmd(event) {
   const nome = ($('input-user-nome').value || '').trim()
   const postoGraduacao = getSelectedPostoGraduacao()
   const isGestor = isGestorCadastroChecked()
+  const isAdmin = isAdminCadastroChecked()
+  const privileged = isGestor || isAdmin
   const editingCodigo = getEditingUsuarioCodigo()
   const isEdit = Boolean(editingCodigo)
   // Antes de ler: garante fieldset visível e inputs habilitados; espelha marcações no Set.
-  if (!isGestor) {
+  if (!privileged) {
     enableUserTipoInputs()
     syncSelectedUserTiposStateFromDom()
   }
-  const funcoes = isGestor ? [] : getSelectedUserTipos()
+  const funcoes = privileged ? [] : getSelectedUserTipos()
   let accessCode = (($('input-user-access-code') && $('input-user-access-code').value) || '')
     .trim()
     .toUpperCase()
@@ -3056,10 +3080,11 @@ async function saveUsuarioHnmd(event) {
     showError('Informe o nome do setor / clínica.')
     return
   }
-  if (!isGestor && funcoes.length === 0) {
+  if (!privileged && funcoes.length === 0) {
     const debugNodes = getTipoCheckboxNodes()
     console.warn('[cadastro-tipos]', {
       isGestor,
+      isAdmin,
       nodeCount: debugNodes.length,
       ids: debugNodes.map((el) => el.id || '(no-id)'),
       values: debugNodes.map((el) => el.value),
@@ -3071,7 +3096,7 @@ async function saveUsuarioHnmd(event) {
     showError('Marque ao menos um Tipo de cadastro (o setor pode ter várias funções).')
     return
   }
-  if (!isGestor) {
+  if (!privileged) {
     for (const tipo of funcoes) {
       const holders = findHoldersForTipo(tipo, isEdit ? editingCodigo : setor.codigo)
       if (holders.length) {
@@ -3102,6 +3127,7 @@ async function saveUsuarioHnmd(event) {
     // Fallback: servidores Dashboard antigos ignoram postoGraduacao — a sigla vai no token e o PS extrai.
     accessCode: accessCode ? `${accessCode}__POSTO__${postoGraduacao}` : '',
     isGestor,
+    isAdmin,
     funcoes,
   }
   if (isEdit) {
@@ -4085,9 +4111,37 @@ function hideBootLoader() {
   }, 420)
 }
 
+function rotuloAtualizacao(numero) {
+  const texto = String(numero ?? '').trim().replace(',', '.')
+  if (!texto || texto === '0') return 'Sem atualização instalada'
+  if (/^\d+$/.test(texto)) {
+    const legado = Number(texto)
+    if (!Number.isFinite(legado) || legado <= 0) return 'Sem atualização instalada'
+    if (legado <= 9) return `Atualização 1.${legado}`
+    const deslocado = legado - 10
+    return `Atualização ${Math.floor(deslocado / 10) + 2}.${deslocado % 10}`
+  }
+  if (/^[1-9]\d*\.\d$/.test(texto)) return `Atualização ${texto}`
+  return 'Sem atualização instalada'
+}
+
+async function loadAtualizacaoRotulo() {
+  const el = $('atualizacao-rotulo')
+  if (!el) return
+  try {
+    const res = await fetch('/api/atualizacao', { credentials: 'same-origin' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    el.textContent = rotuloAtualizacao(data.atual)
+  } catch {
+    el.textContent = 'Sem atualização instalada'
+  }
+}
+
 async function bootLoad() {
   const steps = [
     { label: 'Coletando métricas do servidor…', run: () => loadMetrics({ light: true }) },
+    { label: 'Lendo a atualização instalada…', run: () => loadAtualizacaoRotulo() },
     { label: 'Carregando catálogo de setores HNMD…', run: () => refreshHnmdSetoresCatalog() },
     { label: 'Lendo configuração do gestor…', run: () => loadGestorConfig() },
     { label: 'Verificando controle do servidor…', run: () => loadServerControl() },
@@ -4605,6 +4659,60 @@ function wireBackupCard() {
   if (confirmBtn) confirmBtn.addEventListener('click', () => void confirmCarregarDados())
 }
 
+async function onInstalarAtualizacaoPicked(ev) {
+  const input = ev.target
+  const file = input?.files?.[0]
+  if (input) input.value = ''
+  if (!file) return
+  const name = String(file.name || '')
+  if (!name.toLowerCase().endsWith('.exe')) {
+    window.alert('Selecione o executável da atualização.')
+    return
+  }
+  if (
+    !window.confirm(
+      `Instalar "${name}"?\n\nO servidor vai aplicar esta atualização. Banco, certificados, config.env e cadastros serão preservados.`,
+    )
+  ) {
+    return
+  }
+  const btn = $('btn-instalar-atualizacao')
+  const label = btn ? btn.textContent : ''
+  if (btn) {
+    btn.disabled = true
+    btn.textContent = 'Instalando…'
+  }
+  try {
+    const contentBase64 = await fileToBase64(file)
+    const res = await fetch('/api/instalar-atualizacao', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: name, contentBase64 }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || data.ok === false) {
+      throw new Error(data.error || `HTTP ${res.status}`)
+    }
+    window.alert(data.message || 'Atualização instalada.')
+    window.location.reload()
+  } catch (err) {
+    window.alert(err instanceof Error ? err.message : 'Falha ao instalar a atualização.')
+  } finally {
+    if (btn) {
+      btn.disabled = false
+      btn.textContent = label || 'Instalar atualização'
+    }
+  }
+}
+
+function wireInstalarAtualizacao() {
+  const btn = $('btn-instalar-atualizacao')
+  const input = $('input-instalar-atualizacao')
+  if (!btn || !input) return
+  btn.addEventListener('click', () => input.click())
+  input.addEventListener('change', (ev) => void onInstalarAtualizacaoPicked(ev))
+}
+
 async function logoutDashboard() {
   try {
     await fetch('/api/dashboard-logout', { method: 'POST', credentials: 'same-origin' })
@@ -4614,11 +4722,27 @@ async function logoutDashboard() {
   redirectToDashboardLogin()
 }
 
+function abrirTecnologiaFuncionalidade() {
+  if (window.parent && window.parent !== window) {
+    window.parent.postMessage({ type: 'painel-servidor-abrir-tecnologia' }, window.location.origin)
+    return
+  }
+  const host = window.location.hostname || '127.0.0.1'
+  const proto = window.location.protocol === 'https:' ? 'https:' : 'http:'
+  window.location.href = `${proto}//${host}/admin/tecnologia`
+}
+
 function boot() {
-  $('btn-refresh').addEventListener('click', () => void loadMetrics({ fresh: true }))
+  const btnTecnologia = $('btn-tecnologia-funcionalidade')
+  if (btnTecnologia) btnTecnologia.addEventListener('click', abrirTecnologiaFuncionalidade)
+  $('btn-refresh').addEventListener('click', () => {
+    void loadMetrics({ fresh: true })
+    void loadAtualizacaoRotulo()
+  })
   const logoutBtn = $('btn-logout')
   if (logoutBtn) logoutBtn.addEventListener('click', () => void logoutDashboard())
   wireBackupCard()
+  wireInstalarAtualizacao()
   wireSetoresHnmdModal()
   const powerBtn = $('btn-server-power')
   if (powerBtn) powerBtn.addEventListener('click', () => void toggleServerPower())
@@ -4650,6 +4774,21 @@ function boot() {
   if (checkGestor) {
     checkGestor.addEventListener('change', () => {
       checkGestor.dataset.userTouched = '1'
+      if (checkGestor.checked) {
+        const checkAdminOff = $('input-user-is-admin')
+        if (checkAdminOff) checkAdminOff.checked = false
+      }
+      syncUserTiposVisibility()
+    })
+  }
+  const checkAdmin = $('input-user-is-admin')
+  if (checkAdmin) {
+    checkAdmin.addEventListener('change', () => {
+      checkAdmin.dataset.userTouched = '1'
+      if (checkAdmin.checked) {
+        const gestorOff = $('input-user-is-gestor')
+        if (gestorOff && !gestorOff.disabled) gestorOff.checked = false
+      }
       syncUserTiposVisibility()
     })
   }

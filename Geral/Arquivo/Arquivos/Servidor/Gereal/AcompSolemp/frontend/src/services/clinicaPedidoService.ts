@@ -15,7 +15,7 @@ import {
 import { CLINICA_ETAPA_ACOES } from '@/utils/portal'
 import { getSolempDefaults, type SolempNumeroParts } from '@/utils/solemp'
 import { delay, loadAppData, loadFreshAppData, saveAppData } from '@/mocks/seed'
-import { removePedidosFromAppData } from '@/utils/pedidoCleanup'
+import { excluirPedidoIndividual, type PedidoExclusao } from '@/utils/exclusaoIndividual'
 import {
   notifyPlanilhaCorrigidaReenviada,
   notifySetoresEtapasAtivas,
@@ -782,22 +782,53 @@ export const clinicaPedidoService = {
       return 0
     }
 
-    removePedidosFromAppData(data, pedidoIds)
-    saveAppData(data)
-    return pedidoIds.size
+    return excluirVariosPedidos([...pedidoIds])
   },
 
   async deletePedidosByIds(pedidoIds: string[]): Promise<number> {
-    const data = loadAppData()
     const ids = new Set(pedidoIds)
     if (ids.size === 0) {
-      saveAppData(data)
+      saveAppData(loadAppData())
       return 0
     }
-    removePedidosFromAppData(data, ids)
-    saveAppData(data)
-    return ids.size
+    return excluirVariosPedidos([...ids])
   },
+}
+
+async function excluirVariosPedidos(ids: string[]): Promise<number> {
+  let excluidos = 0
+  for (const id of ids) {
+    let info: PedidoExclusao | undefined
+    let paths: string[] = []
+    if (isCloudAppDataSync()) {
+      const tenantId = getTenantId()
+      if (!tenantId) throw new Error('Hospital não identificado.')
+      const atualAntes = loadAppData()
+      const pedido = atualAntes.pedidos.find((p) => p.id === id)
+      const { data, error } = await getSupabaseClient().rpc('delete_pedido_individual', {
+        p_tenant_id: tenantId,
+        p_pedido_id: id,
+        p_confirmacao: pedido?.numero || id,
+      })
+      if (error) throw new Error(error.message || 'Não foi possível excluir a timeline.')
+      const resposta = (data ?? {}) as { storagePaths?: string[]; exclusao?: PedidoExclusao }
+      info = resposta.exclusao
+      paths = resposta.storagePaths ?? []
+    }
+    const atual = loadAppData()
+    excluirPedidoIndividual(atual, id, info)
+    saveAppData(atual)
+    excluidos += 1
+    if (paths.length > 0) {
+      const { error } = await getSupabaseClient().storage.from('planilha-anexos').remove(paths)
+      if (error) {
+        throw new Error(
+          `A timeline foi excluída, mas não foi possível remover todos os arquivos anexados: ${error.message}`,
+        )
+      }
+    }
+  }
+  return excluidos
 }
 
 /**

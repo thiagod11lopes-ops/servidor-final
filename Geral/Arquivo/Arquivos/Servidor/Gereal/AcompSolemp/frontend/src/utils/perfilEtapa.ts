@@ -54,6 +54,11 @@ export function chavesEtapaParaPerfil(
       }
       continue
     }
+    if (p === 'CONTABILIDADE_IMH') {
+      chaves.add('DIV_MAT_CONTABILIDADE_IMH')
+      chaves.add('DIV_MAT_INDENIZADO')
+      continue
+    }
     const chave = PERFIL_PARA_CHAVE_ETAPA[p]
     if (chave) chaves.add(chave)
   }
@@ -63,6 +68,7 @@ export function chavesEtapaParaPerfil(
   // Fallback: só o perfil ativo (usuário sem perfis[] / papel legado).
   if (perfil === 'CONFECCAO_SOLEMP') return ['DIV_MAT_CONFECCAO_SOLEMP']
   if (perfil === 'FINANCEIRO') return ['DIV_MAT_FINANCAS', 'DIV_MAT_EMPENHADO']
+  if (perfil === 'CONTABILIDADE_IMH') return ['DIV_MAT_CONTABILIDADE_IMH', 'DIV_MAT_INDENIZADO']
   const chave = PERFIL_PARA_CHAVE_ETAPA[perfil]
   return chave ? [chave] : []
 }
@@ -109,7 +115,7 @@ export function chavePendenteParaPerfil(
 
 export function getHomeRouteForPerfil(perfil: UserRole): string {
   if (perfil === 'CLINICA' || perfil === 'MEDICAMENTO' || perfil === 'EMPENHADO') return '/clinica/timelines'
-  if (perfil === 'FINANCEIRO') return '/financeiro/pagamentos'
+  if (perfil === 'FINANCEIRO') return '/financeiro/timelines?etapa=DIV_MAT_FINANCAS'
   if (PERFIS_SETOR.includes(perfil)) return '/ordenador/timelines'
   return '/login'
 }
@@ -119,6 +125,8 @@ export function getDemoHomeRouteForPerfil(perfil: UserRole): string {
 }
 
 export function getEtapasAtivasIds(pedido: Pedido): string[] {
+  // Processo concluído guarda a última etapa em etapaAtualId, mas a fila já está vazia.
+  if (pedido.concluido) return []
   if (pedido.etapasAtivasIds?.length) return pedido.etapasAtivasIds
   return pedido.etapaAtualId ? [pedido.etapaAtualId] : []
 }

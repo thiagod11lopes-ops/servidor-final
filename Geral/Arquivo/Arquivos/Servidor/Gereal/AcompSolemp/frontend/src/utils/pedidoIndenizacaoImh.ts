@@ -13,6 +13,18 @@ export interface PedidoIndenizacaoImh {
   percentual: string
 }
 
+/** Confecção, Aguardando NE/empenho e Empenhado não usam valor a indenizar. */
+const ETAPAS_SEM_VALOR_INDENIZAR = new Set([
+  'DIV_MAT_CONFECCAO_SOLEMP',
+  'DIV_MAT_FINANCAS',
+  'DIV_MAT_EMPENHADO',
+])
+
+export function etapaExibeValorIndenizar(chave?: string | null): boolean {
+  if (!chave) return true
+  return !ETAPAS_SEM_VALOR_INDENIZAR.has(chave)
+}
+
 function valorImh(linha: ImhAbaLinha): number {
   return linhaImhValorIndenizarNumerico({
     ...linha,

@@ -85,7 +85,9 @@ Set-EnvKey $supabaseEnv 'ADDITIONAL_REDIRECT_URLS' (
   "http://${ip},http://${ip}/redefinir-senha,http://${ip}/login," +
   "https://${ip},https://${ip}/redefinir-senha,https://${ip}/login," +
   "http://${ip}:${appPort},http://${ip}:${appPort}/redefinir-senha," +
-  "http://localhost:${appPort},http://127.0.0.1:${appPort},http://127.0.0.1:${appPort}/login"
+  "http://localhost:${appPort},http://127.0.0.1:${appPort},http://127.0.0.1:${appPort}/login," +
+  "https://127.0.0.1,https://127.0.0.1/login,https://127.0.0.1/redefinir-senha," +
+  "http://127.0.0.1,http://127.0.0.1/login,http://127.0.0.1/redefinir-senha"
 )
 
 $feEnv = Join-Path $frontendDir '.env'
@@ -142,7 +144,7 @@ New-Item -ItemType Directory -Force -Path $clienteDir | Out-Null
   "ALIAS=$ip"
   "IP=$ip"
   "APP_PORT=80"
-  "PUBLIC_URL=http://$ip"
+  "PUBLIC_URL=https://$ip"
 ) | Set-Content -Path (Join-Path $clienteDir 'hosts-map.env') -Encoding ASCII
 
 # hosts local (esta maquina) — necessario para https://alias resolver neste PC

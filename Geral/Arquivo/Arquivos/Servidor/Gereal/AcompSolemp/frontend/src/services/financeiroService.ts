@@ -7,6 +7,18 @@ import {
 } from '@/utils/workflowAdvance'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { confirmWorkflowOrRollback, ensurePedidoOnServer } from '@/services/workflowServerService'
+import { authService } from '@/services/authService'
+
+function usuarioFinanceiro(
+  data: ReturnType<typeof loadAppData>,
+  usuarioId: string,
+) {
+  const session = authService.getFinanceiroUser()
+  if (session && session.id === usuarioId && userHasPerfil(session, 'FINANCEIRO')) {
+    return session
+  }
+  return data.usuarios.find((u) => u.id === usuarioId && userHasPerfil(u, 'FINANCEIRO'))
+}
 
 function getContext(data: ReturnType<typeof loadAppData>) {
   return {
@@ -136,9 +148,7 @@ export const financeiroService = {
     },
   ): Promise<PedidoComDetalhes> {
     let data = loadAppData()
-    const usuario = data.usuarios.find(
-      (u) => u.id === usuarioId && userHasPerfil(u, 'FINANCEIRO'),
-    )
+    const usuario = usuarioFinanceiro(data, usuarioId)
     if (!usuario) throw new Error('Usuário não autorizado')
 
     await ensurePedidoOnServer(pedidoId)
@@ -158,9 +168,7 @@ export const financeiroService = {
     usuarioId: string,
   ): Promise<PedidoComDetalhes> {
     let data = loadAppData()
-    const usuario = data.usuarios.find(
-      (u) => u.id === usuarioId && userHasPerfil(u, 'FINANCEIRO'),
-    )
+    const usuario = usuarioFinanceiro(data, usuarioId)
     if (!usuario) throw new Error('Usuário não autorizado')
 
     data = marcarAguardandoEmpenhoForPedido(data, pedidoId, usuario)

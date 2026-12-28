@@ -63,6 +63,6 @@ export function detailPathForSearchPortal(
     case 'ordenador':
       return `/ordenador/timelines/${pedidoId}`
     case 'financeiro':
-      return `/financeiro/pagamentos/${pedidoId}`
+      return `/financeiro/timelines/${pedidoId}?etapa=DIV_MAT_FINANCAS`
   }
 }

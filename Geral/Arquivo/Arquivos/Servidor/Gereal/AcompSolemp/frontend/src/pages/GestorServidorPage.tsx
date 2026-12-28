@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Alert, Box, Button, Chip, CircularProgress, Typography } from '@mui/material'
+import { Alert, Box, Button, CircularProgress } from '@mui/material'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { supabaseAuthAdapter } from '@/supabase/authAdapter'
+import { ADMIN_TECNOLOGIA_ROUTE } from '@/utils/adminTeste'
 
 export default function GestorServidorPage() {
   const { gestorUser, impersonationTargetEmail } = useAuth()
+  const navigate = useNavigate()
   const [ready, setReady] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -16,16 +19,12 @@ export default function GestorServidorPage() {
 
     async function openDashboard() {
       try {
-        if (
-          !gestorUser ||
-          (gestorUser.perfil !== 'GESTOR' && gestorUser.perfil !== 'ADMINISTRADOR') ||
-          impersonationTargetEmail
-        ) {
-          throw new Error('Apenas o Gestor pode visualizar o painel do servidor.')
+        if (!gestorUser || gestorUser.perfil !== 'ADMINISTRADOR' || impersonationTargetEmail) {
+          throw new Error('Apenas o Admin pode abrir o painel do servidor.')
         }
         const session = await supabaseAuthAdapter.getSession()
         if (!session?.access_token) {
-          throw new Error('Sessão do Gestor expirada. Entre novamente no sistema.')
+          throw new Error('Sessão expirada. Entre novamente no sistema.')
         }
         const res = await fetch('/painel-servidor/api/view-session', {
           method: 'POST',
@@ -60,56 +59,58 @@ export default function GestorServidorPage() {
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return
+      if (event.data?.type === 'painel-servidor-abrir-tecnologia') {
+        navigate(ADMIN_TECNOLOGIA_ROUTE)
+        return
+      }
       if (event.data?.type !== 'painel-servidor-sessao-expirada') return
       setReady(false)
-      setError('A sessão de visualização expirou. Clique em Recarregar para abrir o painel novamente.')
+      setError('A sessão do painel expirou. Clique em Recarregar para abrir o painel novamente.')
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
-  }, [])
+  }, [navigate])
+
+  if (error) {
+    return (
+      <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 3 }}>
+        <Box sx={{ maxWidth: 480, width: '100%' }}>
+          <Alert
+            severity="warning"
+            action={
+              <Button color="inherit" size="small" onClick={() => setAttempt((n) => n + 1)}>
+                Recarregar
+              </Button>
+            }
+          >
+            {error}
+          </Alert>
+        </Box>
+      </Box>
+    )
+  }
+
+  if (!ready) {
+    return (
+      <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center' }}>
+        <CircularProgress aria-label="Carregando painel do servidor" />
+      </Box>
+    )
+  }
 
   return (
-    <Box>
-      <Box
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: 1.5,
-          mb: 1.5,
-        }}
-      >
-        <Typography variant="h5" component="h1" sx={{ fontWeight: 700 }}>
-          Servidor
-        </Typography>
-        <Chip label="Somente visualização" size="small" color="success" variant="outlined" />
-        <Button sx={{ ml: 'auto' }} onClick={() => setAttempt((n) => n + 1)}>
-          Recarregar
-        </Button>
-      </Box>
-      {error ? (
-        <Alert severity="warning">{error}</Alert>
-      ) : ready ? (
-        <Box
-          key={attempt}
-          component="iframe"
-          title="Painel do servidor — somente visualização"
-          src="/painel-servidor/index.html"
-          sx={{
-            display: 'block',
-            width: '100%',
-            height: { xs: '75dvh', md: 'calc(100dvh - 170px)' },
-            minHeight: 520,
-            border: 0,
-            borderRadius: 2,
-            bgcolor: '#0b1712',
-          }}
-        />
-      ) : (
-        <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
-          <CircularProgress aria-label="Carregando painel do servidor" />
-        </Box>
-      )}
-    </Box>
+    <Box
+      key={attempt}
+      component="iframe"
+      title="Painel do servidor"
+      src="/painel-servidor/index.html"
+      sx={{
+        display: 'block',
+        width: '100%',
+        height: '100dvh',
+        border: 0,
+        bgcolor: '#0b1712',
+      }}
+    />
   )
 }

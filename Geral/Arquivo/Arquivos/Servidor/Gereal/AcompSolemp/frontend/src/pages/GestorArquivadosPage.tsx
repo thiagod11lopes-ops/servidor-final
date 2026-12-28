@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Box, Paper, Tab, Tabs, Typography, Alert } from '@mui/material'
 import ArchiveIcon from '@mui/icons-material/Archive'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { ProcessosArquivadosTable } from '@/components/workflow/ProcessosArquivadosTable'
 import { useProcessosArquivadosGestor } from '@/hooks/useProcessosArquivados'
+import { etapaArquivoMostraEmpenho } from '@/utils/processoArquivamento'
+import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
 
 export default function GestorArquivadosPage() {
+  const navigate = useNavigate()
   const { data: processos = [], isLoading } = useProcessosArquivadosGestor()
   const [aba, setAba] = useState(0)
 
@@ -62,7 +66,18 @@ export default function GestorArquivadosPage() {
             <ProcessosArquivadosTable
               processos={filtrados}
               showSetor={aba === 0}
+              showEmpenho={filtrados.some((processo) =>
+                etapaArquivoMostraEmpenho(processo.etapaChave),
+              )}
+              showNotaFiscal={
+                filtrados.length > 0 &&
+                filtrados.every((processo) => processo.etapaChave === 'DIV_MAT_EMPENHADO')
+              }
+              showValorIndenizado={filtrados.some((processo) =>
+                etapaExibeValorIndenizar(processo.etapaChave),
+              )}
               emptyMessage="Nenhum processo arquivado."
+              onAbrirTimeline={(processo) => navigate(`/gestor/timeline/${processo.pedidoId}`)}
             />
           </>
         )}

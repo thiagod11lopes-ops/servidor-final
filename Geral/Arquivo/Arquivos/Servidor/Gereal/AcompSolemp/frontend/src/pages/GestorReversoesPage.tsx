@@ -30,6 +30,7 @@ import type { PedidoPlanilhaEnvioState, ReversaoTimeline } from '@/types'
 import { NotificationPanel } from '@/components/notifications/NotificationPanel'
 import { TIPOS_NOTIFICACAO_REVERSAO } from '@/utils/notificacoes'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
+import { loadAppData, peekAppDataCache } from '@/mocks/seed'
 
 const statusLabel: Record<ReversaoTimeline['status'], { label: string; color: 'warning' | 'success' | 'info' }> = {
   PENDENTE: { label: 'Pendente', color: 'warning' },
@@ -64,6 +65,18 @@ export default function GestorReversoesPage() {
   const planilhaEnvio = useMemo(() => {
     if (!planilhaRev) return null
     return pedidoPlanilhaEnvioService.getForPedido(planilhaRev.pedidoId)
+  }, [planilhaRev])
+  const documentosPedido = useMemo(() => {
+    if (!planilhaRev) {
+      return { solempNumero: null as string | null, notaFiscalNumero: null as string | null }
+    }
+    const data = peekAppDataCache() ?? loadAppData()
+    const solemp = data.solemp.find((s) => s.pedidoId === planilhaRev.pedidoId)
+    const nota = data.notasFiscais.find((n) => n.pedidoId === planilhaRev.pedidoId)
+    return {
+      solempNumero: solemp?.numero?.trim() || null,
+      notaFiscalNumero: nota?.numero?.trim() || null,
+    }
   }, [planilhaRev])
 
   const handleVerPlanilha = (rev: ReversaoTimeline) => {
@@ -232,6 +245,8 @@ export default function GestorReversoesPage() {
         pedidoNumero={planilhaRev?.pedidoNumero ?? ''}
         planilha={planilhaEnvio}
         preferFormato={resolvePreferFormatoPlanilha(planilhaEnvio)}
+        solempNumero={documentosPedido.solempNumero}
+        notaFiscalNumero={documentosPedido.notaFiscalNumero}
         title={
           planilhaRev
             ? `Planilha — ${planilhaRev.pedidoNumero} (${planilhaRev.clinicaNome})`

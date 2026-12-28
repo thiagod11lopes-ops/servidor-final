@@ -1796,8 +1796,8 @@ export default function ClinicaNovoPedidoPage() {
       setEnvioAnexos([])
       void clearEnvioAnexosDraft(resolvedClinicaId)
 
-      const { useCloudAppDataSync } = await import('@/config/dataSource')
-      if (useCloudAppDataSync()) {
+      const { isCloudAppDataSync } = await import('@/config/dataSource')
+      if (isCloudAppDataSync()) {
         const { flushSupabaseAppDataSyncWithRetry } = await import('@/data/persistence/supabaseSync')
         const gravou = await flushSupabaseAppDataSyncWithRetry()
         const { pedidoEstaNoServidor, planilhaEnvioEstaNoServidor } = await import(

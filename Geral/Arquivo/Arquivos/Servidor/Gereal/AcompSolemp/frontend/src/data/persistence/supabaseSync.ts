@@ -23,6 +23,7 @@ let lastLocalMutationAtMs = 0
 let latestScheduleSeq = 0
 /** Invalida uploads em voo (ex.: seed fictício) para o restore real prevalecer. */
 let writeEpoch = 0
+const exclusoesRecebidas = new Set<string>()
 
 /** Maior `updated_at` do app_state já aplicado localmente (ms) — base do "algo mudou?" barato. */
 let lastRemoteSeenMs = 0
@@ -399,7 +400,14 @@ export function subscribeAppStateRealtime(
               : null
           const wipeId = String(authority?.systemWipeId || '').trim()
           const restoreId = String(authority?.systemRestoreId || '').trim()
-          if (!wipeId && !restoreId && shouldIgnoreRemoteAppData(updatedAtMs)) return
+          const exclusoesRemotas = Object.keys(remoteData?.pedidosExclusoes ?? {})
+          const exclusaoNova =
+            exclusoesRemotas.length > 0 &&
+            exclusoesRemotas.some((id) => !exclusoesRecebidas.has(`${tenantId}:${id}`))
+          if (!wipeId && !restoreId && !exclusaoNova && shouldIgnoreRemoteAppData(updatedAtMs)) {
+            return
+          }
+          for (const id of exclusoesRemotas) exclusoesRecebidas.add(`${tenantId}:${id}`)
           noteRemoteAppStateSeen(updatedAtMs)
           // Remoto aplicado: a versão (rev) e o payload viram a base da próxima gravação condicional.
           noteAppStateRev(row.rev, row.payload)
@@ -412,6 +420,49 @@ export function subscribeAppStateRealtime(
     .subscribe()
 
   return () => {
+    void client.removeChannel(channel)
+  }
+}
+
+/**
+ * Pedidos e envio vivem em tabelas próprias. O evento avisa a outra sessão
+ * mesmo quando o blob do app_state ainda não chegou.
+ */
+export function subscribeProcessoRealtime(onChange: () => void): () => void {
+  if (!isCloudAppDataSync()) return () => undefined
+  const tenantId = getTenantId()
+  if (!tenantId) return () => undefined
+
+  const client = getSupabaseClient()
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const notify = () => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => {
+      timer = null
+      onChange()
+    }, 350)
+  }
+  const channel = client
+    .channel(`processo:${tenantId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'pedidos', filter: `tenant_id=eq.${tenantId}` },
+      notify,
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'pedido_planilha_envio',
+        filter: `tenant_id=eq.${tenantId}`,
+      },
+      notify,
+    )
+    .subscribe()
+
+  return () => {
+    if (timer) clearTimeout(timer)
     void client.removeChannel(channel)
   }
 }

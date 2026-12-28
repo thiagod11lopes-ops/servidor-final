@@ -8,7 +8,8 @@
 
 param(
   [Parameter(Mandatory = $true)]
-  [string]$Path
+  [string]$Path,
+  [switch]$RestoreAcesso
 )
 
 $ErrorActionPreference = 'Stop'
@@ -91,6 +92,7 @@ try {
   $dollarPayload = '$' + $tag + '$' + $payloadJson + '$' + $tag + '$'
 
   $tables = @(
+    'pedidos_excluidos',
     'pedidos', 'pedido_planilha_envio', 'anexos', 'planilhas_livres', 'consumo_planilha',
     'app_kv', 'pedido_historico', 'chat_mensagens', 'reversoes', 'notificacoes',
     'processos_arquivados', 'clinicas', 'empresas', 'materiais', 'usuarios',
@@ -284,6 +286,21 @@ try {
 
   Write-Host "==> Restaurando:`n  $Path"
   [void](Invoke-SupabaseSql $sql)
+  if ($RestoreAcesso -and $work) {
+    $acessoDir = Join-Path $work 'acesso'
+    $stateDir = Join-Path (Get-ServidorRoot) 'state'
+    if (Test-Path -LiteralPath $acessoDir) {
+      New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
+      foreach ($nome in @('usuarios-hnmd.json', 'setores-hnmd.json', 'gestor-config.json')) {
+        $origem = Join-Path $acessoDir $nome
+        if (Test-Path -LiteralPath $origem) {
+          Copy-Item -LiteralPath $origem -Destination (Join-Path $stateDir $nome) -Force
+        }
+      }
+      Write-Host 'Cadastro de acesso restaurado a partir do ZIP. As senhas continuam no pacote do servidor.'
+    }
+  }
+
   Write-Host 'Restauracao concluida (blob + tabelas). Atualize o AcompOPMS no navegador (F5).'
 }
 finally {

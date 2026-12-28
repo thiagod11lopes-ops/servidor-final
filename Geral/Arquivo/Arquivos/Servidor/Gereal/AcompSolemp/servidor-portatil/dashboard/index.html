@@ -11,10 +11,10 @@
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/styles.css?v=20261129e" />
+    <link rel="stylesheet" href="/styles.css?v=20261228d" />
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" defer></script>
     <script src="/setores-hnmd.js?v=20261128d" defer></script>
-    <script src="/app.js?v=20261129e" defer></script>
+    <script src="/app.js?v=20261228d" defer></script>
   </head>
   <body class="shell is-loading">
     <div class="bg-glow" aria-hidden="true"></div>
@@ -61,6 +61,15 @@
             >
               <span aria-hidden="true">?</span>
             </button>
+            <span class="atualizacao-rotulo" id="atualizacao-rotulo" title="Última atualização instalada">Sem atualização instalada</span>
+            <button
+              type="button"
+              class="btn-tecnologia"
+              id="btn-tecnologia-funcionalidade"
+              title="Abrir Tecnologia e funcionalidade"
+            >
+              Tecnologia e funcionalidade
+            </button>
           </div>
         </div>
       </div>
@@ -103,6 +112,10 @@
           <span class="meta-label">Atualizado</span>
           <span class="meta-value" id="updated-at">—</span>
         </div>
+        <button type="button" class="btn-refresh" id="btn-instalar-atualizacao" title="Escolher o executável da atualização neste computador">
+          Instalar atualização
+        </button>
+        <input id="input-instalar-atualizacao" type="file" accept=".exe,application/vnd.microsoft.portable-executable" hidden />
         <button type="button" class="btn-refresh" id="btn-refresh" title="Atualizar agora">
           Atualizar
         </button>
@@ -654,6 +667,15 @@
                       <input type="checkbox" id="input-user-is-gestor" />
                       <span>
                         Cadastrar como <strong>Gestor</strong><span id="gestor-label-suffix" hidden> (Gestor cadastrado)</span>
+                      </span>
+                    </label>
+                  </div>
+
+                  <div class="gestor-option-block" id="wrap-is-admin">
+                    <label class="check-gestor" id="label-is-admin">
+                      <input type="checkbox" id="input-user-is-admin" />
+                      <span>
+                        Cadastrar como <strong>Admin</strong>
                       </span>
                     </label>
                   </div>

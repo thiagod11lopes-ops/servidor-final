@@ -52,9 +52,10 @@ export function useLiveAppDataSync(): void {
     if (!cloud) return
 
     let unsubscribe: () => void = () => undefined
+    let unsubscribeProcesso: (() => void) | undefined
     let cancelled = false
 
-    const applyIfNewer = async (force = false) => {
+    const applyIfNewer = async (force = false, allowSameStamp = false) => {
       try {
         const now = Date.now()
         if (!force && now - lastFocusHydrateAt.current < FOCUS_HYDRATE_MIN_MS) {
@@ -83,11 +84,15 @@ export function useLiveAppDataSync(): void {
         }
         if (
           lastRemoteUpdatedAt.current &&
-          snapshot.updatedAt <= lastRemoteUpdatedAt.current
+          (allowSameStamp
+            ? snapshot.updatedAt < lastRemoteUpdatedAt.current
+            : snapshot.updatedAt <= lastRemoteUpdatedAt.current)
         ) {
           return
         }
-        lastRemoteUpdatedAt.current = snapshot.updatedAt
+        if (!lastRemoteUpdatedAt.current || snapshot.updatedAt > lastRemoteUpdatedAt.current) {
+          lastRemoteUpdatedAt.current = snapshot.updatedAt
+        }
         lastFullHydrateAt.current = Date.now()
         const { noteRemoteAppStateSeen } = await import('@/data/persistence/supabaseSync')
         noteRemoteAppStateSeen(remoteMs)
@@ -106,8 +111,11 @@ export function useLiveAppDataSync(): void {
       void applyIfNewer(false)
     }
 
-    void import('@/data/persistence/supabaseSync').then(({ subscribeAppStateRealtime }) => {
+    void import('@/data/persistence/supabaseSync').then(({ subscribeAppStateRealtime, subscribeProcessoRealtime }) => {
       if (cancelled) return
+      unsubscribeProcesso = subscribeProcessoRealtime(() => {
+        void applyIfNewer(true, true)
+      })
       unsubscribe = subscribeAppStateRealtime((remote, updatedAtMs, meta) => {
         lastRemoteUpdatedAt.current = new Date(updatedAtMs).toISOString()
 
@@ -181,6 +189,7 @@ export function useLiveAppDataSync(): void {
     return () => {
       cancelled = true
       unsubscribe()
+      unsubscribeProcesso?.()
       document.removeEventListener('visibilitychange', refreshWhenVisible)
       window.removeEventListener('focus', refreshWhenVisible)
     }

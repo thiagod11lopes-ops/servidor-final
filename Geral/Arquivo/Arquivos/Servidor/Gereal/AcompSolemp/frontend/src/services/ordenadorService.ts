@@ -38,6 +38,7 @@ import {
 } from '@/utils/perfilEtapa'
 import { userHasPerfil } from '@/utils/userPerfis'
 import { pedidoPlanilhaEnvioService } from '@/services/pedidoPlanilhaEnvioService'
+import { contarLinhasPendentes } from '@/utils/planilhaChecklist'
 import {
   confirmWorkflowOrRollback,
   ensurePedidoOnServer,
@@ -46,6 +47,12 @@ import {
 
 const CONFLITO_PEDIDO =
   'O pedido foi alterado por outra pessoa. Recarregue e tente de novo.'
+
+const PERFIS_LEITURA_SETOR = [...PERFIS_SETOR, 'FINANCEIRO'] as const
+
+function usuarioPodeLerSetor(usuario: { perfil: UserRole; perfis?: UserRole[] }): boolean {
+  return PERFIS_LEITURA_SETOR.some((perfil) => userHasPerfil(usuario, perfil))
+}
 
 async function alinharPedidoAoServidor(): Promise<void> {
   if (!isCloudAppDataSync()) return
@@ -128,8 +135,28 @@ async function resolveDataForSetor(
     usuario = data.usuarios.find((item) => item.id === usuarioId && item.ativo) ?? null
   }
 
+  // A sessão do portal define o setor em uso. No teste do Admin o cadastro pode
+  // continuar no setor anterior; sem isso a IMH via a etapa como já concluída.
+  try {
+    const { authService } = await import('@/services/authService')
+    const session =
+      authService.getOrdenadorUser() ||
+      authService.getFinanceiroUser() ||
+      null
+    if (session && session.id === usuarioId && usuarioPodeLerSetor(session)) {
+      usuario = {
+        ...(usuario ?? session),
+        ...session,
+        ativo: true,
+        clinicaId: session.clinicaId ?? usuario?.clinicaId ?? null,
+      }
+    }
+  } catch {
+    // segue com o cadastro
+  }
+
   // HNMD (Auditoria/Confecção/IMH): sessão Auth existe, mas o usuário pode não estar no AppData.
-  if (!usuario || !PERFIS_SETOR.some((perfil) => userHasPerfil(usuario!, perfil))) {
+  if (!usuario || !usuarioPodeLerSetor(usuario)) {
     try {
       const { authService } = await import('@/services/authService')
       const session =
@@ -139,7 +166,7 @@ async function resolveDataForSetor(
       if (
         session &&
         session.id === usuarioId &&
-        PERFIS_SETOR.some((perfil) => userHasPerfil(session, perfil))
+        usuarioPodeLerSetor(session)
       ) {
         const usuarios = Array.isArray(data.usuarios) ? data.usuarios : []
         const nextUser: User = {
@@ -162,7 +189,7 @@ async function resolveDataForSetor(
     }
   }
 
-  if (!usuario || !PERFIS_SETOR.some((perfil) => userHasPerfil(usuario!, perfil))) {
+  if (!usuario || !usuarioPodeLerSetor(usuario)) {
     return { data, usuario: null }
   }
 
@@ -433,6 +460,26 @@ export const ordenadorService = {
       throw new Error(
         'Receba a planilha antes de enviar. Clique em Receber Planilha primeiro.',
       )
+    }
+
+    if (chaveGate === 'DIV_MAT_AUDITORIA' || chaveGate === 'DIV_MAT_CONTABILIDADE_IMH') {
+      const planilha = pedidoPlanilhaEnvioService.getForPedido(pedidoId)
+      const preferFormato =
+        planilha?.imhAbaLinhas?.length ||
+        planilha?.imhMedicamentoLinhas?.length ||
+        planilha?.linhas?.length
+          ? 'imh'
+          : planilha?.divMaterialLinhas?.length
+            ? 'divMaterial'
+            : 'imh'
+      const { pendentes } = contarLinhasPendentes(
+        planilha,
+        chaveGate === 'DIV_MAT_AUDITORIA' ? 'auditoria' : 'indenizacao',
+        preferFormato,
+      )
+      if (pendentes > 0) {
+        throw new Error('Para enviar a planilha, marque todas as linhas no checklist.')
+      }
     }
 
     let comentarioParaSalvar: {

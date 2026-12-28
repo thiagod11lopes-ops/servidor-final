@@ -56,6 +56,7 @@ const ICON_POR_PERFIL: Partial<Record<UserRole | string, React.ReactNode>> = {
   CONFECCAO_SOLEMP: <TimelineIcon />,
   FINANCEIRO: <PaymentsIcon />,
   DIV_MAT_EMPENHADO: <HourglassTopIcon />,
+  DIV_MAT_INDENIZADO: <AccountBalanceWalletIcon />,
 }
 
 const menuBalanco = {
@@ -129,13 +130,15 @@ export function OrdenadorSidebar({ mobileOpen, onClose }: OrdenadorSidebarProps)
     }
     const setores = setorNavItemsParaUsuario(user).map((item) => ({
       ...item,
-      label: item.perfil === 'CONTABILIDADE_IMH' ? 'Timelines' : item.label,
+      label: item.etapa === 'DIV_MAT_CONTABILIDADE_IMH' ? 'Timelines' : item.label,
       icon:
         (item.etapa === 'DIV_MAT_EMPENHADO'
           ? ICON_POR_PERFIL.DIV_MAT_EMPENHADO
-          : item.perfil
-            ? ICON_POR_PERFIL[item.perfil]
-            : undefined) ?? <TimelineIcon />,
+          : item.etapa === 'DIV_MAT_INDENIZADO'
+            ? ICON_POR_PERFIL.DIV_MAT_INDENIZADO
+            : item.perfil
+              ? ICON_POR_PERFIL[item.perfil]
+              : undefined) ?? <TimelineIcon />,
     }))
     const arquivados = {
       path: '/ordenador/arquivados',

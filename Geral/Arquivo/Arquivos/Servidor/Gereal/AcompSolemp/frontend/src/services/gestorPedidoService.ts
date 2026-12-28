@@ -1,4 +1,4 @@
-import { useCloudAppDataSync } from '@/config/dataSource'
+import { isCloudAppDataSync } from '@/config/dataSource'
 import { loadAppData, saveAppData } from '@/mocks/seed'
 import { getSupabaseClient } from '@/supabase/client'
 import { getTenantId } from '@/services/tenantService'
@@ -29,7 +29,7 @@ export async function gestorReverterEtapa(
 
   const dadosAntes = loadAppData()
   let revEsperada: number | null = null
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     const tenantId = getTenantId()
     if (!tenantId) throw new Error('Hospital não identificado.')
     const client = getSupabaseClient()
@@ -62,7 +62,7 @@ export async function gestorReverterEtapa(
   const pedidoNovo = dadosDepois.pedidos.find((item) => item.id === pedidoId)
   if (!pedidoNovo) throw new Error('Erro ao reverter etapa')
 
-  if (useCloudAppDataSync()) {
+  if (isCloudAppDataSync()) {
     const tenantId = getTenantId()
     if (!tenantId) throw new Error('Hospital não identificado.')
     const client = getSupabaseClient()

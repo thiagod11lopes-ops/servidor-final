@@ -11,6 +11,7 @@ import {
   type WorkflowEtapa,
 } from '@/types'
 import { syncPagamentoPendenteNotifications } from '@/utils/workflowAdvance'
+import { restaurarEtapasPedidoConcluido } from '@/utils/pedidoConcluidoSync'
 import { syncPrazoCorrecaoNotifications } from '@/utils/prazoCorrecao'
 import { syncPrazoEtapaNotifications } from '@/utils/prazoEtapaAlertas'
 import { asStringArray } from '@/utils/format'
@@ -35,6 +36,11 @@ import {
   purgeOrphanPedidoSideData,
   removePedidosFromAppData,
 } from '@/utils/pedidoCleanup'
+import {
+  aplicarExclusoesIndividuais,
+  liberarPlanilhaLivre,
+  linhasLiberadasDaClinica,
+} from '@/utils/exclusaoIndividual'
 import { dedupeWorkflowEtapasByChave, ETAPAS_REMOVIDAS_SET } from '@/utils/timelineFlow'
 import { env } from '@/config/env'
 import { isMarinhaEmail } from '@/utils/email'
@@ -353,7 +359,7 @@ function normalizeClinicas(data: AppData): { data: AppData; changed: boolean } {
       const novoId = remapeado ?? ativaValida ?? historicoValido ?? solicitacao
       if (novoId) {
         pedido.etapaAtualId = novoId
-        if (!pedido.etapasAtivasIds?.length) {
+        if (!pedido.concluido && !pedido.etapasAtivasIds?.length) {
           pedido.etapasAtivasIds = [novoId]
         }
         changed = true
@@ -370,6 +376,7 @@ function normalizeClinicas(data: AppData): { data: AppData; changed: boolean } {
       pedido.etapasAtivasIds = ativasRemapeadas
       changed = true
     } else if (
+      !pedido.concluido &&
       !pedido.etapasAtivasIds?.length &&
       pedido.etapaAtualId &&
       etapaIds.has(pedido.etapaAtualId)
@@ -562,7 +569,7 @@ function normalizeAppData(raw: AppData): { data: AppData; changed: boolean } {
     paciente: p.paciente ?? null,
     etapasAtivasIds: p.etapasAtivasIds?.length
       ? p.etapasAtivasIds
-      : p.etapaAtualId
+      : !p.concluido && p.etapaAtualId
         ? [p.etapaAtualId]
         : [],
     dadosClinica: p.dadosClinica
@@ -587,11 +594,13 @@ function normalizeAppData(raw: AppData): { data: AppData; changed: boolean } {
   const prazoEtapaNovas = syncPrazoEtapaNotifications(data)
   const notifChanged =
     data.notificacoes.length > beforeNotifCount || prazoEtapaNovas > 0
+  const exclusoesChanged = aplicarExclusoesIndividuais(data)
   const orphanChanged = purgeOrphanPedidoSideData(data)
   return {
     data,
     changed:
       changed ||
+      exclusoesChanged ||
       notifChanged ||
       confeccaoUserChanged ||
       gestorDemoChanged ||
@@ -1395,6 +1404,12 @@ export function saveAppDataPlanilha(
     delete planilhasLivres[clinicaId]
   }
   const next: AppData = { ...atual, planilhasLivres }
+  if (next.pedidosExclusoes && planilhasLivres[clinicaId]) {
+    planilhasLivres[clinicaId] = liberarPlanilhaLivre(
+      planilhasLivres[clinicaId],
+      linhasLiberadasDaClinica(next, clinicaId),
+    )
+  }
   if (atualizarPrecos) {
     next.medicamentosPrecos = cloneValor(data.medicamentosPrecos)
   }
@@ -1410,7 +1425,15 @@ export function saveAppDataPlanilha(
 }
 
 export function saveAppData(data: AppData): void {
-  salvarAppDataPreparado(cloneData(data), false)
+  const next = cloneData(data)
+  if (appDataCache?.pedidosExclusoes || next.pedidosExclusoes) {
+    next.pedidosExclusoes = {
+      ...(next.pedidosExclusoes ?? {}),
+      ...(appDataCache?.pedidosExclusoes ?? {}),
+    }
+    aplicarExclusoesIndividuais(next)
+  }
+  salvarAppDataPreparado(next, false)
 }
 
 type PlanilhaSlice = NonNullable<AppData['planilhasLivres']>[string]
@@ -1436,7 +1459,12 @@ export function savePlanilhasLivresSlices(
   const planilhasLivres = { ...(base.planilhasLivres ?? {}) }
   for (const [clinicaId, state] of Object.entries(updates)) {
     if (state === null) delete planilhasLivres[clinicaId]
-    else planilhasLivres[clinicaId] = cloneData(state)
+    else {
+      const copia = cloneData(state)
+      planilhasLivres[clinicaId] = base.pedidosExclusoes
+        ? liberarPlanilhaLivre(copia, linhasLiberadasDaClinica(base, clinicaId))
+        : copia
+    }
   }
   const next: AppData = { ...base, planilhasLivres }
   if (extra?.medicamentosPrecos !== undefined) {
@@ -1572,16 +1600,17 @@ function mergePedidosPreservingLocal(
     if (excluded.has(item.id)) continue
     byId.set(item.id, item)
   }
-  for (const item of localList) {
-    if (excluded.has(item.id)) {
-      byId.delete(item.id)
+  for (const localItem of localList) {
+    if (excluded.has(localItem.id)) {
+      byId.delete(localItem.id)
       continue
     }
-    const existing = byId.get(item.id)
+    const existing = byId.get(localItem.id)
     if (!existing) {
-      byId.set(item.id, item)
+      byId.set(localItem.id, localItem)
       continue
     }
+    const item = restaurarEtapasPedidoConcluido(localItem, existing)
     const score = (pedido: Pedido) => {
       const hist = pedido.etapasHistorico ?? []
       const concluidas = hist.filter((h) => h.dataConclusao).length
@@ -1793,8 +1822,18 @@ function mergeRemotePreservingAnexos(local: AppData | null, remote: AppData): Ap
   remote.planilhasLivres = mergePlanilhasLivresMaps(remote.planilhasLivres, local.planilhasLivres)
   remote.consumoPlanilha = mergeConsumoPlanilhaMaps(remote.consumoPlanilha, local.consumoPlanilha)
 
+  if (remote.pedidosExclusoes || local.pedidosExclusoes) {
+    remote.pedidosExclusoes = {
+      ...(local.pedidosExclusoes ?? {}),
+      ...(remote.pedidosExclusoes ?? {}),
+    }
+  }
   const excludedIds = [
-    ...new Set([...(remote.pedidosExcluidosIds ?? []), ...(local.pedidosExcluidosIds ?? [])]),
+    ...new Set([
+      ...(remote.pedidosExcluidosIds ?? []),
+      ...(local.pedidosExcluidosIds ?? []),
+      ...Object.keys(remote.pedidosExclusoes ?? {}),
+    ]),
   ]
   remote.pedidosExcluidosIds = excludedIds
   remote.pedidos = mergePedidosPreservingLocal(

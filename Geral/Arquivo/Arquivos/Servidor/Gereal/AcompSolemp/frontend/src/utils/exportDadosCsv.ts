@@ -9,16 +9,26 @@ const EXPORT_PATH = '/api/export-dados'
 export function requestDadosCsvExport(): void {
   try {
     const url = new URL(EXPORT_PATH, window.location.origin).toString()
-    void fetch(url, {
-      method: 'POST',
-      mode: 'cors',
-      credentials: 'omit',
-      keepalive: true,
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    }).catch(() => {
-      /* API local offline — export opcional */
-    })
+    void import('@/supabase/client')
+      .then(async ({ getSupabaseClient }) => {
+        const { data } = await getSupabaseClient().auth.getSession()
+        const token = data.session?.access_token
+        if (!token) return
+        await fetch(url, {
+          method: 'POST',
+          mode: 'cors',
+          credentials: 'omit',
+          keepalive: true,
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: '{}',
+        })
+      })
+      .catch(() => {
+        /* API local offline — export opcional */
+      })
   } catch {
     /* ignore */
   }

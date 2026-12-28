@@ -221,10 +221,13 @@ function Write-UsuariosHnmdStore($Store) {
 
 function Sort-UsuariosHnmd([object[]]$Users) {
   $gestor = @($Users | Where-Object { [bool]$_.isGestor })
-  $outros = @($Users | Where-Object { -not [bool]$_.isGestor } | Sort-Object {
+  $admins = @($Users | Where-Object { -not [bool]$_.isGestor -and [bool]$_.isAdmin } | Sort-Object {
       Get-HnmdSortKey ([string]$_.codigo)
     }, { [string]$_.codigo })
-  return @($gestor + $outros)
+  $outros = @($Users | Where-Object { -not [bool]$_.isGestor -and -not [bool]$_.isAdmin } | Sort-Object {
+      Get-HnmdSortKey ([string]$_.codigo)
+    }, { [string]$_.codigo })
+  return @($gestor + $admins + $outros)
 }
 
 function Update-ServerConfigGestorCodigo([string]$Codigo, [string]$AuthEmail, [string]$Nome) {
@@ -289,6 +292,7 @@ function Get-HnmdAuthAppMetadata($Metadata) {
     hnmd     = $true
     funcoes  = $funcoes
     isGestor = [bool]$Metadata.isGestor
+    isAdmin  = [bool]$Metadata.isAdmin
   }
 }
 
@@ -438,11 +442,14 @@ function Normalize-HnmdAccessCode([string]$Raw) {
 }
 
 function Get-UsuariosHnmdLists {
-  # -Public: visao para quem NAO tem sessao de admin do Dashboard (app na LAN via gateway).
-  #   Nunca expoe accessCode, authEmail, createdAt nem passwordMask.
+  # -LoginOnly: lista minima da tela de login, sem sessao.
+  # -Public: visao do app ja autenticado. Nunca expoe accessCode, authEmail, createdAt nem passwordMask.
   #   userId (UUID do Auth) so aparece para quem ja definiu senha: o bate-papo precisa dele
-  #   e ele nao e credencial. Sem -Public (admin/uso interno) a resposta e a completa.
-  param([switch]$Public)
+  #   e ele nao e credencial. Sem -Public e sem -LoginOnly (admin/uso interno) a resposta e a completa.
+  param(
+    [switch]$Public,
+    [switch]$LoginOnly
+  )
   $store = Read-UsuariosHnmdStore
   $sorted = Sort-UsuariosHnmd @($store.users)
   $cadastrados = @()
@@ -458,6 +465,19 @@ function Get-UsuariosHnmdLists {
     $hasAccessCode = $accessCode.Length -gt 0 -and -not $hasPassword
     $pessoaNome = Repair-Utf8Mojibake ([string]$u.nome)
     $nomeGuerra = Repair-Utf8Mojibake ([string]$u.nomeGuerra)
+    if ($LoginOnly) {
+      $cadastrados += [pscustomobject]@{
+        nome            = $pessoaNome
+        nomeGuerra      = $nomeGuerra
+        codigo          = [string]$u.codigo
+        setorNome       = [string]$u.setorNome
+        isGestor        = [bool]$u.isGestor
+        isAdmin         = [bool]$u.isAdmin
+        hasPassword     = $hasPassword
+        hasAccessCode   = $hasAccessCode
+      }
+      continue
+    }
     if ($Public) {
       $cadastrados += [pscustomobject]@{
         id              = [string]$u.id
@@ -468,6 +488,7 @@ function Get-UsuariosHnmdLists {
         codigo          = [string]$u.codigo
         setorNome       = [string]$u.setorNome
         isGestor        = [bool]$u.isGestor
+        isAdmin         = [bool]$u.isAdmin
         funcoes         = $funcoes
         setorNumero     = [long](Get-HnmdSetorNumero ([string]$u.codigo))
         hasPassword     = $hasPassword
@@ -488,6 +509,7 @@ function Get-UsuariosHnmdLists {
       setorNome       = [string]$u.setorNome
       authEmail       = [string]$u.authEmail
       isGestor        = [bool]$u.isGestor
+      isAdmin         = [bool]$u.isAdmin
       funcoes         = $funcoes
       setorNumero     = [long](Get-HnmdSetorNumero ([string]$u.codigo))
       hasPassword     = $hasPassword
@@ -568,6 +590,7 @@ function Add-UsuarioHnmd {
     [string]$Codigo,
     [string]$Password = '',
     [bool]$IsGestor = $false,
+    [bool]$IsAdmin = $false,
     [string]$SetorNome = '',
     $Funcoes = @(),
     [string]$AccessCode = ''
@@ -575,6 +598,7 @@ function Add-UsuarioHnmd {
 
   $nome = (Repair-Utf8Mojibake ([string]$Nome)).Trim()
   if (-not $nome) { throw 'Informe o nome.' }
+  if ($IsGestor -and $IsAdmin) { throw 'O cadastro nao pode ser Gestor e Admin ao mesmo tempo.' }
 
   $splitAccess = Split-HnmdAccessCodeAndPosto $AccessCode
   $accessRaw = [string]$splitAccess.accessCode
@@ -594,7 +618,7 @@ function Add-UsuarioHnmd {
   # PowerShell e case-insensitive: nao zerar $funcoes antes de ler $Funcoes (mesmo nome).
   $funcoesRecebidas = @($Funcoes)
   $tiposMarcados = @()
-  if (-not $IsGestor) {
+  if (-not $IsGestor -and -not $IsAdmin) {
     $tiposMarcados = @(Normalize-UsuarioHnmdFuncoes $funcoesRecebidas)
     if ($tiposMarcados.Count -lt 1) {
       throw 'Marque ao menos um Tipo de cadastro (Clinica, Medicamento, Auditoria, IMH, Confeccao, Aguardando NE).'
@@ -623,6 +647,9 @@ function Add-UsuarioHnmd {
   if (-not $IsGestor -and -not $existeGestor) {
     throw 'Cadastre o gestor primeiro (ele fica sempre no topo).'
   }
+  if ($IsAdmin -and -not $existeGestor) {
+    throw 'Cadastre o gestor primeiro. O Admin entra na organizacao do gestor.'
+  }
 
   foreach ($u in $users) {
     if ((Normalize-HnmdCodigo ([string]$u.codigo)) -eq $codigo) {
@@ -639,6 +666,7 @@ function Add-UsuarioHnmd {
     setorNome        = $setorNome
     empresa          = 'HNMD'
     isGestor         = $IsGestor
+    isAdmin          = $IsAdmin
     funcoes          = $tiposMarcados
   }
 
@@ -661,6 +689,7 @@ function Add-UsuarioHnmd {
     setorNome      = $setorNome
     authEmail      = $authEmail
     isGestor       = $IsGestor
+    isAdmin        = $IsAdmin
     funcoes        = $tiposMarcados
     userId         = $userId
     hasPassword    = $hasPassword
@@ -709,6 +738,10 @@ function Register-UsuarioHnmdFromBody {
   try {
     if ($null -ne $Body.isGestor) { $isGestor = [bool]$Body.isGestor }
   } catch { }
+  $isAdmin = $false
+  try {
+    if ($null -ne $Body.isAdmin) { $isAdmin = [bool]$Body.isAdmin }
+  } catch { }
   $funcoes = @()
   if ($null -ne $Body.funcoes) { $funcoes = @($Body.funcoes) }
   elseif ($null -ne $Body.tipos) { $funcoes = @($Body.tipos) }
@@ -727,6 +760,7 @@ function Register-UsuarioHnmdFromBody {
     -Codigo $codigo `
     -Password $password `
     -IsGestor $isGestor `
+    -IsAdmin $isAdmin `
     -SetorNome $setorNome `
     -Funcoes $funcoes `
     -AccessCode $accessCode)
@@ -740,12 +774,14 @@ function Update-UsuarioHnmd {
     [string]$PostoSigla = '',
     [string]$Codigo,
     [bool]$IsGestor = $false,
+    [bool]$IsAdmin = $false,
     [string]$SetorNome = '',
     $Funcoes = @(),
     [string]$AccessCode = ''
   )
 
   $orig = Normalize-HnmdCodigo $OriginalCodigo
+  if ($IsGestor -and $IsAdmin) { throw 'O cadastro nao pode ser Gestor e Admin ao mesmo tempo.' }
   if (-not $orig) { throw 'Informe o cadastro a editar (codigo original).' }
 
   $nome = (Repair-Utf8Mojibake ([string]$Nome)).Trim()
@@ -766,7 +802,7 @@ function Update-UsuarioHnmd {
 
   $funcoesRecebidas = @($Funcoes)
   $tiposMarcados = @()
-  if (-not $IsGestor) {
+  if (-not $IsGestor -and -not $IsAdmin) {
     $tiposMarcados = @(Normalize-UsuarioHnmdFuncoes $funcoesRecebidas)
     if ($tiposMarcados.Count -lt 1) {
       throw 'Marque ao menos um Tipo de cadastro (Clinica, Medicamento, Auditoria, IMH, Confeccao, Aguardando NE).'
@@ -833,6 +869,7 @@ function Update-UsuarioHnmd {
   $row | Add-Member -NotePropertyName setorNome -NotePropertyValue $setorNome -Force
   $row | Add-Member -NotePropertyName authEmail -NotePropertyValue $authEmail -Force
   $row | Add-Member -NotePropertyName isGestor -NotePropertyValue $IsGestor -Force
+  $row | Add-Member -NotePropertyName isAdmin -NotePropertyValue $IsAdmin -Force
   $row | Add-Member -NotePropertyName funcoes -NotePropertyValue $tiposMarcados -Force
   $row | Add-Member -NotePropertyName accessCode -NotePropertyValue $storedAccess -Force
   $row | Add-Member -NotePropertyName hasPassword -NotePropertyValue $hasPassword -Force
@@ -898,6 +935,10 @@ function Update-UsuarioHnmdFromBody {
   try {
     if ($null -ne $Body.isGestor) { $isGestor = [bool]$Body.isGestor }
   } catch { }
+  $isAdmin = $false
+  try {
+    if ($null -ne $Body.isAdmin) { $isAdmin = [bool]$Body.isAdmin }
+  } catch { }
   $funcoes = @()
   if ($null -ne $Body.funcoes) { $funcoes = @($Body.funcoes) }
   elseif ($null -ne $Body.tipos) { $funcoes = @($Body.tipos) }
@@ -919,6 +960,7 @@ function Update-UsuarioHnmdFromBody {
     -PostoSigla $posto `
     -Codigo $codigo `
     -IsGestor $isGestor `
+    -IsAdmin $isAdmin `
     -SetorNome $setorNome `
     -Funcoes $funcoes `
     -AccessCode $accessCode)
@@ -980,6 +1022,7 @@ function Claim-UsuarioHnmdPassword {
     setorNome        = (Repair-Utf8Mojibake ([string]$row.setorNome))
     empresa          = 'HNMD'
     isGestor         = [bool]$row.isGestor
+    isAdmin          = [bool]$row.isAdmin
     funcoes          = $funcoes
   }
 
@@ -1038,6 +1081,7 @@ function Claim-UsuarioHnmdPassword {
     postoGraduacao  = $postoGraduacao
     setorNome       = [string]$meta.setorNome
     isGestor        = [bool]$row.isGestor
+    isAdmin         = [bool]$row.isAdmin
     funcoes         = $funcoes
     userId          = $userId
     hasPassword     = $true
@@ -1095,6 +1139,7 @@ function Test-UsuarioHnmdAccessCode {
     postoGraduacao  = [string]$row.postoGraduacao
     setorNome       = [string]$row.setorNome
     isGestor        = [bool]$row.isGestor
+    isAdmin         = [bool]$row.isAdmin
     funcoes         = @(Normalize-UsuarioHnmdFuncoes $row.funcoes)
     needsPassword   = $true
   }
@@ -1194,6 +1239,7 @@ function Get-UsuarioHnmdAuthMetadata($Row) {
     setorNome      = (Repair-Utf8Mojibake ([string]$Row.setorNome))
     empresa        = 'HNMD'
     isGestor       = [bool]$Row.isGestor
+    isAdmin        = [bool]$Row.isAdmin
     funcoes        = $funcoes
   }
 }

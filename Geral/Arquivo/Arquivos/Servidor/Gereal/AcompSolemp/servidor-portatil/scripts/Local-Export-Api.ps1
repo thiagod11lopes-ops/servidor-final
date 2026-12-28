@@ -8,6 +8,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\_common.ps1"
+. "$PSScriptRoot\App-Session.ps1"
 
 $root = Get-ServidorRoot
 $logDir = Join-Path $root 'logs'
@@ -150,6 +151,10 @@ try {
       if ($path -eq '/api/export-dados' -and $req.HttpMethod -eq 'POST') {
         if (-not (Test-SameOriginRequest $req)) {
           Send-Text $res '{"ok":false,"error":"Origem nao permitida."}' 'application/json; charset=utf-8' 403
+          continue
+        }
+        if (-not (Test-AppRequestSession $req)) {
+          Send-Text $res '{"ok":false,"error":"Login do sistema necessario para exportar."}' 'application/json; charset=utf-8' 401
           continue
         }
         try {

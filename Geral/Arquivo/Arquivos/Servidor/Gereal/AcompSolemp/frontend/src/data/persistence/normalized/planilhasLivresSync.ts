@@ -374,7 +374,10 @@ export async function mergePlanilhasLivresFromNormalized(
 
   try {
     const rows = await readPlanilhasLivresRows(tenantId, onlyClinicaId)
-    if (!rows.length) return omitEmptyPlanilhasLivres(data)
+    if (!rows.length) {
+      // Tabela vazia ou sem permissão: o blob não é mais a fonte da planilha livre.
+      return { ...data, planilhasLivres: {} }
+    }
 
     const next: Record<string, ClinicaPlanilhasLivresState> = {
       ...omitEmptyPlanilhasLivres(data).planilhasLivres,

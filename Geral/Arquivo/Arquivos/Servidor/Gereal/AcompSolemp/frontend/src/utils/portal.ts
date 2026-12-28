@@ -32,7 +32,7 @@ export function getHomeRoute(user: { perfil: UserRole }): string {
   const portal = getPortalForRole(user.perfil)
   if (portal === 'clinica') return '/clinica/timelines'
   if (portal === 'ordenador') return '/ordenador/timelines'
-  if (portal === 'financeiro') return '/financeiro/pagamentos'
+  if (portal === 'financeiro') return '/financeiro/timelines?etapa=DIV_MAT_FINANCAS'
   if (portal === 'gestor') return '/gestor/dashboard'
   return '/login'
 }
@@ -40,7 +40,7 @@ export function getHomeRoute(user: { perfil: UserRole }): string {
 export function getHomeRouteForPortal(portal: Portal): string {
   if (portal === 'clinica') return '/clinica/timelines'
   if (portal === 'ordenador') return '/ordenador/timelines'
-  if (portal === 'financeiro') return '/financeiro/pagamentos'
+  if (portal === 'financeiro') return '/financeiro/timelines?etapa=DIV_MAT_FINANCAS'
   return '/gestor/dashboard'
 }
 

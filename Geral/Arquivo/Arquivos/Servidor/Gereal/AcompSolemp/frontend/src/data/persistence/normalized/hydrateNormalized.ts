@@ -17,6 +17,7 @@ import type {
 import type { MedicamentoPrecoRow } from '@/utils/medicamentosPrecos'
 import type { AppDataSnapshot } from '@/data/persistence/types'
 import { deserializeAppData } from '@/data/persistence/types'
+import { aplicarExclusoesIndividuais } from '@/utils/exclusaoIndividual'
 import { mergePedidosFromNormalized } from '@/data/persistence/normalized/pedidosSync'
 import { mergeAnexosFromNormalized } from '@/data/persistence/normalized/anexosSync'
 import { mergeSimpleArrayFromNormalized } from '@/data/persistence/normalized/simpleArraySync'
@@ -152,7 +153,7 @@ export async function hydrateAppDataFromCloudSnapshot(
       ),
     ),
   ])
-  return {
+  const hydrated: AppData = {
     ...base,
     pedidos: pedidosData.pedidos,
     pedidoPlanilhaEnvio: pedidosData.pedidoPlanilhaEnvio ?? base.pedidoPlanilhaEnvio,
@@ -178,4 +179,14 @@ export async function hydrateAppDataFromCloudSnapshot(
     auditoria: auditoriaData.auditoria,
     medicamentosPrecos: medicamentosData.medicamentosPrecos,
   }
+  if (hydrated.pedidosExclusoes && Object.keys(hydrated.pedidosExclusoes).length > 0) {
+    if (hydrated.pedidoPlanilhaEnvio) {
+      hydrated.pedidoPlanilhaEnvio = { ...hydrated.pedidoPlanilhaEnvio }
+    }
+    if (hydrated.planilhaAnexosPorPedido) {
+      hydrated.planilhaAnexosPorPedido = { ...hydrated.planilhaAnexosPorPedido }
+    }
+    aplicarExclusoesIndividuais(hydrated)
+  }
+  return hydrated
 }

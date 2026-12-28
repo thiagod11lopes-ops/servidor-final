@@ -2,15 +2,16 @@ import { Suspense } from 'react'
 import { lazyWithRetry as lazy } from '@/routes/lazyWithRetry'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthLayout } from '@/layouts/AuthLayout'
-import { GestorProtectedRoute, ClinicaProtectedRoute, OrdenadorProtectedRoute, FinanceiroProtectedRoute, GuestRoute } from '@/routes/PortalRoutes'
+import { GestorProtectedRoute, AdminServidorRoute, ClinicaProtectedRoute, OrdenadorProtectedRoute, FinanceiroProtectedRoute, GuestRoute } from '@/routes/PortalRoutes'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { RouteErrorBoundary } from '@/components/common/RouteErrorBoundary'
 import { PasswordRecoveryGate } from '@/components/auth/PasswordRecoveryGate'
 import { useAuth } from '@/contexts/AuthContext'
+import { AdminTesteBanner } from '@/components/common/AdminTesteBanner'
 import { looksLikePasswordRecoveryUrl } from '@/utils/email'
 
 function HomeRedirect() {
-  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser } = useAuth()
+  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser, adminTeste } = useAuth()
   // Encaminha o link do e-mail de recuperação preservando token (hash/query).
   if (looksLikePasswordRecoveryUrl()) {
     return (
@@ -25,13 +26,16 @@ function HomeRedirect() {
     )
   }
   if (gestorUser) return <Navigate to="/gestor/dashboard" replace />
-  if (financeiroUser) return <Navigate to="/financeiro/pagamentos" replace />
+  if (financeiroUser) return <Navigate to="/financeiro/timelines?etapa=DIV_MAT_FINANCAS" replace />
   if (ordenadorUser) return <Navigate to="/ordenador/timelines" replace />
   if (clinicaUser) return <Navigate to="/clinica/timelines" replace />
+  if (adminTeste) return <Navigate to="/admin/setores" replace />
   return <Navigate to="/login" replace />
 }
 
 const LoginGestorPage = lazy(() => import('@/pages/LoginGestorPage'))
+const AdminSetoresPage = lazy(() => import('@/pages/AdminSetoresPage'))
+const AdminTecnologiaPage = lazy(() => import('@/pages/AdminTecnologiaPage'))
 const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'))
 const MainLayout = lazy(() =>
   import('@/layouts/MainLayout').then((mod) => ({ default: mod.MainLayout })),
@@ -146,11 +150,13 @@ function financeiroPortalRoutes(base: string, indexRedirect: boolean) {
   return (
     <>
       {indexRedirect ? (
-        <Route path={base} element={<Navigate to={`${base}/pagamentos`} replace />} />
+        <Route path={base} element={<Navigate to={`${base}/timelines?etapa=DIV_MAT_FINANCAS`} replace />} />
       ) : null}
       <Route path={`${base}/dashboard`} element={<LazyPage><DashboardPage /></LazyPage>} />
       <Route path={`${base}/pagamentos`} element={<LazyPage><FinanceiroPagamentosPage /></LazyPage>} />
       <Route path={`${base}/pagamentos/:id`} element={<LazyPage><FinanceiroPagamentoDetailPage /></LazyPage>} />
+      <Route path={`${base}/timelines`} element={<LazyPage><OrdenadorTimelinesPage /></LazyPage>} />
+      <Route path={`${base}/timelines/:id`} element={<LazyPage><OrdenadorTimelineDetailPage /></LazyPage>} />
       <Route path={`${base}/aguardando-empenho`} element={<LazyPage><FinanceiroAguardandoEmpenhoPage /></LazyPage>} />
       <Route path={`${base}/balanco`} element={<LazyPage><GestorBalancoPage /></LazyPage>} />
       <Route path={`${base}/arquivados`} element={<LazyPage><FinanceiroArquivadosPage /></LazyPage>} />
@@ -180,6 +186,14 @@ export function AppRoutes() {
             }
           />
           <Route
+            path="/admin/setores"
+            element={
+              <LazyPage>
+                <AdminSetoresPage />
+              </LazyPage>
+            }
+          />
+          <Route
             path="/redefinir-senha"
             element={
               <LazyPage>
@@ -201,9 +215,29 @@ export function AppRoutes() {
           />
         </Route>
 
+        <Route
+          path="/admin/tecnologia"
+          element={
+            <LazyPage>
+              <AdminTecnologiaPage />
+            </LazyPage>
+          }
+        />
+
         {/* Compatível: porta antiga da Timeline redireciona ao login unificado */}
         <Route path="/clinica/timeline" element={<Navigate to="/login" replace />} />
         <Route path="/clinica/timeline/" element={<Navigate to="/login" replace />} />
+
+        <Route
+          path="/gestor/servidor"
+          element={
+            <AdminServidorRoute>
+              <LazyPage>
+                <GestorServidorPage />
+              </LazyPage>
+            </AdminServidorRoute>
+          }
+        />
 
         {/* Portal do Gestor — acesso total */}
         <Route
@@ -216,7 +250,6 @@ export function AppRoutes() {
           }
         >
           {gestorPortalRoutes('/gestor')}
-          <Route path="/gestor/servidor" element={<LazyPage><GestorServidorPage /></LazyPage>} />
           <Route
             path="/gestor/emails-cadastrados"
             element={<Navigate to="/gestor/dashboard" replace />}
@@ -275,6 +308,7 @@ export function AppRoutes() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      <AdminTesteBanner />
     </BrowserRouter>
   )
 }

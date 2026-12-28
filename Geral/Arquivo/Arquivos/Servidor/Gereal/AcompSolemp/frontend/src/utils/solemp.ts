@@ -47,3 +47,10 @@ export function validateSolempNumero(numero: string): string | null {
   }
   return null
 }
+
+/** Rótulo completo, ex.: `SOLEMP 65720-2636/2026`. */
+export function labelSolempExibicao(numero?: string | null): string | null {
+  const raw = numero?.trim()
+  if (!raw) return null
+  return /^SOLEMP\b/i.test(raw) ? raw : `SOLEMP ${raw}`
+}

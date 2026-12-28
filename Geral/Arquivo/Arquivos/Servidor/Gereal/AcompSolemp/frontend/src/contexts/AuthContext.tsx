@@ -10,15 +10,16 @@ import {
 import { flushSync } from 'react-dom'
 import type { AuthUser, LoginCredentials, UserRole } from '@/types'
 import type { Portal } from '@/utils/portal'
-import { authService, type DemoModeState, type TimelineLoginResult } from '@/services/authService'
+import { authService, type DemoModeState, type HnmdLoginResult, type TimelineLoginResult } from '@/services/authService'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
-import { userTemCadeiaSolemp } from '@/utils/userPerfis'
+import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
 
 interface AuthContextValue {
   gestorUser: AuthUser | null
   clinicaUser: AuthUser | null
   ordenadorUser: AuthUser | null
   financeiroUser: AuthUser | null
+  adminTeste: AuthUser | null
   demoMode: DemoModeState | null
   isLoading: boolean
   login: (credentials: LoginCredentials, portal: Portal) => Promise<AuthUser>
@@ -36,13 +37,21 @@ interface AuthContextValue {
   loginHnmdWithPassword: (
     codigo: string,
     password: string,
-  ) => Promise<{ authUser: AuthUser; portal: Portal; route: string }>
+  ) => Promise<HnmdLoginResult>
   claimHnmdAccessAndLogin: (
     codigo: string,
     accessCode: string,
     password: string,
     nomeGuerra: string,
-  ) => Promise<{ authUser: AuthUser; portal: Portal; route: string }>
+  ) => Promise<HnmdLoginResult>
+  adminEntrarNoSetor: (
+    perfil: UserRole,
+    clinicaId?: string,
+    etapa?: string,
+    setorLabel?: string,
+  ) => Promise<string>
+  adminVoltarEscolha: () => void
+  logoutAdmin: () => Promise<void>
   logout: (portal: Portal) => Promise<void>
   startDemo: (userId: string, tabTitle?: string) => Promise<{ route: string }>
   startDemoGestorOverview: (tabTitle?: string) => Promise<{ route: string }>
@@ -105,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [clinicaUser, setClinicaUser] = useState<AuthUser | null>(null)
   const [ordenadorUser, setOrdenadorUser] = useState<AuthUser | null>(null)
   const [financeiroUser, setFinanceiroUser] = useState<AuthUser | null>(null)
+  const [adminTeste, setAdminTeste] = useState<AuthUser | null>(null)
   const [demoMode, setDemoMode] = useState<DemoModeState | null>(null)
   const [impersonationTargetEmail, setImpersonationTargetEmail] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -122,6 +132,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cancelled) return
 
       setGestorUser(authService.getGestorUser())
+      setAdminTeste(authService.getAdminSession())
       syncPortalUsersFromService({ setClinicaUser, setOrdenadorUser, setFinanceiroUser })
       // Sessão clínica HNMD antiga pode estar sem clinicaId — vincula pelo setorNome.
       try {
@@ -208,13 +219,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const applyHnmdLoginResult = useCallback(
-    (result: { authUser: AuthUser; portal: Portal; route: string }) => {
+    (result: HnmdLoginResult) => {
+      setAdminTeste(authService.getAdminSession())
+      if (result.portal === 'admin') {
+        setGestorUser(null)
+        setClinicaUser(null)
+        setOrdenadorUser(null)
+        setFinanceiroUser(null)
+        return result
+      }
       if (result.portal === 'gestor') {
         setGestorUser(result.authUser)
         return result
       }
       setGestorUser(null)
-      applyTimelineLogin({ setClinicaUser, setOrdenadorUser, setFinanceiroUser }, result)
+      applyTimelineLogin(
+        { setClinicaUser, setOrdenadorUser, setFinanceiroUser },
+        result as TimelineLoginResult,
+      )
       return result
     },
     [],
@@ -241,9 +263,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applyHnmdLoginResult],
   )
 
+  const adminEntrarNoSetor = useCallback(async (
+    perfil: UserRole,
+    clinicaId?: string,
+    etapa?: string,
+    setorLabel?: string,
+  ) => {
+    const result = await authService.adminEntrarNoSetor(perfil, clinicaId, etapa, setorLabel)
+    flushSync(() => {
+      setGestorUser(null)
+      setClinicaUser(null)
+      setOrdenadorUser(null)
+      setFinanceiroUser(null)
+      if (result.portal === 'gestor') setGestorUser(result.authUser)
+      else applyTimelineLogin({ setClinicaUser, setOrdenadorUser, setFinanceiroUser }, result)
+    })
+    return result.route
+  }, [])
+
+  const adminVoltarEscolha = useCallback(() => {
+    authService.adminVoltarEscolha()
+    setGestorUser(null)
+    setClinicaUser(null)
+    setOrdenadorUser(null)
+    setFinanceiroUser(null)
+  }, [])
+
+  const logoutAdmin = useCallback(async () => {
+    await authService.logoutAdmin()
+    setAdminTeste(null)
+    setGestorUser(null)
+    setClinicaUser(null)
+    setOrdenadorUser(null)
+    setFinanceiroUser(null)
+  }, [])
+
   const logout = useCallback(async (portal: Portal) => {
     const wasImpersonating = Boolean(impersonationTargetEmail)
+    const wasAdmin = Boolean(authService.getAdminSession())
     await authService.logout(portal)
+    if (wasAdmin) setAdminTeste(null)
     if (wasImpersonating) {
       setImpersonationTargetEmail(null)
       setGestorUser(null)
@@ -253,9 +312,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoMode(null)
       return
     }
-    if (portal === 'gestor') setGestorUser(null)
-    else {
-      // Multi-perfil / cadeia: logout de um portal limpa as sessões irmãs do mesmo usuário.
+    if (wasAdmin || portal === 'gestor') setGestorUser(null)
+    if (wasAdmin || portal !== 'gestor') {
       setClinicaUser(null)
       setOrdenadorUser(null)
       setFinanceiroUser(null)
@@ -313,6 +371,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clinicaUser,
       ordenadorUser,
       financeiroUser,
+      adminTeste,
       demoMode,
       isLoading,
       login,
@@ -321,6 +380,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerWithEmailTimeline,
       loginHnmdWithPassword,
       claimHnmdAccessAndLogin,
+      adminEntrarNoSetor,
+      adminVoltarEscolha,
+      logoutAdmin,
       logout,
       startDemo,
       startDemoGestorOverview,
@@ -334,6 +396,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clinicaUser,
       ordenadorUser,
       financeiroUser,
+      adminTeste,
       demoMode,
       isLoading,
       login,
@@ -342,6 +405,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       registerWithEmailTimeline,
       loginHnmdWithPassword,
       claimHnmdAccessAndLogin,
+      adminEntrarNoSetor,
+      adminVoltarEscolha,
+      logoutAdmin,
       logout,
       startDemo,
       startDemoGestorOverview,
@@ -404,17 +470,22 @@ export function useClinicaAuth() {
 }
 
 export function useOrdenadorAuth() {
-  const { ordenadorUser, demoMode, isLoading, logout, endDemo } = useAuth()
+  const { ordenadorUser, financeiroUser, demoMode, isLoading, logout, endDemo } = useAuth()
   const { isDemo } = usePortalPaths()
-  const user =
+  const demoFinanceiro =
     isDemo &&
-    demoMode &&
-    (demoMode.portal === 'ordenador' ||
-      (demoMode.portal === 'financeiro' && userTemCadeiaSolemp(demoMode.authUser)))
-      ? demoMode.portal === 'financeiro'
+    demoMode?.portal === 'financeiro' &&
+    (userTemCadeiaSolemp(demoMode.authUser) || userHasPerfil(demoMode.authUser, 'FINANCEIRO'))
+      ? userTemCadeiaSolemp(demoMode.authUser)
         ? { ...demoMode.authUser, perfil: 'CONFECCAO_SOLEMP' as const }
         : demoMode.authUser
-      : ordenadorUser
+      : null
+  const user =
+    isDemo && demoMode?.portal === 'ordenador'
+      ? demoMode.authUser
+      : (demoFinanceiro ??
+        ordenadorUser ??
+        (financeiroUser && userHasPerfil(financeiroUser, 'FINANCEIRO') ? financeiroUser : null))
   return {
     user,
     isLoading,
@@ -423,7 +494,7 @@ export function useOrdenadorAuth() {
       ? async () => {
           await endDemo()
         }
-      : () => logout('ordenador'),
+      : () => logout(ordenadorUser ? 'ordenador' : 'financeiro'),
   }
 }
 

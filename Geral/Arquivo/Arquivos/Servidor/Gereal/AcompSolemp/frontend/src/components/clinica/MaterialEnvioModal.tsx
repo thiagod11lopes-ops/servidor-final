@@ -158,7 +158,6 @@ export function MaterialEnvioModal({
           <Typography variant="caption" sx={{ opacity: 0.9 }}>
             {linhas.length} linha(s)
           </Typography>
-          {onDevolver ? <DevolverPlanilhaButton onClick={onDevolver} disabled={busy} /> : null}
           <IconButton edge="end" color="inherit" onClick={onClose} disabled={busy} aria-label="Fechar">
             <CloseIcon />
           </IconButton>

@@ -16,6 +16,7 @@ import {
 } from '@/utils/prazoCorrecao'
 import { appendPedidoAuditoria } from '@/utils/pedidoAuditoria'
 import { chavesEtapaParaPerfil } from '@/utils/perfilEtapa'
+import { userHasPerfil } from '@/utils/userPerfis'
 
 export type DestinoDevolucaoId = 'clinica' | 'medicamento' | string
 export type OrigemPlanilha = 'clinica' | 'medicamento'
@@ -439,6 +440,30 @@ function etapaOrigemDaDevolucao(
     )
   }
 
+  const empenhado = data.workflowEtapas.find((etapa) => etapa.chave === 'DIV_MAT_EMPENHADO')
+  const empenhadoConcluido = Boolean(
+    empenhado &&
+      pedido.etapasHistorico.some(
+        (h) =>
+          (h.etapaId === empenhado.id || h.etapaNome === empenhado.nome) && h.dataConclusao,
+      ),
+  )
+  if (empenhado && empenhadoConcluido && userHasPerfil(usuario, 'FINANCEIRO')) {
+    return empenhado
+  }
+
+  const indenizado = data.workflowEtapas.find((etapa) => etapa.chave === 'DIV_MAT_INDENIZADO')
+  const indenizadoConcluido = Boolean(
+    indenizado &&
+      pedido.etapasHistorico.some(
+        (h) =>
+          (h.etapaId === indenizado.id || h.etapaNome === indenizado.nome) && h.dataConclusao,
+      ),
+  )
+  if (indenizado && indenizadoConcluido && userHasPerfil(usuario, 'CONTABILIDADE_IMH')) {
+    return indenizado
+  }
+
   return (
     data.workflowEtapas.find((etapa) => etapa.id === pedido.etapaAtualId) ??
     data.workflowEtapas.find((etapa) => etapa.id === (pedido.etapasAtivasIds?.[0] ?? ''))
@@ -461,7 +486,27 @@ export function devolverPlanilhaParaDestino(
   if (pedidoIndex < 0) throw new Error('Pedido não encontrado')
 
   const pedido = { ...data.pedidos[pedidoIndex] }
-  if (pedido.concluido) throw new Error('Processo já encerrado')
+  const empenhadoConcluido = Boolean(
+    historicoDaEtapa(
+      { etapasHistorico: pedido.etapasHistorico },
+      data.workflowEtapas,
+      'DIV_MAT_EMPENHADO',
+    )?.dataConclusao,
+  )
+  const indenizadoConcluido = Boolean(
+    historicoDaEtapa(
+      { etapasHistorico: pedido.etapasHistorico },
+      data.workflowEtapas,
+      'DIV_MAT_INDENIZADO',
+    )?.dataConclusao,
+  )
+  if (
+    pedido.concluido &&
+    !(empenhadoConcluido && userHasPerfil(usuario, 'FINANCEIRO')) &&
+    !(indenizadoConcluido && userHasPerfil(usuario, 'CONTABILIDADE_IMH'))
+  ) {
+    throw new Error('Processo já encerrado')
+  }
 
   const etapaDestino = data.workflowEtapas.find((e) => e.chave === destino.etapaChave)
   if (!etapaDestino) throw new Error('Setor de destino não encontrado')

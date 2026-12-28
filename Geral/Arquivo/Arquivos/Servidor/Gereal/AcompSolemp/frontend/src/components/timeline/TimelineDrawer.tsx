@@ -20,6 +20,7 @@ import {
 } from '@/utils/corrigirDevolucao'
 import { AuditoriaPlanilhaModal } from '@/components/ordenador/AuditoriaPlanilhaModal'
 import type { PedidoPlanilhaEnvioState } from '@/types'
+import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
 
 interface TimelineDrawerProps {
   detail: TimelineDrawerDetail | null
@@ -93,11 +94,16 @@ export const TimelineDrawer = memo(function TimelineDrawer({
   const isGestor =
     authUser?.perfil === 'GESTOR' || authUser?.perfil === 'ADMINISTRADOR'
   const podeVerPlanilha = Boolean(isGestor && planilhaEnvio)
+  const mostrarValorIndenizar = Boolean(
+    detail && etapaExibeValorIndenizar(detail.node.etapa.chave),
+  )
 
   const [planilhaModal, setPlanilhaModal] = useState<{
     open: boolean
     pedidoNumero: string
     planilha: PedidoPlanilhaEnvioState | null
+    solempNumero?: string | null
+    notaFiscalNumero?: string | null
   }>({ open: false, pedidoNumero: '', planilha: null })
 
   const handleCorrigir = () => {
@@ -112,6 +118,8 @@ export const TimelineDrawer = memo(function TimelineDrawer({
       open: true,
       pedidoNumero: detail.pedido.numero,
       planilha: planilhaEnvio,
+      solempNumero: detail.pedido.solemp?.numero?.trim() || null,
+      notaFiscalNumero: detail.pedido.notaFiscal?.numero?.trim() || null,
     })
   }
 
@@ -591,7 +599,9 @@ export const TimelineDrawer = memo(function TimelineDrawer({
                         icon: FileText,
                         label: 'Valor',
                         value: formatCurrency(detail.pedido.valor),
-                        complementar: <PedidoValorIndenizado pedido={detail.pedido} variant="drawer" />,
+                        complementar: mostrarValorIndenizar ? (
+                          <PedidoValorIndenizado pedido={detail.pedido} variant="drawer" />
+                        ) : undefined,
                       },
                     ]}
                   />
@@ -607,6 +617,8 @@ export const TimelineDrawer = memo(function TimelineDrawer({
         pedidoNumero={planilhaModal.pedidoNumero}
         planilha={planilhaModal.planilha}
         preferFormato={resolvePreferFormatoPlanilha(planilhaModal.planilha)}
+        solempNumero={planilhaModal.solempNumero}
+        notaFiscalNumero={planilhaModal.notaFiscalNumero}
         title={
           planilhaModal.pedidoNumero
             ? `Planilha — ${planilhaModal.pedidoNumero}`

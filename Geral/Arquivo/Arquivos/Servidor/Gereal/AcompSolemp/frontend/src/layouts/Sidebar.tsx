@@ -22,7 +22,6 @@ import TimelineIcon from '@mui/icons-material/Timeline'
 import ScheduleIcon from '@mui/icons-material/Schedule'
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet'
 import SettingsIcon from '@mui/icons-material/Settings'
-import DnsIcon from '@mui/icons-material/Dns'
 import { NavLink } from 'react-router-dom'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { ChatDeliverySync } from '@/components/chat/ChatDeliverySync'
@@ -55,7 +54,6 @@ const menuItems: { path: string; label: string; icon: ReactNode; chat?: boolean 
   { path: '/gestor/balanco', label: 'Balanço', icon: <AccountBalanceWalletIcon /> },
   { path: '/gestor/relatorios', label: 'Relatório', icon: <AssessmentIcon /> },
   { path: '/gestor/arquivados', label: 'Arquivados', icon: <ArchiveIcon /> },
-  { path: '/gestor/servidor', label: 'Servidor', icon: <DnsIcon /> },
   { path: '/gestor/configuracao', label: 'Configurações', icon: <SettingsIcon /> },
 ]
 

@@ -11,6 +11,28 @@ import { DEMO_ENTRY_OVERVIEW_PATH } from '@/utils/portalPaths'
 import { getHomeRouteForPerfil } from '@/utils/perfilEtapa'
 import { userHasPerfil, userTemCadeiaSolemp } from '@/utils/userPerfis'
 
+function adminSemPortal(): boolean {
+  return Boolean(authService.getAdminSession())
+}
+
+export function AdminServidorRoute({ children }: { children: ReactNode }) {
+  const { gestorUser, adminTeste, isLoading } = useAuth()
+  const location = useLocation()
+  const user = gestorUser ?? authService.getGestorUser()
+
+  if (isLoading) return <LoadingSpinner />
+
+  if (user?.perfil === 'ADMINISTRADOR') return <>{children}</>
+
+  if (adminTeste || authService.getAdminSession()) {
+    return <Navigate to="/admin/setores" replace />
+  }
+  if (user?.perfil === 'GESTOR') {
+    return <Navigate to="/gestor/dashboard" replace />
+  }
+  return <Navigate to="/login" state={{ from: location }} replace />
+}
+
 export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   const { gestorUser, isLoading } = useAuth()
   const location = useLocation()
@@ -25,6 +47,7 @@ export function GestorProtectedRoute({ children }: { children: ReactNode }) {
   if (isLoading) return <LoadingSpinner />
 
   if (!user || !canAccessGestorRoute(user.perfil)) {
+    if (adminSemPortal()) return <Navigate to="/admin/setores" replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -62,6 +85,7 @@ export function ClinicaProtectedRoute({ children }: { children: ReactNode }) {
       return <LoadingSpinner />
     }
     if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
+    if (adminSemPortal()) return <Navigate to="/admin/setores" replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -108,6 +132,7 @@ export function OrdenadorProtectedRoute({ children }: { children: ReactNode }) {
       return <LoadingSpinner />
     }
     if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
+    if (adminSemPortal()) return <Navigate to="/admin/setores" replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -151,6 +176,7 @@ export function FinanceiroProtectedRoute({ children }: { children: ReactNode }) 
       return <LoadingSpinner />
     }
     if (isDemo) return <Navigate to={DEMO_ENTRY_OVERVIEW_PATH} replace />
+    if (adminSemPortal()) return <Navigate to="/admin/setores" replace />
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
@@ -158,11 +184,14 @@ export function FinanceiroProtectedRoute({ children }: { children: ReactNode }) 
 }
 
 export function GuestRoute({ children }: { children: ReactNode }) {
-  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser, isLoading } = useAuth()
+  const { gestorUser, clinicaUser, ordenadorUser, financeiroUser, adminTeste, isLoading } = useAuth()
 
   if (isLoading) return <LoadingSpinner />
 
   // Login unificado: qualquer sessão ativa volta para o portal correspondente
+  if (adminTeste && !gestorUser && !clinicaUser && !ordenadorUser && !financeiroUser) {
+    return <Navigate to="/admin/setores" replace />
+  }
   if (gestorUser && canAccessGestorRoute(gestorUser.perfil)) {
     return <Navigate to="/gestor/dashboard" replace />
   }
@@ -184,7 +213,7 @@ export function GuestRoute({ children }: { children: ReactNode }) {
     return <Navigate to="/ordenador/timelines" replace />
   }
   if (financeiroUser && (canAccessFinanceiroRoute(financeiroUser.perfil) || userHasPerfil(financeiroUser, 'FINANCEIRO'))) {
-    return <Navigate to="/financeiro/pagamentos" replace />
+    return <Navigate to="/financeiro/timelines?etapa=DIV_MAT_FINANCAS" replace />
   }
 
   return <>{children}</>

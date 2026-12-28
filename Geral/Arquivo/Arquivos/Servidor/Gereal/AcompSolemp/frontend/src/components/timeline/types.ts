@@ -25,7 +25,6 @@ export interface TimelineNodeData {
    * Soma da coluna % A INDENIZAR — exibida nos cards Auditoria e IMH.
    */
   valorIndenizar: number | null
-  indenizacaoImh?: import('@/utils/pedidoIndenizacaoImh').PedidoIndenizacaoImh | null
   /** Empenho formatado como `NE (número)` — setor Empenhado. */
   empenhoExibicao: string | null
   observacaoResumo: string | null

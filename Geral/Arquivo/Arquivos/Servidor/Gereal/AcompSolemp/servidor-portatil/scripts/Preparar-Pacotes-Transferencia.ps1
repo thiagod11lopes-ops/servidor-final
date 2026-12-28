@@ -160,7 +160,7 @@ $cfgLines = @(
   ("FRONTEND_DIR={0}" -f $feDir)
   ''
   'DASHBOARD_USER=supabase'
-  'DASHBOARD_PASSWORD=this_password_is_insecure_and_should_be_updated'
+  'DASHBOARD_PASSWORD='
   'IP_MODE=network'
   'IP_PERSIST=0'
 )

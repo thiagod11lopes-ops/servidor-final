@@ -79,7 +79,14 @@ agg AS (
           SELECT jsonb_object_agg(pl.clinica_id, pl.data)
           FROM public.planilhas_livres pl
           WHERE pl.tenant_id = b.tenant_id
-        ), COALESCE(b.payload->'planilhasLivres', '{}'::jsonb))
+        ), COALESCE(b.payload->'planilhasLivres', '{}'::jsonb)),
+        'auditoria', COALESCE((SELECT jsonb_agg(au.data ORDER BY au.updated_at) FROM public.auditoria au WHERE au.tenant_id = b.tenant_id), '[]'::jsonb),
+        'medicamentosPrecos', COALESCE((SELECT jsonb_agg(mp.data ORDER BY mp.updated_at) FROM public.medicamentos_precos mp WHERE mp.tenant_id = b.tenant_id), '[]'::jsonb),
+        'consumoPlanilha', COALESCE((
+          SELECT jsonb_object_agg(cp.clinica_id, cp.data)
+          FROM public.consumo_planilha cp
+          WHERE cp.tenant_id = b.tenant_id
+        ), COALESCE(b.payload->'consumoPlanilha', '{}'::jsonb))
       ) AS hydrated
     FROM base b
   )

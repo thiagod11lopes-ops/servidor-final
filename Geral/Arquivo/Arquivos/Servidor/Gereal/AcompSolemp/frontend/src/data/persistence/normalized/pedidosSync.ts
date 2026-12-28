@@ -11,7 +11,8 @@ import {
   markDomainWritten,
   registerGuardResetHook,
 } from '@/data/persistence/normalized/domainSync'
-import { saveRowsWithRev } from '@/data/persistence/normalized/rowRevSync'
+import { getKnownRow, saveRowsWithRev } from '@/data/persistence/normalized/rowRevSync'
+import { restaurarEtapasPedidoConcluido } from '@/utils/pedidoConcluidoSync'
 import { clearSyncConflict, markSyncConflict } from '@/utils/syncConflictStatus'
 import { jsonSignature } from '@/utils/fastHash'
 
@@ -139,11 +140,15 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
   const escopo = await pedidosDaClinicaLogada(getSupabaseClient(), data)
   const fullResync = Date.now() - lastFullPedidosSyncAt > FULL_RESYNC_MS
   const changedPedidos: Array<{ key: string; sig: string; row: Pedido }> = []
-  for (const pedido of escopo.pedidos) {
-    if (!pedido?.id) continue
+  const concluidosCorrigidos = new Map<string, Pedido>()
+  for (const original of escopo.pedidos) {
+    if (!original?.id) continue
+    const conhecido = getKnownRow(tenantId, 'pedidos', original.id)?.data as Pedido | undefined
+    const pedido = restaurarEtapasPedidoConcluido(original, conhecido)
+    if (pedido !== original) concluidosCorrigidos.set(pedido.id, pedido)
     const key = `${tenantId}:p:${pedido.id}`
     const sig = jsonSignature(pedido)
-    if (fullResync || confirmedRowSigs.get(key) !== sig) {
+    if (fullResync || pedido !== original || confirmedRowSigs.get(key) !== sig) {
       changedPedidos.push({ key, sig, row: pedido })
     }
   }
@@ -199,6 +204,12 @@ export async function dualWritePedidos(data: AppData): Promise<void> {
     }
     confirmRows(changedPedidos, changedPedidos.map((i) => i.row.id), pedidosOut)
     confirmRows(changedEnvio, changedEnvio.map((i) => i.id), envioOut)
+
+    for (const [id, corrigido] of concluidosCorrigidos) {
+      if (!pedidosOut.confirmed.has(id)) continue
+      const atual = pedidosOut.merged.get(id) as Pedido | undefined
+      pedidosOut.merged.set(id, atual ?? corrigido)
+    }
 
     if (pedidosOut.merged.size > 0 || envioOut.merged.size > 0) {
       const { applyMergedRows } = await import('@/data/persistence/normalized/mergedRowsApply')

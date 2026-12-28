@@ -109,6 +109,8 @@ interface PlanilhaEditSectionProps {
   columnsTelaInteira?: number
   /** Ordem dos campos em tela inteira: [índice original, largura em tela grande, largura em tela média]. */
   layoutTelaInteira?: ReadonlyArray<readonly [number, number, number]>
+  /** Posições que ocupam a linha inteira em tablets. */
+  larguraTabletCompleta?: number[]
 }
 
 /** Bloco compacto de campos agrupados no modal de edição. */
@@ -118,6 +120,7 @@ export function PlanilhaEditSection({
   columns = 3,
   columnsTelaInteira,
   layoutTelaInteira,
+  larguraTabletCompleta,
 }: PlanilhaEditSectionProps) {
   const telaInteira = useContext(TelaInteiraContext)
   const layout = telaInteira ? layoutTelaInteira : undefined
@@ -133,7 +136,7 @@ export function PlanilhaEditSection({
   const larguraTotal = Object.fromEntries(
     (layout ?? [])
       .map((item, pos) => ({ item, pos }))
-      .filter(({ item }) => item[1] === 60)
+      .filter(({ item, pos }) => item[1] === 60 || larguraTabletCompleta?.includes(pos))
       .map(({ pos }) => [
         `& > .MuiFormControl-root:nth-of-type(${pos + 1})`,
         { gridColumn: '1 / -1' },

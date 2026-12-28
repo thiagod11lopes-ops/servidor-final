@@ -82,6 +82,7 @@ try {
   Ensure-RestantesSchema
   Ensure-AppStateScopedWriteSchema
   Ensure-WipeTenantDataSchema
+  Ensure-DeletePedidoIndividualSchema
 } catch {
   Write-Host ("Aviso: schema AcompOPMS nao aplicado: {0}" -f $_.Exception.Message)
 }

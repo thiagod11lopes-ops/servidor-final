@@ -86,8 +86,7 @@ export function UsuariosTab() {
       ) : null}
 
       <Alert severity="info" sx={{ mb: 2 }}>
-        Os cadastros exibidos são os setores registrados no Dashboard do servidor. Inclusões e
-        exclusões são feitas lá (Cadastro).
+        Esta lista é só consulta. O cadastro de usuário é feito pelo Admin ou direto no servidor.
       </Alert>
 
       <Paper sx={{ p: 2, borderRadius: 3 }}>

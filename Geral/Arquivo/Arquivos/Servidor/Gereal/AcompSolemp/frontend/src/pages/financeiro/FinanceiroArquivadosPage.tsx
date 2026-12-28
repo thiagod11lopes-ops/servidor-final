@@ -1,15 +1,20 @@
-import { Box, Button, Paper, Typography, Alert } from '@mui/material'
-import ArchiveIcon from '@mui/icons-material/Archive'
+import { Button, Paper, Alert } from '@mui/material'
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import { PageHeader } from '@/components/common/PageHeader'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
-import { ProcessosArquivadosTable } from '@/components/workflow/ProcessosArquivadosTable'
+import { ArquivadosSetorConteudo } from '@/components/workflow/ArquivadosSetorConteudo'
 import { useProcessosArquivadosSetor } from '@/hooks/useProcessosArquivados'
+import { useFinanceiroAuth } from '@/contexts/AuthContext'
+import { abasArquivadosParaUsuario } from '@/utils/setorNav'
 
 export default function FinanceiroArquivadosPage() {
   const { navigatePortal } = usePortalPaths()
-  const { data: processos = [], isLoading } = useProcessosArquivadosSetor('DIV_MAT_FINANCAS')
+  const { user } = useFinanceiroAuth()
+  const abas = user ? abasArquivadosParaUsuario(user) : []
+  const { data: processos = [], isLoading } = useProcessosArquivadosSetor(
+    abas.map((aba) => aba.etapa),
+  )
 
   if (isLoading) return <LoadingSpinner />
 
@@ -25,28 +30,18 @@ export default function FinanceiroArquivadosPage() {
 
       <PageHeader
         title="Arquivados"
-        subtitle="Processos com pagamento registrado e arquivados pelo Financeiro"
+        subtitle="Processos arquivados pelos setores deste usuário"
       />
 
       <Paper sx={{ p: 2, borderRadius: 3 }}>
-        {processos.length === 0 ? (
-          <Box sx={{ textAlign: 'center', py: 4 }}>
-            <ArchiveIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
-            <Typography color="text.secondary">
-              Nenhum processo arquivado pelo Financeiro ainda.
-            </Typography>
-          </Box>
-        ) : (
-          <>
-            <Alert severity="info" sx={{ mb: 2 }}>
-              Pagamentos registrados são arquivados automaticamente nesta aba.
-            </Alert>
-            <ProcessosArquivadosTable
-              processos={processos}
-              emptyMessage="Nenhum processo arquivado."
-            />
-          </>
-        )}
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Documentos arquivados ao finalizar ou encaminhar processos para a próxima fase.
+        </Alert>
+        <ArquivadosSetorConteudo
+          abas={abas}
+          processos={processos}
+          emptyMessage="Nenhum processo arquivado neste setor ainda."
+        />
       </Paper>
     </>
   )

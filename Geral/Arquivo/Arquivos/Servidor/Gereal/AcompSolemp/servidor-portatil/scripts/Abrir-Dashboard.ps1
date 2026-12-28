@@ -15,7 +15,9 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Setores-Hnmd.ps1"
 . "$PSScriptRoot\Access-Audit.ps1"
 . "$PSScriptRoot\Dashboard-Auth.ps1"
+. "$PSScriptRoot\App-Session.ps1"
 . "$PSScriptRoot\Dashboard-ReadOnly.ps1"
+. "$PSScriptRoot\Atualizacao-Registro.ps1"
 
 $root = Get-ServidorRoot
 $webRoot = Join-Path $root 'dashboard'
@@ -53,6 +55,7 @@ $script:DashShared = [hashtable]::Synchronized(@{
     AuditEnsured  = $false
     GestorUsage   = [hashtable]::Synchronized(@{})
     ViewSessions  = [hashtable]::Synchronized(@{})
+    LoginListCache = [hashtable]::Synchronized(@{})
   })
 $script:DashboardRateBuckets = $script:DashShared.RateBuckets
 
@@ -425,6 +428,12 @@ try {
 } catch {
   Write-Host ("Auditoria de acessos: aviso - {0}" -f $_.Exception.Message)
 }
+try {
+  $regAtualizacao = Ensure-AtualizacaoRegistro
+  Write-Host ("Registro de atualizacao: {0}." -f $regAtualizacao.rotulo)
+} catch {
+  Write-Host ("Registro de atualizacao: aviso - {0}" -f $_.Exception.Message)
+}
 
 function Get-ContentType([string]$Path) {
   switch ([IO.Path]::GetExtension($Path).ToLowerInvariant()) {
@@ -453,7 +462,7 @@ function Send-Bytes([System.Net.HttpListenerResponse]$Res, [byte[]]$Bytes, [stri
   $Res.StatusCode = $Status
   $Res.ContentType = $ContentType
   $Res.Headers['Cache-Control'] = 'no-store'
-  if ($script:DashboardReadOnly) {
+  if ($script:DashboardViewEmbed) {
     $Res.Headers['Content-Security-Policy'] = "frame-ancestors 'self'"
     $Res.Headers['X-Content-Type-Options'] = 'nosniff'
   } else {
@@ -832,15 +841,15 @@ if (-not $NoBrowser) {
 # Concorrencia: o laco principal so aceita conexoes e despacha cada requisicao para um
 # RunspacePool. Metricas ficam em cache (recalculadas em segundo plano).
 # ---------------------------------------------------------------------------
-$script:DashboardPoolSize = 8
-$script:DashboardPoolWarmup = 4
+$script:DashboardPoolSize = 16
+$script:DashboardPoolWarmup = 8
 $script:DashboardInflight = New-Object System.Collections.ArrayList
 
 function Get-DashboardRequestLockKind([string]$Path, [string]$Method) {
   # Escritas que fazem ler-modificar-gravar nos cadastros ficam serializadas entre si.
   # GET, verify-access, check-nome, audit-access e metricas nao pegam trava.
   if ($Method -notin @('POST', 'PUT', 'DELETE')) { return 'none' }
-  if ($Path -match '^/api/(usuarios-hnmd|usuarios-hnmd/claim-password|setores-hnmd|gestor-reset-password|gestor-config|wipe-dados|restore-dados)$') {
+  if ($Path -match '^/api/(usuarios-hnmd|usuarios-hnmd/claim-password|setores-hnmd|gestor-reset-password|gestor-config|wipe-dados|restore-dados|instalar-atualizacao)$') {
     return 'data'
   }
   return 'none'
@@ -901,6 +910,109 @@ function Get-DashboardMetricsPayload {
   return $m
 }
 
+function Get-DashboardServidorFinalRoot {
+  $dir = Get-ServidorRoot
+  while ($dir) {
+    if (Test-Path -LiteralPath (Join-Path $dir 'Instalar-Servidor-AcompOPMS.exe')) { return $dir }
+    if ((Split-Path -Leaf $dir) -eq 'Servidor-final') { return $dir }
+    $parent = Split-Path -Parent $dir
+    if (-not $parent -or $parent -eq $dir) { break }
+    $dir = $parent
+  }
+  throw 'Nao encontrei a pasta Servidor-final para instalar a atualizacao.'
+}
+
+function Invoke-DashboardAtualizacaoExe {
+  param(
+    [Parameter(Mandatory = $true)][string]$ExePath,
+    [Parameter(Mandatory = $true)][string[]]$Argumentos
+  )
+  $id = [guid]::NewGuid().ToString('N')
+  $out = Join-Path $env:TEMP ("acomp-atualizacao-dash-$id.out")
+  $err = Join-Path $env:TEMP ("acomp-atualizacao-dash-$id.err")
+  try {
+    $quoted = @($Argumentos | ForEach-Object { Quote-ProcessArg $_ })
+    $p = Start-Process -FilePath $ExePath -ArgumentList $quoted -Wait -PassThru -NoNewWindow `
+      -RedirectStandardOutput $out -RedirectStandardError $err
+    $texto = ''
+    if (Test-Path -LiteralPath $out) { $texto += [System.IO.File]::ReadAllText($out) }
+    if (Test-Path -LiteralPath $err) { $texto += [System.IO.File]::ReadAllText($err) }
+    return @{
+      exitCode = [int]$p.ExitCode
+      texto    = $texto.Trim()
+    }
+  } finally {
+    Remove-Item -LiteralPath $out, $err -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Invoke-DashboardInstalarAtualizacao {
+  param(
+    [string]$FileName,
+    [string]$ContentBase64
+  )
+
+  $nome = [string]$FileName
+  if (-not $nome -or $nome -notmatch '\.exe$') {
+    throw 'Selecione o executavel da atualizacao.'
+  }
+  if (-not $ContentBase64) {
+    throw 'O executavel da atualizacao nao chegou ao servidor.'
+  }
+
+  try {
+    $bytes = [Convert]::FromBase64String($ContentBase64)
+  } catch {
+    throw 'Nao foi possivel ler o executavel enviado.'
+  }
+  if ($bytes.Length -lt 2 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+    throw 'Selecione o executavel da atualizacao.'
+  }
+  if ($bytes.Length -gt 150MB) {
+    throw 'O executavel da atualizacao e grande demais.'
+  }
+
+  $exePath = Join-Path $env:TEMP ('Atualizacao-AcompOPMS-' + [guid]::NewGuid().ToString('N') + '.exe')
+  [System.IO.File]::WriteAllBytes($exePath, $bytes)
+  try {
+    $check = Invoke-DashboardAtualizacaoExe -ExePath $exePath -Argumentos @('/verificar', '/quiet')
+    if ($check.exitCode -ne 0 -or $check.texto -notmatch 'Atualizacao\s+(\d+(?:\.\d+)?)') {
+      $detalhe = $check.texto
+      if (-not $detalhe) { $detalhe = 'O arquivo nao e o executavel de atualizacao do AcompOPMS.' }
+      throw $detalhe
+    }
+    $numero = Normalize-AtualizacaoNumero $Matches[1]
+    $registro = Ensure-AtualizacaoRegistro
+    $esperado = Get-ProximaAtualizacaoNumero $registro.atual
+    if ($numero -ne $esperado) {
+      throw ("A atualizacao precisa ser o numero {0}. O servidor esta na atualizacao {1}." -f $esperado, $registro.atual)
+    }
+
+    $raiz = Get-DashboardServidorFinalRoot
+    $install = Invoke-DashboardAtualizacaoExe -ExePath $exePath -Argumentos @(
+      '/quiet',
+      ('/raiz=' + $raiz),
+      '/sem-reinicio-dashboard'
+    )
+    if ($install.exitCode -ne 0) {
+      $detalhe = $install.texto
+      if (-not $detalhe) { $detalhe = 'A instalacao da atualizacao nao foi concluida.' }
+      throw $detalhe
+    }
+
+    $depois = Ensure-AtualizacaoRegistro
+    return @{
+      ok                  = $true
+      numero              = [string]$depois.atual
+      rotulo              = [string]$depois.rotulo
+      message             = ("Atualizacao {0} instalada." -f $depois.atual)
+      reiniciarDashboard  = $true
+    }
+  } finally {
+    Remove-Item -LiteralPath $exePath -Force -ErrorAction SilentlyContinue
+  }
+}
+
 function New-DashboardRunspaceBootstrap {
   $sq = { param($s) "'" + ([string]$s).Replace("'", "''") + "'" }
   $sb = New-Object System.Text.StringBuilder
@@ -909,7 +1021,7 @@ function New-DashboardRunspaceBootstrap {
   [void]$sb.AppendLine('  $ErrorActionPreference = ''Stop''')
   # O Add-Type do LogonUser ja foi carregado neste processo (tipo e global ao AppDomain).
   [void]$sb.AppendLine('  $script:DashboardAuthLoaded = $true')
-  foreach ($m in @('_common', 'Coletar-Metricas-Dashboard', 'Resolver-Check-Dashboard', 'Gestor-Config', 'Usuarios-Hnmd', 'Setores-Hnmd', 'Access-Audit', 'Dashboard-Auth', 'Dashboard-ReadOnly')) {
+  foreach ($m in @('_common', 'Coletar-Metricas-Dashboard', 'Resolver-Check-Dashboard', 'Gestor-Config', 'Usuarios-Hnmd', 'Setores-Hnmd', 'Access-Audit', 'Dashboard-Auth', 'App-Session', 'Dashboard-ReadOnly', 'Atualizacao-Registro')) {
     [void]$sb.AppendLine('  . ' + (& $sq (Join-Path $script:ScriptsDir ($m + '.ps1'))))
   }
   # Segredo da sessao e limite de taxa compartilhados: o cookie vale em qualquer runspace.
@@ -990,7 +1102,10 @@ $script:HandleDashboardRequest = {
 
 
       $script:DashboardReadOnly = $false
+      $script:DashboardViewEmbed = $false
+      $script:DashboardViewAdmin = $false
       if ($path -ceq '/painel-servidor' -or $path.StartsWith('/painel-servidor/', [StringComparison]::Ordinal)) {
+        $script:DashboardViewEmbed = $true
         $script:DashboardReadOnly = $true
         $path = $path.Substring('/painel-servidor'.Length)
         if (-not $path -or $path -eq '/') { $path = '/index.html' }
@@ -1025,7 +1140,7 @@ $script:HandleDashboardRequest = {
           if ($createdView.status -ne 200) {
             if ($oldViewToken) { $script:ViewSessions.Remove($oldViewToken) }
             Set-ViewCookie $req $res
-            $viewError = if ($createdView.status -eq 403) { 'Apenas o Gestor pode visualizar o painel do servidor.' } else { 'Sessao do Gestor expirada. Entre novamente no sistema.' }
+            $viewError = if ($createdView.status -eq 403) { 'Apenas o Admin pode abrir o painel do servidor.' } else { 'Sessao do Admin expirada. Entre novamente no sistema.' }
             Send-Text $res (@{ error = $viewError } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' ([int]$createdView.status)
             return
           }
@@ -1035,21 +1150,42 @@ $script:HandleDashboardRequest = {
           return
         }
 
-        if ($viewMethod -cne 'GET') {
-          Send-Text $res '{"ok":false,"error":"Modo somente visualizacao: alteracoes nao permitidas.","code":"dashboard_read_only"}' 'application/json; charset=utf-8' 403
-          return
-        }
-        if (-not (Get-ViewSession $req)) {
+        $viewSess = Get-ViewSession $req
+        if (-not $viewSess) {
           if ($path -ceq '/index.html') {
-            Send-Text $res '<!DOCTYPE html><html lang="pt-BR"><meta charset="UTF-8"><title>Servidor</title><p>Abra o painel pelo menu Servidor do Portal do Gestor.</p><a href="/gestor/servidor" target="_top">Ir para o Portal do Gestor</a></html>' 'text/html; charset=utf-8' 401
+            Send-Text $res '<!DOCTYPE html><html lang="pt-BR"><meta charset="UTF-8"><title>Servidor</title><p>Abra o painel pelo acesso do Admin.</p><a href="/gestor/servidor" target="_top">Ir para o painel do servidor</a></html>' 'text/html; charset=utf-8' 401
           } else {
-            Send-Text $res '{"ok":false,"error":"Sessao do Gestor expirada.","code":"dashboard_auth_required"}' 'application/json; charset=utf-8' 401
+            Send-Text $res '{"ok":false,"error":"Sessao do painel expirada.","code":"dashboard_auth_required"}' 'application/json; charset=utf-8' 401
           }
           return
         }
-        if (-not (Test-ViewAllowedRead $path)) {
-          Send-Text $res '{"ok":false,"error":"Recurso indisponivel no modo somente visualizacao.","code":"dashboard_read_only"}' 'application/json; charset=utf-8' 403
-          return
+        if ($viewSess.fullAccess) {
+          $script:DashboardViewAdmin = $true
+          $script:DashboardReadOnly = $false
+          if ($viewMethod -notin @('GET', 'HEAD', 'OPTIONS')) {
+            $origin = [string]$req.Headers['Origin']
+            if ($origin) {
+              $originOk = $false
+              try {
+                $originUri = [Uri]$origin
+                $requestHost = ([string]$req.Headers['Host']) -replace ':\d+$', ''
+                $originOk = $originUri.Host -eq $requestHost
+              } catch { }
+              if (-not $originOk) {
+                Send-Text $res '{"ok":false,"error":"Origem nao autorizada."}' 'application/json; charset=utf-8' 403
+                return
+              }
+            }
+          }
+        } else {
+          if ($viewMethod -cne 'GET') {
+            Send-Text $res '{"ok":false,"error":"Modo somente visualizacao: alteracoes nao permitidas.","code":"dashboard_read_only"}' 'application/json; charset=utf-8' 403
+            return
+          }
+          if (-not (Test-ViewAllowedRead $path)) {
+            Send-Text $res '{"ok":false,"error":"Recurso indisponivel no modo somente visualizacao.","code":"dashboard_read_only"}' 'application/json; charset=utf-8' 403
+            return
+          }
         }
       }
       if ($req.HttpMethod -eq 'OPTIONS') {
@@ -1072,6 +1208,12 @@ $script:HandleDashboardRequest = {
 
       if ($path -eq '/api/dashboard-login' -and $req.HttpMethod -eq 'POST') {
         try {
+          $loginIp = Get-DashboardClientIp $req
+          if (-not (Test-DashboardRateLimit -Key "dash-login:$loginIp" -Max 8 -WindowSec 600)) {
+            $res.Headers['Retry-After'] = '600'
+            Send-Text $res '{"ok":false,"error":"Muitas tentativas. Aguarde alguns minutos."}' 'application/json; charset=utf-8' 429
+            return
+          }
           $body = Read-RequestBody $req | ConvertFrom-Json
           $check = Test-WindowsAdminCredentials -UserName ([string]$body.username) -Password ([string]$body.password)
           if (-not $check.ok) {
@@ -1097,7 +1239,7 @@ $script:HandleDashboardRequest = {
       }
 
       $authPath = if ($rawPath -eq '/') { '/index.html' } else { $path }
-      $isPublic = $script:DashboardReadOnly -or (Test-DashboardPublicPath -Path $authPath -Method $req.HttpMethod)
+      $isPublic = $script:DashboardViewEmbed -or (Test-DashboardPublicPath -Path $authPath -Method $req.HttpMethod)
       if (-not $isPublic) {
         $sess = Test-DashboardSession $req
         if (-not $sess) {
@@ -1203,6 +1345,38 @@ $script:HandleDashboardRequest = {
 
       if ($path -eq '/api/health') {
         Send-Text $res '{"ok":true}' 'application/json; charset=utf-8'
+        return
+      }
+
+      if ($path -eq '/api/atualizacao' -and $req.HttpMethod -eq 'GET') {
+        try {
+          $registro = Ensure-AtualizacaoRegistro
+          Send-Text $res (($registro | ConvertTo-Json -Depth 6 -Compress)) 'application/json; charset=utf-8'
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
+        return
+      }
+
+      if ($path -eq '/api/instalar-atualizacao' -and $req.HttpMethod -eq 'POST') {
+        try {
+          $bodyRaw = Read-RequestBody $req
+          $body = $null
+          if ($bodyRaw) { $body = $bodyRaw | ConvertFrom-Json }
+          $result = Invoke-DashboardInstalarAtualizacao `
+            -FileName ([string]$body.fileName) `
+            -ContentBase64 ([string]$body.contentBase64)
+          Send-Text $res ($result | ConvertTo-Json -Compress -Depth 6) 'application/json; charset=utf-8'
+          if ($result.ok -and $result.reiniciarDashboard) {
+            Start-Sleep -Milliseconds 400
+            $dash = Join-Path $script:ScriptsDir 'Abrir-Dashboard.ps1'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList @(
+              '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-ProcessArg $dash), '-NoBrowser'
+            ) -WorkingDirectory $script:ScriptsDir -WindowStyle Hidden | Out-Null
+          }
+        } catch {
+          Send-Text $res (@{ ok = $false; error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 500
+        }
         return
       }
 
@@ -1386,6 +1560,12 @@ $script:HandleDashboardRequest = {
 
       if ($path -eq '/api/usuarios-hnmd/verify-access' -and $req.HttpMethod -eq 'POST') {
         try {
+          $accessIp = Get-DashboardClientIp $req
+          if (-not (Test-DashboardRateLimit -Key "access-code:$accessIp" -Max 8 -WindowSec 600)) {
+            $res.Headers['Retry-After'] = '600'
+            Send-Text $res '{"error":"Muitas tentativas. Aguarde alguns minutos."}' 'application/json; charset=utf-8' 429
+            return
+          }
           . "$PSScriptRoot\Usuarios-Hnmd.ps1"
           $body = Read-RequestBody $req | ConvertFrom-Json
           $verified = Test-UsuarioHnmdAccessCode -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode)
@@ -1398,6 +1578,12 @@ $script:HandleDashboardRequest = {
 
       if ($path -eq '/api/usuarios-hnmd/claim-password' -and $req.HttpMethod -eq 'POST') {
         try {
+          $claimIp = Get-DashboardClientIp $req
+          if (-not (Test-DashboardRateLimit -Key "claim-password:$claimIp" -Max 5 -WindowSec 900)) {
+            $res.Headers['Retry-After'] = '900'
+            Send-Text $res '{"error":"Muitas tentativas. Aguarde alguns minutos."}' 'application/json; charset=utf-8' 429
+            return
+          }
           . "$PSScriptRoot\Usuarios-Hnmd.ps1"
           $body = Read-RequestBody $req | ConvertFrom-Json
           $claimed = Claim-UsuarioHnmdPassword -Codigo ([string]$body.codigo) -AccessCode ([string]$body.accessCode) -Password ([string]$body.password) -NomeGuerra ([string]$body.nomeGuerra)
@@ -1414,6 +1600,7 @@ $script:HandleDashboardRequest = {
               -ClientIp (Get-DashboardClientIp $req) `
               -UserAgent ([string]$req.UserAgent))
           } catch { }
+          if ($script:DashShared.LoginListCache) { $script:DashShared.LoginListCache.Clear() }
           Send-Text $res ($claimed | ConvertTo-Json -Depth 5 -Compress) 'application/json; charset=utf-8'
         } catch {
           Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
@@ -1427,11 +1614,28 @@ $script:HandleDashboardRequest = {
             . "$PSScriptRoot\Usuarios-Hnmd.ps1"
             # Nao roda Ensure-UsuariosHnmdAuthAccounts aqui: faz N chamadas ao Auth
             # e deixa a aba Cadastro do AcompOPMS extremamente lenta.
-            # GET e publico (login/bate-papo do app via gateway). Sem sessao de admin do
-            # Dashboard a lista sai sem accessCode/authEmail/createdAt/passwordMask.
-            $adminSession = [bool]($script:DashboardReadOnly -or (Test-DashboardSession $req))
-            $lists = if ($adminSession) { Get-UsuariosHnmdLists } else { Get-UsuariosHnmdLists -Public }
-            Send-Text $res ($lists | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
+            # Sem sessao, a lista fica no minimo do login. Com sessao do app, o bate-papo
+            # recebe userId. A sessao de admin do Dashboard continua vendo o cadastro completo.
+            $adminSession = [bool]($script:DashboardViewEmbed -or (Test-DashboardSession $req))
+            $appSession = Test-AppRequestSession $req
+            $cacheKey = if ($adminSession) { 'admin' } elseif ($appSession) { 'public' } else { 'login' }
+            $cache = $script:DashShared.LoginListCache
+            $cached = $null
+            if ($cache -and $cache.ContainsKey($cacheKey)) { $cached = $cache[$cacheKey] }
+            if ($cached -and $cached.json -and ((Get-Date) - [datetime]$cached.at).TotalSeconds -lt 5) {
+              Send-Text $res ([string]$cached.json) 'application/json; charset=utf-8'
+              return
+            }
+            $lists = if ($adminSession) {
+              Get-UsuariosHnmdLists
+            } elseif ($appSession) {
+              Get-UsuariosHnmdLists -Public
+            } else {
+              Get-UsuariosHnmdLists -LoginOnly
+            }
+            $json = $lists | ConvertTo-Json -Depth 6 -Compress
+            if ($cache) { $cache[$cacheKey] = @{ at = Get-Date; json = $json } }
+            Send-Text $res $json 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{
                 gestorCodigo = ''
@@ -1466,6 +1670,7 @@ $script:HandleDashboardRequest = {
               if (-not $password) { $detailReg = "$detailReg; token gerado" }
               [void](Add-AccessAuditEvent -Event 'user_register' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailReg -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
             } catch { }
+            if ($script:DashShared.LoginListCache) { $script:DashShared.LoginListCache.Clear() }
             Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
@@ -1498,6 +1703,7 @@ $script:HandleDashboardRequest = {
               if ($confirmMulti) { $detailUpd = "$detailUpd; multi-setor confirmado" }
               [void](Add-AccessAuditEvent -Event 'user_update' -Codigo $codigo -SetorNome $setorNome -PessoaNome $nome -Success $true -Detail $detailUpd -ClientIp ([string]$req.RemoteEndPoint.Address) -UserAgent ([string]$req.UserAgent))
             } catch { }
+            if ($script:DashShared.LoginListCache) { $script:DashShared.LoginListCache.Clear() }
             Send-Text $res ($saved | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
@@ -1524,6 +1730,7 @@ $script:HandleDashboardRequest = {
                 -ClientIp ([string]$req.RemoteEndPoint.Address) `
                 -UserAgent ([string]$req.UserAgent))
             } catch { }
+            if ($script:DashShared.LoginListCache) { $script:DashShared.LoginListCache.Clear() }
             Send-Text $res ((Get-UsuariosHnmdLists) | ConvertTo-Json -Depth 6 -Compress) 'application/json; charset=utf-8'
           } catch {
             Send-Text $res (@{ error = $_.Exception.Message } | ConvertTo-Json -Compress) 'application/json; charset=utf-8' 400
@@ -1574,25 +1781,37 @@ $script:HandleDashboardRequest = {
         }
         if ($req.HttpMethod -eq 'POST') {
           try {
-            # POST publico (o app registra login/logout): IP e user-agent vem da requisicao,
-            # nunca do corpo; limite de taxa por IP; campos de texto com tamanho maximo.
+            # Falha de login pode ser gravada sem sessao. Os demais eventos exigem sessao.
+            # IP e user-agent vem da requisicao, nunca do corpo.
             $auditIp = Get-DashboardClientIp $req
-            if (-not (Test-DashboardRateLimit -Key "audit:$auditIp" -Max 30 -WindowSec 60)) {
+            $body = Read-RequestBody $req | ConvertFrom-Json
+            if ($null -eq $body) { throw 'Corpo invalido.' }
+            $clip = { param($v, $n) $s = [string]$v; if ($s.Length -gt $n) { $s.Substring(0, $n) } else { $s } }
+            $eventName = (& $clip $body.event 40).Trim().ToLowerInvariant()
+            $hasSession = [bool](Test-AppRequestSession $req)
+            if (-not $hasSession -and $eventName -ne 'login_fail') {
+              Send-Text $res '{"error":"Sessao necessaria para gravar o registro de acesso."}' 'application/json; charset=utf-8' 401
+              return
+            }
+            $auditMax = if ($hasSession) { 30 } else { 12 }
+            if (-not (Test-DashboardRateLimit -Key "audit:$auditIp" -Max $auditMax -WindowSec 60)) {
               $res.Headers['Retry-After'] = '60'
               Send-Text $res '{"error":"Muitas requisicoes. Tente novamente em instantes."}' 'application/json; charset=utf-8' 429
               return
             }
-            $body = Read-RequestBody $req | ConvertFrom-Json
-            if ($null -eq $body) { throw 'Corpo invalido.' }
-            $clip = { param($v, $n) $s = [string]$v; if ($s.Length -gt $n) { $s.Substring(0, $n) } else { $s } }
+            $auditUserId = ''
+            if ($hasSession) { $auditUserId = & $clip $body.userId 40 }
+            $auditSuccess = $true
+            if ($eventName -eq 'login_fail') { $auditSuccess = $false }
+            elseif ($null -ne $body.success) { $auditSuccess = [bool]$body.success }
             $saved = Add-AccessAuditEvent `
-              -Event (& $clip $body.event 40) `
+              -Event $eventName `
               -Codigo (& $clip $body.codigo 40) `
               -SetorNome (& $clip $body.setorNome 200) `
               -PessoaNome (& $clip $body.pessoaNome 200) `
               -AuthEmail (& $clip $body.authEmail 200) `
-              -UserId (& $clip $body.userId 40) `
-              -Success ($(if ($null -eq $body.success) { $true } else { [bool]$body.success })) `
+              -UserId $auditUserId `
+              -Success $auditSuccess `
               -Detail (& $clip $body.detail 400) `
               -ClientIp $auditIp `
               -UserAgent (& $clip $req.UserAgent 400)
@@ -1662,7 +1881,7 @@ $script:HandleDashboardRequest = {
         return
       }
       $bytes = [IO.File]::ReadAllBytes($file)
-      if ($script:DashboardReadOnly) { $bytes = ConvertTo-ViewFile $path $bytes }
+      if ($script:DashboardViewEmbed) { $bytes = ConvertTo-ViewFile $path $bytes }
       Send-Bytes $res $bytes (Get-ContentType $file)
     } catch {
       try { Send-Text $res $_.Exception.Message 'text/plain; charset=utf-8' 500 } catch { }

@@ -27,6 +27,7 @@ export type UsuarioHnmdPublico = {
   codigo: string
   setorNome: string
   isGestor: boolean
+  isAdmin: boolean
   funcoes: UsuarioHnmdFuncao[]
   hasPassword: boolean
   hasAccessCode: boolean
@@ -63,6 +64,7 @@ type UsuariosHnmdApiResponse = {
     codigo?: string
     setorNome?: string
     isGestor?: boolean
+    isAdmin?: boolean
     funcoes?: string[]
     tipos?: string[]
     hasPassword?: boolean
@@ -117,6 +119,7 @@ function mapRow(raw: NonNullable<UsuariosHnmdApiResponse['cadastrados']>[number]
     codigo,
     setorNome: String(raw.setorNome || '').trim(),
     isGestor: Boolean(raw.isGestor),
+    isAdmin: Boolean(raw.isAdmin) && !raw.isGestor,
     funcoes: normalizeFuncoes(raw.funcoes ?? raw.tipos),
     hasPassword,
     hasAccessCode: hasAccessCode && !hasPassword,
@@ -145,6 +148,21 @@ export function mapHnmdPublicoToUser(row: UsuarioHnmdPublico): User | null {
       email: row.authEmail || hnmdToAuthEmail(row.codigo),
       perfil: 'GESTOR',
       perfis: ['GESTOR'],
+      clinicaId: null,
+      setorNome: row.setorNome || null,
+      ativo: true,
+    }
+  }
+  if (row.isAdmin) {
+    return {
+      id: row.userId,
+      nome: nomeGuerra,
+      posto: row.postoGraduacao,
+      graduacao: '',
+      login: row.codigo,
+      email: row.authEmail || hnmdToAuthEmail(row.codigo),
+      perfil: 'ADMINISTRADOR',
+      perfis: ['ADMINISTRADOR'],
       clinicaId: null,
       setorNome: row.setorNome || null,
       ativo: true,
@@ -213,6 +231,7 @@ function writeDurableHnmdDirectory(rows: UsuarioHnmdPublico[]): void {
 function sortHnmdRows(rows: UsuarioHnmdPublico[]): UsuarioHnmdPublico[] {
   return [...rows].sort((a, b) => {
     if (a.isGestor !== b.isGestor) return a.isGestor ? -1 : 1
+    if (a.isAdmin !== b.isAdmin) return a.isAdmin ? -1 : 1
     return a.codigo.localeCompare(b.codigo, 'pt-BR', { numeric: true })
   })
 }
@@ -221,6 +240,17 @@ function sortHnmdRows(rows: UsuarioHnmdPublico[]): UsuarioHnmdPublico[] {
 export function invalidateUsuariosHnmdCache(): void {
   hnmdCache = null
   hnmdInflight = null
+}
+
+async function usuariosHnmdAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const { getSupabaseClient } = await import('@/supabase/client')
+    const { data } = await getSupabaseClient().auth.getSession()
+    const token = data.session?.access_token
+    return token ? { Authorization: `Bearer ${token}` } : {}
+  } catch {
+    return {}
+  }
 }
 
 async function fetchUsuariosHnmdRaw(force = false): Promise<UsuarioHnmdPublico[]> {
@@ -232,7 +262,10 @@ async function fetchUsuariosHnmdRaw(force = false): Promise<UsuarioHnmdPublico[]
 
   hnmdInflight = (async () => {
     try {
-      const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
+      const res = await fetch('/api/usuarios-hnmd', {
+        cache: 'no-store',
+        headers: await usuariosHnmdAuthHeaders(),
+      })
       if (!res.ok) {
         throw new Error('Não foi possível carregar os cadastros do servidor.')
       }
@@ -274,10 +307,10 @@ async function fetchUsuariosHnmdRaw(force = false): Promise<UsuarioHnmdPublico[]
   }
 }
 
-/** Lista usuários do servidor para a aba Cadastro do login (exceto gestor). */
+/** Lista usuários do servidor para a aba Cadastro do login (exceto gestor e admin). */
 export async function fetchUsuariosHnmdExcetoGestor(): Promise<UsuarioHnmdPublico[]> {
   const rows = await fetchUsuariosHnmdRaw()
-  return rows.filter((u) => !u.isGestor)
+  return rows.filter((u) => !u.isGestor && !u.isAdmin)
 }
 
 /** Lista completa (gestor + setores) para o select de login. */
@@ -290,7 +323,10 @@ export async function fetchUsuariosHnmdLoginOptions(): Promise<UsuarioHnmdPublic
  * Usado para autorizar login/sessão (falha se o servidor estiver inacessível).
  */
 export async function fetchUsuariosHnmdLive(): Promise<UsuarioHnmdPublico[]> {
-  const res = await fetch('/api/usuarios-hnmd', { cache: 'no-store' })
+  const res = await fetch('/api/usuarios-hnmd', {
+    cache: 'no-store',
+    headers: await usuariosHnmdAuthHeaders(),
+  })
   if (!res.ok) {
     throw new Error('Não foi possível consultar os cadastros do servidor.')
   }
@@ -365,6 +401,7 @@ export type VerifyAccessResult = {
   postoGraduacao: string
   setorNome: string
   isGestor: boolean
+  isAdmin: boolean
   funcoes: UsuarioHnmdFuncao[]
   needsPassword: boolean
 }
@@ -392,6 +429,7 @@ export async function verifyHnmdAccessCode(
     postoGraduacao: String(data.postoGraduacao || ''),
     setorNome: String(data.setorNome || ''),
     isGestor: Boolean(data.isGestor),
+    isAdmin: Boolean(data.isAdmin) && !data.isGestor,
     funcoes: normalizeFuncoes(data.funcoes),
     needsPassword: data.needsPassword !== false,
   }
@@ -406,6 +444,7 @@ export type ClaimPasswordResult = {
   postoGraduacao: string
   setorNome: string
   isGestor: boolean
+  isAdmin: boolean
   funcoes: UsuarioHnmdFuncao[]
   userId: string
 }
@@ -434,6 +473,7 @@ export async function claimHnmdPassword(
     postoGraduacao: String(data.postoGraduacao || ''),
     setorNome: String(data.setorNome || ''),
     isGestor: Boolean(data.isGestor),
+    isAdmin: Boolean(data.isAdmin) && !data.isGestor,
     funcoes: normalizeFuncoes(data.funcoes),
     userId: String(data.userId || ''),
   }

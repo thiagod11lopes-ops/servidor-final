@@ -1,5 +1,6 @@
 # Gera um pacote .zip para levar o servidor para outro PC.
-# Inclui: dados do Postgres (volumes), .env do Supabase, config.env, server-config.
+# Inclui: dados do Postgres (volumes), arquivos do Storage, cadastro de acesso
+# do servidor, .env do Supabase, config.env, server-config.
 # Uso: .\Backup-Servidor.ps1
 
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,24 @@ New-Item -ItemType Directory -Force -Path $destData | Out-Null
 robocopy $dataSrc $destData /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
 # robocopy exit codes 0-7 are success-ish
 if ($LASTEXITCODE -ge 8) { throw "robocopy falhou ($LASTEXITCODE)" }
+
+$storageSrc = Join-Path $dockerDir 'volumes\storage'
+$destStorage = Join-Path $work 'supabase-storage'
+New-Item -ItemType Directory -Force -Path $destStorage | Out-Null
+if (Test-Path $storageSrc) {
+  Write-Host '==> Copiando arquivos do Storage...'
+  robocopy $storageSrc $destStorage /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "robocopy do Storage falhou ($LASTEXITCODE)" }
+}
+
+$stateSrc = Join-Path $root 'state'
+if (Test-Path $stateSrc) {
+  Write-Host '==> Copiando cadastro de acesso do servidor...'
+  $destState = Join-Path $work 'state'
+  New-Item -ItemType Directory -Force -Path $destState | Out-Null
+  robocopy $stateSrc $destState /E /NFL /NDL /NJH /NJS /nc /ns /np | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "robocopy do cadastro de acesso falhou ($LASTEXITCODE)" }
+}
 
 $supabaseEnv = Join-Path $dockerDir '.env'
 if (Test-Path $supabaseEnv) {

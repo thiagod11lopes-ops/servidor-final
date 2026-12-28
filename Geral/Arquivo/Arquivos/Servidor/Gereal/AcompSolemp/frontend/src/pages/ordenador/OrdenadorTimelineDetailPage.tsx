@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useParams, useSearchParams } from 'react-router-dom'
+import { useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { usePortalPaths } from '@/contexts/DemoRouteContext'
 import {
   Alert,
@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   Paper,
   Typography,
@@ -50,18 +51,46 @@ import { buildImhPlanilhaFromConsumo } from '@/utils/imhPlanilhaTemplate'
 import { listarDestinosDevolucaoPlanilha, type DestinoDevolucaoPlanilha } from '@/utils/devolverPlanilha'
 import type { PedidoPlanilhaEnvioState } from '@/types'
 import { userHasPerfil } from '@/utils/userPerfis'
-import { etapasNavPermitidas } from '@/utils/setorNav'
+import { etapaFocoNav, pathArquivadosDoPortal, pathTimelinesDoPortal } from '@/utils/setorNav'
 import { PlanilhaChecklistAvisoModal } from '@/components/ordenador/PlanilhaChecklistAvisoModal'
 import {
   PLANILHA_CHECKLIST_INFO,
   linhasDoChecklist,
   type PlanilhaChecklistTipo,
 } from '@/utils/planilhaChecklist'
+import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
+
+function formatoPlanilhaDaEtapa(
+  chave: string,
+  planilha: PedidoPlanilhaEnvioState,
+): 'imh' | 'divMaterial' | 'controleSolemp' {
+  if (
+    chave === 'DIV_MAT_AUDITORIA' ||
+    chave === 'DIV_MAT_CONTABILIDADE_IMH' ||
+    chave === 'DIV_MAT_INDENIZADO'
+  ) {
+    if (
+      planilha.imhAbaLinhas?.length ||
+      planilha.imhMedicamentoLinhas?.length ||
+      planilha.linhas?.length
+    ) {
+      return 'imh'
+    }
+  }
+  if (planilha.divMaterialLinhas?.length) return 'divMaterial'
+  if (chave === 'DIV_MAT_CONFECCAO_SOLEMP' || chave === 'DIV_MAT_FINANCAS') {
+    return 'controleSolemp'
+  }
+  return 'imh'
+}
 
 export default function OrdenadorTimelineDetailPage() {
   const { id = '' } = useParams()
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const { navigatePortal } = usePortalPaths()
+  const timelinesPath = pathTimelinesDoPortal(location.pathname)
+  const arquivadosPath = pathArquivadosDoPortal(location.pathname)
   const { user } = useOrdenadorAuth()
   const { data: pedido, isLoading } = useOrdenadorPedido(id)
   const { data: etapas = [] } = useWorkflowEtapas()
@@ -70,6 +99,11 @@ export default function OrdenadorTimelineDetailPage() {
   const envioProgress = useEnvioProgress()
   const [auditoriaOpen, setAuditoriaOpen] = useState(false)
   const [planilhaOpen, setPlanilhaOpen] = useState(false)
+  const [visualizacao, setVisualizacao] = useState<{
+    chave: string
+    concluida: boolean
+    planilha: PedidoPlanilhaEnvioState | null
+  } | null>(null)
   const [devolverOpen, setDevolverOpen] = useState(false)
   const [planilhaRecebida, setPlanilhaRecebida] = useState(false)
   const [planilhaRecebidaConfeccao, setPlanilhaRecebidaConfeccao] = useState(false)
@@ -83,11 +117,18 @@ export default function OrdenadorTimelineDetailPage() {
   const [mensagemFluxoEncerrado, setMensagemFluxoEncerrado] = useState<string | null>(null)
   const [envioErro, setEnvioErro] = useState<string | null>(null)
   const perfilLabel = user ? getRoleLabel(user.perfil) : 'Setor'
+  const etapasAtivasLabel = useMemo(() => {
+    if (!pedido) return ''
+    const ids = pedido.etapasAtivasIds?.length ? pedido.etapasAtivasIds : [pedido.etapaAtualId]
+    const nomes = ids
+      .map((id) => etapas.find((etapa) => etapa.id === id)?.nome)
+      .filter((nome): nome is string => Boolean(nome))
+    if (nomes.length > 0) return nomes.join(' · ')
+    return pedido.etapaAtual?.nome || ''
+  }, [pedido, etapas])
   const isConfeccao = Boolean(user && userHasPerfil(user, 'CONFECCAO_SOLEMP'))
-  const etapasPermitidas = user ? etapasNavPermitidas(user) : []
   const etapaFocoParam = searchParams.get('etapa')
-  const etapaFoco =
-    etapaFocoParam && etapasPermitidas.includes(etapaFocoParam) ? etapaFocoParam : null
+  const etapaFoco = user ? etapaFocoNav(user, etapaFocoParam) : null
   const chavesArquivo = etapaFoco
     ? [etapaFoco]
     : user
@@ -96,12 +137,11 @@ export default function OrdenadorTimelineDetailPage() {
   const { data: processosArquivados = [] } = useProcessosArquivadosSetor(chavesArquivo)
   const chavePendente = useMemo(() => {
     if (!user || !pedido) return null
-    // Aba do menu (?etapa=): prioriza aquele setor no fluxo paralelo (Auditoria + Confecção).
-    if (
-      etapaFoco &&
-      pedidoPendenteParaChave(pedido, etapas, etapaFoco, processosArquivados)
-    ) {
-      return etapaFoco
+    // Aba do menu: só age no setor selecionado; não “pula” para outro setor pendente em paralelo.
+    if (etapaFoco) {
+      return pedidoPendenteParaChave(pedido, etapas, etapaFoco, processosArquivados)
+        ? etapaFoco
+        : null
     }
     return chavePendenteParaPerfil(
       pedido,
@@ -111,13 +151,29 @@ export default function OrdenadorTimelineDetailPage() {
       user,
     )
   }, [user, pedido, etapas, processosArquivados, etapaFoco])
-  const chavePerfil = chavePendente ?? (user ? PERFIL_PARA_CHAVE_ETAPA[user.perfil] : null)
+  const planilhaCabecalhoPedido = useMemo(() => {
+    if (!pedido) {
+      return { solempNumero: null as string | null, notaFiscalNumero: null as string | null }
+    }
+    return {
+      solempNumero: pedido.solemp?.numero?.trim() || null,
+      notaFiscalNumero: pedido.notaFiscal?.numero?.trim() || null,
+    }
+  }, [pedido])
+  const consultaEmpenhado = etapaFoco === 'DIV_MAT_EMPENHADO'
+  const consultaIndenizado = etapaFoco === 'DIV_MAT_INDENIZADO'
+  const chavePerfil = consultaEmpenhado
+    ? 'DIV_MAT_EMPENHADO'
+    : consultaIndenizado
+      ? 'DIV_MAT_INDENIZADO'
+      : (chavePendente ?? (user ? PERFIL_PARA_CHAVE_ETAPA[user.perfil] : null))
+  const mostrarValorIndenizar = etapaExibeValorIndenizar(etapaFoco ?? chavePerfil)
   const etapaPerfil = etapas.find((e) => e.chave === chavePerfil)
   const isAuditoria = chavePendente === 'DIV_MAT_AUDITORIA'
   const isContabilidade = chavePendente === 'DIV_MAT_CONTABILIDADE_IMH'
   const isConfeccaoEtapa = chavePendente === 'DIV_MAT_CONFECCAO_SOLEMP'
   const isRascunhoEtapa = chavePendente === 'DIV_MAT_FINANCAS'
-  const isEmpenhadoEtapa = chavePendente === 'DIV_MAT_EMPENHADO'
+  const isEmpenhadoEtapa = consultaEmpenhado || chavePendente === 'DIV_MAT_EMPENHADO'
 
   const solempDefaults = useMemo(() => {
     if (!pedido) {
@@ -149,7 +205,7 @@ export default function OrdenadorTimelineDetailPage() {
 
   const preferFormatoPlanilha = useMemo(() => {
     // Auditoria / Contabilidade: IMH exatamente como enviada pela clínica.
-    if (isAuditoria || isContabilidade) {
+    if (isAuditoria || isContabilidade || consultaIndenizado) {
       if (
         planilhaEnvio?.imhAbaLinhas?.length ||
         planilhaEnvio?.imhMedicamentoLinhas?.length ||
@@ -171,6 +227,7 @@ export default function OrdenadorTimelineDetailPage() {
     isConfeccaoEtapa,
     isRascunhoEtapa,
     isEmpenhadoEtapa,
+    consultaIndenizado,
     planilhaEnvio,
   ])
 
@@ -244,7 +301,6 @@ export default function OrdenadorTimelineDetailPage() {
     tipo: PlanilhaChecklistTipo
     pendentes: number
     total: number
-    seguir: () => void
   } | null>(null)
   const pedidoIdChecklist = pedido?.id
   const envioEmChecklist = planilhaEnvio?.enviadoEm
@@ -281,7 +337,7 @@ export default function OrdenadorTimelineDetailPage() {
     return (
       <Box>
         <Typography>Processo não encontrado ou sem pendência para o seu perfil.</Typography>
-        <Button onClick={() => navigatePortal('/ordenador/timelines')} sx={{ mt: 2 }}>
+        <Button onClick={() => navigatePortal(timelinesPath)} sx={{ mt: 2 }}>
           Voltar
         </Button>
       </Box>
@@ -294,7 +350,7 @@ export default function OrdenadorTimelineDetailPage() {
     setContabilidadeOpen(false)
     setConfeccaoOpen(false)
     setEmpenhoOpen(false)
-    navigatePortal('/ordenador/arquivados')
+    navigatePortal(arquivadosPath)
   }
 
   const alertEnvioErro = (error: unknown) => {
@@ -352,7 +408,7 @@ export default function OrdenadorTimelineDetailPage() {
       handleAbrirEnvioConfeccao()
       return
     }
-    if (isConfeccao && isRascunhoEtapa) {
+    if (isRascunhoEtapa) {
       handleAbrirEnvioRascunho()
       return
     }
@@ -401,6 +457,10 @@ export default function OrdenadorTimelineDetailPage() {
       window.alert('Receba a planilha antes de enviar. Clique em Receber Planilha primeiro.')
       return
     }
+    if (checklistInfo && checklistInfo.ids.some((id) => !auditadas.has(id))) {
+      verificarChecklistAntesDeEnviar('auditoria', auditadas, () => undefined)
+      return
+    }
     envioProgress.start()
     assinar.mutate(
       { pedidoId: pedido.id, anotacoes },
@@ -409,7 +469,7 @@ export default function OrdenadorTimelineDetailPage() {
           pedidoPlanilhaEnvioService.markEncaminhadaImh(pedido.id)
           setAuditoriaOpen(false)
           await envioProgress.finish()
-          navigatePortal('/ordenador/arquivados')
+          navigatePortal(arquivadosPath)
         },
         onError: alertEnvioErro,
       },
@@ -459,7 +519,11 @@ export default function OrdenadorTimelineDetailPage() {
         onSuccess: () => {
           setDevolverOpen(false)
           setPlanilhaOpen(false)
-          navigatePortal('/ordenador/timelines')
+          navigatePortal(
+            etapaFoco
+              ? `${timelinesPath}?etapa=${encodeURIComponent(etapaFoco)}`
+              : timelinesPath,
+          )
         },
       },
     )
@@ -472,7 +536,7 @@ export default function OrdenadorTimelineDetailPage() {
     pedidoPlanilhaEnvioService.setChecklist(pedido.id, checklistTipo, [...next])
   }
 
-  /** Avisa (sem bloquear de vez) quando há linhas sem marca no checklist do setor. */
+  /** Bloqueia o envio quando há linhas sem marca no checklist do setor. */
   const verificarChecklistAntesDeEnviar = (
     tipo: PlanilhaChecklistTipo,
     marcados: Set<string>,
@@ -487,7 +551,9 @@ export default function OrdenadorTimelineDetailPage() {
       seguir()
       return
     }
-    setAvisoChecklist({ tipo, pendentes, total: checklistInfo.ids.length, seguir })
+    setAuditoriaOpen(false)
+    setContabilidadeOpen(false)
+    setAvisoChecklist({ tipo, pendentes, total: checklistInfo.ids.length })
   }
 
   const handleEncaminharImh = () => {
@@ -511,6 +577,10 @@ export default function OrdenadorTimelineDetailPage() {
       : undefined
 
   const handleConfirmarContabilidade = (anotacoes: string) => {
+    if (checklistInfo && checklistInfo.ids.some((id) => !indenizadas.has(id))) {
+      verificarChecklistAntesDeEnviar('indenizacao', indenizadas, () => undefined)
+      return
+    }
     envioProgress.start()
     assinar.mutate(
       { pedidoId: pedido.id, anotacoes },
@@ -518,7 +588,7 @@ export default function OrdenadorTimelineDetailPage() {
         onSuccess: async () => {
           setContabilidadeOpen(false)
           await envioProgress.finish()
-          navigatePortal('/ordenador/arquivados')
+          navigatePortal(arquivadosPath)
         },
         onError: alertEnvioErro,
       },
@@ -547,13 +617,14 @@ export default function OrdenadorTimelineDetailPage() {
   }
 
   const modalAberto =
-    auditoriaOpen || planilhaOpen || contabilidadeOpen || confeccaoOpen || empenhoOpen
+    Boolean(visualizacao) || auditoriaOpen || planilhaOpen || contabilidadeOpen || confeccaoOpen || empenhoOpen
 
   const planilhaTitle = (() => {
     if (isContabilidade) return `IMH — Planilha ${pedido.numero}`
     if (isConfeccaoEtapa) return `Confecção de Solemp — Div. de Material ${pedido.numero}`
     if (isRascunhoEtapa) return `Aguardando NE — Div. de Material ${pedido.numero}`
     if (isEmpenhadoEtapa) return `Empenhado — Div. de Material ${pedido.numero}`
+    if (consultaIndenizado) return `Indenizado — Planilha ${pedido.numero}`
     if (isConfeccao) return `Cadeia Solemp — Div. de Material ${pedido.numero}`
     return undefined
   })()
@@ -566,8 +637,8 @@ export default function OrdenadorTimelineDetailPage() {
         onClick={() =>
           navigatePortal(
             etapaFoco
-              ? `/ordenador/timelines?etapa=${encodeURIComponent(etapaFoco)}`
-              : '/ordenador/timelines',
+              ? `${timelinesPath}?etapa=${encodeURIComponent(etapaFoco)}`
+              : timelinesPath,
           )
         }
         sx={{ mt: { xs: -1, md: -2 }, mb: 0, px: 0.5, minHeight: 28, py: 0 }}
@@ -576,9 +647,9 @@ export default function OrdenadorTimelineDetailPage() {
       </Button>
 
       <PageHeader
-        title={`${perfilLabel} — ${pedido.numero}`}
+        title={`${etapasAtivasLabel || perfilLabel} — ${pedido.numero}`}
         titleVariant="h6"
-        subtitle={`${pedido.clinica.nome} · ${pedido.empresa.nomeFantasia}`}
+        subtitle={`${perfilLabel} · ${pedido.clinica.nome} · ${pedido.empresa.nomeFantasia}`}
         dense
       />
 
@@ -600,7 +671,7 @@ export default function OrdenadorTimelineDetailPage() {
         }}
       >
         <Chip
-          label={pedido.concluido ? 'Concluído' : (etapaPerfil?.nome ?? pedido.etapaAtual.nome)}
+          label={pedido.concluido ? 'Concluído' : (etapasAtivasLabel || etapaPerfil?.nome || pedido.etapaAtual.nome)}
           color="warning"
           size="small"
           sx={{ fontWeight: 700 }}
@@ -612,7 +683,9 @@ export default function OrdenadorTimelineDetailPage() {
           <Typography variant="body2" sx={{ fontWeight: 700 }}>
             {formatCurrency(pedido.valor)}
           </Typography>
-          <PedidoValorIndenizado pedido={pedido} variant="text" />
+          {mostrarValorIndenizar ? (
+            <PedidoValorIndenizado pedido={pedido} variant="text" />
+          ) : null}
         </Box>
         <Typography variant="body2" color="text.secondary">
           Solicitado em {formatDate(pedido.dataSolicitacao)}
@@ -628,7 +701,7 @@ export default function OrdenadorTimelineDetailPage() {
             sx={{ fontWeight: 700, ml: { xs: 0, sm: 'auto' } }}
           />
         )}
-        {pedido.solemp && pedido.solemp.valor != null && (
+        {mostrarValorIndenizar && pedido.solemp && pedido.solemp.valor != null && (
           <PedidoValorIndenizado pedido={pedido} />
         )}
       </Paper>
@@ -642,20 +715,14 @@ export default function OrdenadorTimelineDetailPage() {
             processosArquivados={processosArquivados}
             etapaFoco={etapaFoco}
             onAssinar={handleAssinar}
-            onEnviarConfeccao={
-              isConfeccaoEtapa || isConfeccao ? handleAbrirEnvioConfeccao : undefined
-            }
-            onEnviarRascunho={
-              isConfeccao && (isRascunhoEtapa || Boolean(etapaFoco === 'DIV_MAT_FINANCAS'))
-                ? handleAbrirEnvioRascunho
-                : undefined
-            }
+            onEnviarConfeccao={isConfeccaoEtapa ? handleAbrirEnvioConfeccao : undefined}
+            onEnviarRascunho={isRascunhoEtapa ? handleAbrirEnvioRascunho : undefined}
             assinando={assinar.isPending && !modalAberto}
             onReceberPlanilha={isAuditoria ? handleReceberPlanilha : undefined}
             onReceberPlanilhaConfeccao={
-              isConfeccaoEtapa || isConfeccao ? handleReceberPlanilhaConfeccao : undefined
+              isConfeccaoEtapa ? handleReceberPlanilhaConfeccao : undefined
             }
-            onReceberPlanilhaRascunho={isConfeccao ? handleReceberPlanilhaRascunho : undefined}
+            onReceberPlanilhaRascunho={isRascunhoEtapa ? handleReceberPlanilhaRascunho : undefined}
             onEncaminharImh={isAuditoria ? handleEncaminharImh : undefined}
             planilhaRecebida={planilhaRecebida}
             planilhaRecebidaConfeccao={planilhaRecebidaConfeccao}
@@ -668,7 +735,13 @@ export default function OrdenadorTimelineDetailPage() {
             mensagemFluxoEncerrado={mensagemFluxoEncerrado}
             acaoAuditar={isAuditoria ? acaoChecklistTimeline : undefined}
             acaoIndenizar={isContabilidade ? acaoChecklistTimeline : undefined}
-            onVerPlanilha={() => setPlanilhaOpen(true)}
+            onVerPlanilha={(chave, concluida) =>
+              setVisualizacao({
+                chave,
+                concluida,
+                planilha: pedidoPlanilhaEnvioService.getForPedido(pedido.id) ?? planilhaEnvio,
+              })
+            }
           />
         }
       />
@@ -677,17 +750,54 @@ export default function OrdenadorTimelineDetailPage() {
           variant="contained"
           color="primary"
           sx={{ mt: 2 }}
-          onClick={() => navigatePortal('/ordenador/arquivados')}
+          onClick={() => navigatePortal(arquivadosPath)}
         >
           Ver arquivados
         </Button>
       )}
+
+      {visualizacao?.planilha ? (
+        <AuditoriaPlanilhaModal
+          open
+          pedidoNumero={pedido.numero}
+          planilha={visualizacao.planilha}
+          preferFormato={formatoPlanilhaDaEtapa(visualizacao.chave, visualizacao.planilha)}
+          solempNumero={planilhaCabecalhoPedido.solempNumero}
+          notaFiscalNumero={planilhaCabecalhoPedido.notaFiscalNumero}
+          title={`${etapas.find((e) => e.chave === visualizacao.chave)?.nome ?? 'Setor'} — Planilha ${pedido.numero}`}
+          onClose={() => setVisualizacao(null)}
+          onDevolver={
+            consultaEmpenhado ||
+            consultaIndenizado ||
+            (!visualizacao.concluida && visualizacao.chave === chavePendente)
+              ? () => {
+                  setVisualizacao(null)
+                  handleAbrirDevolver()
+                }
+              : undefined
+          }
+        />
+      ) : null}
+      <Dialog
+        open={Boolean(visualizacao && !visualizacao.planilha)}
+        onClose={() => setVisualizacao(null)}
+      >
+        <DialogTitle>Planilha indisponível</DialogTitle>
+        <DialogContent>
+          <DialogContentText>Nenhuma planilha foi encontrada para este processo.</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setVisualizacao(null)}>Fechar</Button>
+        </DialogActions>
+      </Dialog>
 
       <AuditoriaPlanilhaModal
         open={planilhaOpen}
         pedidoNumero={pedido.numero}
         planilha={planilhaEnvio}
         preferFormato={preferFormatoPlanilha}
+        solempNumero={planilhaCabecalhoPedido.solempNumero}
+        notaFiscalNumero={planilhaCabecalhoPedido.notaFiscalNumero}
         title={planilhaTitle}
         onClose={() => setPlanilhaOpen(false)}
         onDevolver={handleAbrirDevolver}
@@ -709,11 +819,6 @@ export default function OrdenadorTimelineDetailPage() {
           onConferir={() => {
             setAvisoChecklist(null)
             setPlanilhaOpen(true)
-          }}
-          onEnviarMesmoAssim={() => {
-            const { seguir } = avisoChecklist
-            setAvisoChecklist(null)
-            seguir()
           }}
         />
       ) : null}
@@ -780,7 +885,13 @@ export default function OrdenadorTimelineDetailPage() {
             onClick={() => {
               const conflito = Boolean(envioErro?.includes('alterado por outra pessoa'))
               setEnvioErro(null)
-              if (conflito) navigatePortal('/ordenador/timelines')
+              if (conflito) {
+                navigatePortal(
+                  etapaFoco
+                    ? `${timelinesPath}?etapa=${encodeURIComponent(etapaFoco)}`
+                    : timelinesPath,
+                )
+              }
             }}
           >
             OK

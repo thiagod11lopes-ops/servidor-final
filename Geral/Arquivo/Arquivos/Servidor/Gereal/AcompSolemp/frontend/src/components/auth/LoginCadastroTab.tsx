@@ -68,7 +68,7 @@ export function LoginCadastroTab() {
   if (rows.length === 0) {
     return (
       <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>
-        Nenhum setor cadastrado no servidor. Inclua usuários no Dashboard (exceto o gestor).
+        Nenhum usuário cadastrado. O cadastro é feito pelo Admin ou direto no servidor.
       </Typography>
     )
   }

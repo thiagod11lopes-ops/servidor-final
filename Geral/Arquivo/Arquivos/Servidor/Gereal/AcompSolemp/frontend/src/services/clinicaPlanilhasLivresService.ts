@@ -1,4 +1,10 @@
-import { loadAppData, peekPlanilhaLivresSlice, savePlanilhasLivresSlices } from '@/mocks/seed'
+import {
+  loadAppData,
+  peekAppDataCache,
+  peekPlanilhaLivresSlice,
+  savePlanilhasLivresSlices,
+} from '@/mocks/seed'
+import { liberarPlanilhaLivre, linhasLiberadasDaClinica } from '@/utils/exclusaoIndividual'
 import { isCloudAppDataSync } from '@/config/dataSource'
 import type { AppData, ClinicaPlanilhasLivresState } from '@/types'
 import {
@@ -148,6 +154,15 @@ function aplicarAbaAtivaLocal(
   if (!abaId || abaId === state.abaAtivaId) return state
   if (!state.abas.some((aba) => aba.id === abaId)) return state
   return { ...state, abaAtivaId: abaId }
+}
+
+function liberarExcluidas(
+  clinicaId: string,
+  state: ClinicaPlanilhasLivresState,
+): ClinicaPlanilhasLivresState {
+  const data = peekAppDataCache()
+  if (!data?.pedidosExclusoes) return state
+  return liberarPlanilhaLivre(state, linhasLiberadasDaClinica(data, clinicaId))
 }
 
 function rememberSticky(
@@ -329,7 +344,7 @@ export const clinicaPlanilhasLivresService = {
       }
     }
 
-    return aplicarAbaAtivaLocal(clinicaId, richer)
+    return aplicarAbaAtivaLocal(clinicaId, liberarExcluidas(clinicaId, richer))
   },
 
   /**
@@ -395,7 +410,7 @@ export const clinicaPlanilhasLivresService = {
     options?: { allowEmptyOverwrite?: boolean },
   ): ClinicaPlanilhasLivresState {
     flushPendingPlanilhaWrites()
-    const next = normalizeState(state, modo)
+    const next = liberarExcluidas(clinicaId, normalizeState(state, modo))
     if (abaAtivaMemoria.has(clinicaId) || temAbaAtivaLocal(clinicaId)) {
       gravarAbaAtivaLocal(clinicaId, next.abaAtivaId)
     }
@@ -500,7 +515,7 @@ export const clinicaPlanilhasLivresService = {
       )
       const remoteRaw = merged.planilhasLivres?.[clinicaId]
       if (!remoteRaw) return aplicarAbaAtivaLocal(clinicaId, local)
-      const richer = normalizeState(remoteRaw, modo)
+      const richer = liberarExcluidas(clinicaId, normalizeState(remoteRaw, modo))
       if (planilhasLivresContentScore(richer) > 0) {
         rememberSticky(clinicaId, richer)
         writePlanilhasLivresBackup(clinicaId, richer)

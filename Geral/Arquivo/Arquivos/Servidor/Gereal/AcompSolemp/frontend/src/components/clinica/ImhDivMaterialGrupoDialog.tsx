@@ -336,6 +336,94 @@ function distribuirCampos(campos: Campo[], max: number): number[] {
   })
 }
 
+const GRUPOS_CAMPOS: string[][] = [
+  ['nomeUsuario', 'nomePaciente', 'nip', 'nipDiv', 'vinculo', 'nipTitular'],
+  [
+    'clinica',
+    'numeroCp',
+    'data',
+    'dataProcedimento',
+    'valorUnit',
+    'quantidade',
+    'valorTotal',
+    'valorTotalDiv',
+    'pctIndenizar',
+    'valorTotalIndenizar',
+  ],
+  ['fornecedor', 'cnpj', 'modalidadeLicitatoria', 'uasg', 'nupModalidade', 'numeroItem', 'nupSigad'],
+  ['mapa', 'valeSala', 'vigencia'],
+]
+const ORDEM_CAMPOS = GRUPOS_CAMPOS.flat()
+
+const ehCampoNome = (campo: Campo) =>
+  campo.id === 'nomeUsuario' || campo.id === 'nomePaciente'
+
+function grupoDoCampo(campo: Campo): number {
+  const index = GRUPOS_CAMPOS.findIndex((grupo) => grupo.includes(campo.id))
+  return index < 0 ? GRUPOS_CAMPOS.length : index
+}
+
+function distribuirComNome(campos: Campo[], max: number, anteriores: number[]): number[] {
+  const n = campos.length
+  if (n === 0) return []
+  const peso = (campo: Campo) => (ehCampoNome(campo) ? 2 : 1)
+  const melhor: { custo: number; larguras: number[] }[] = Array.from(
+    { length: n + 1 },
+    () => ({ custo: Infinity, larguras: [] }),
+  )
+  melhor[0] = { custo: 0, larguras: [] }
+
+  for (let fim = 1; fim <= n; fim++) {
+    for (let inicio = 0; inicio < fim; inicio++) {
+      const linha = campos.slice(inicio, fim)
+      const total = linha.reduce((soma, campo) => soma + peso(campo), 0)
+      if (total > max && linha.length > 1) continue
+
+      let custo = max >= 6 ? 10 : 18
+      if (linha.length === 1 && n > 1) custo += 30
+      custo +=
+        (new Set(linha.map(grupoDoCampo)).size - 1) * (max >= 6 ? 5 : 3)
+      if (fim < n) {
+        if (grupoDoCampo(campos[fim - 1]) === grupoDoCampo(campos[fim])) custo += 2
+        if (
+          campos[fim - 1].id === 'pctIndenizar' &&
+          campos[fim].id === 'valorTotalIndenizar'
+        ) {
+          custo += 1000
+        }
+      }
+
+      const larguras = linha.map((campo) => Math.floor((60 * peso(campo)) / total))
+      let restante = 60 - larguras.reduce((soma, largura) => soma + largura, 0)
+      const ordemResto = linha
+        .map((campo, i) => ({
+          i,
+          resto: (60 * peso(campo)) / total - larguras[i],
+        }))
+        .sort((a, b) => b.resto - a.resto)
+      for (const { i } of ordemResto) {
+        if (restante <= 0) break
+        larguras[i]++
+        restante--
+      }
+
+      linha.forEach((campo, i) => {
+        if (!ehCampoNome(campo)) return
+        const desejado = Math.min(60, anteriores[inicio + i] * 2)
+        if (larguras[i] < desejado) custo += (desejado - larguras[i]) * 0.5
+        const limite = Math.max(30, desejado)
+        if (larguras[i] > limite && linha.length > 1) custo += larguras[i] - limite
+      })
+
+      const acumulado = melhor[inicio].custo + custo
+      if (acumulado < melhor[fim].custo) {
+        melhor[fim] = { custo: acumulado, larguras: [...melhor[inicio].larguras, ...larguras] }
+      }
+    }
+  }
+  return melhor[n].larguras
+}
+
 function nomesDasAbas(drafts: Draft[]): string[] {
   const usados = new Set<string>()
   return drafts.map((d) => {
@@ -503,26 +591,65 @@ export function ImhDivMaterialGrupoDialog({
 
   const renderSecao = (title: string, campos: Campo[], comum: boolean) => {
     if (campos.length === 0) return null
-    const ordenados = [
-      ...campos.filter((c) => c.multiline),
-      ...campos.filter((c) => !c.multiline),
-    ]
-    const naoMultiline = ordenados.filter((c) => !c.multiline)
-    const grandes = distribuirCampos(naoMultiline, 6)
-    const medias = distribuirCampos(naoMultiline, 4)
+    const originais = campos.filter((c) => !c.multiline)
+    const temNome = originais.some(ehCampoNome)
+    const naoMultiline = temNome
+      ? [...originais].sort((a, b) => {
+          const ia = ORDEM_CAMPOS.indexOf(a.id)
+          const ib = ORDEM_CAMPOS.indexOf(b.id)
+          return (ia < 0 ? ORDEM_CAMPOS.length : ia) - (ib < 0 ? ORDEM_CAMPOS.length : ib)
+        })
+      : originais
+    const ordenados = [...campos.filter((c) => c.multiline), ...naoMultiline]
+    const calcularLarguras = (max: number) => {
+      const anteriores = distribuirCampos(originais, max)
+      if (!temNome) return anteriores
+      return distribuirComNome(
+        naoMultiline,
+        max,
+        naoMultiline.map((campo) => anteriores[originais.indexOf(campo)]),
+      )
+    }
+    const grandes = calcularLarguras(6)
+    const medias = calcularLarguras(4)
     let pos = 0
     const layout = ordenados.map((c, i): readonly [number, number, number] => {
       if (c.multiline) return [i, 60, 60]
       const p = pos++
       return [i, grandes[p], medias[p]]
     })
+    const larguraTabletCompleta: number[] = []
+    if (temNome) {
+      let coluna = 0
+      ordenados.forEach((campo, i) => {
+        if (
+          campo.id === 'pctIndenizar' &&
+          ordenados[i + 1]?.id === 'valorTotalIndenizar' &&
+          coluna === 1 &&
+          i > 0
+        ) {
+          larguraTabletCompleta.push(i - 1)
+          coluna = 0
+        }
+        if (campo.multiline || ehCampoNome(campo)) {
+          larguraTabletCompleta.push(i)
+          coluna = 0
+        } else {
+          coluna = coluna === 0 ? 1 : 0
+        }
+      })
+    }
     const atual = drafts[comum ? 0 : ativo]
     const errosVisiveis = comum
       ? [...new Set(erros.flat())]
       : erros[ativo]
 
     return (
-      <PlanilhaEditSection title={title} layoutTelaInteira={layout}>
+      <PlanilhaEditSection
+        title={title}
+        layoutTelaInteira={layout}
+        larguraTabletCompleta={larguraTabletCompleta}
+      >
         {ordenados.map((campo) => {
           const invalido = (campo.erros ?? [campo.id]).some((e) =>
             errosVisiveis.some((erro) => erro === e),

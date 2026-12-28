@@ -53,9 +53,15 @@ async function insertViaRest(payload: Record<string, unknown>): Promise<boolean>
 
 async function insertViaDashboardApi(payload: AccessAuditPayload): Promise<boolean> {
   try {
+    const { data } = await getSupabaseClient().auth.getSession()
+    const token = data.session?.access_token
+    // Falha de login acontece antes da sessão. Os outros eventos continuam exigindo token.
+    if (!token && payload.event !== 'login_fail') return false
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    if (token) headers.Authorization = `Bearer ${token}`
     const res = await fetch('/api/audit-access', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         event: payload.event,
         codigo: payload.codigo || '',

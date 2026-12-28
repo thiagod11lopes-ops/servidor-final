@@ -541,7 +541,8 @@ function ImhMedicamentoPlanilhaPreviewInner({
               <PlanilhaExpandButton
                 expanded={expanded}
                 onToggle={() => setExpanded((v) => !v)}
-                labelExpand="Editar Planilha IMH medicamento"
+                labelExpand={!readOnly && onEditLinha ? 'Editar Planilha IMH medicamento' : 'Expandir Planilha'}
+                somenteLeitura={readOnly || !onEditLinha}
                 labelCollapse="Recolher planilha IMH medicamento"
               />
             </Box>

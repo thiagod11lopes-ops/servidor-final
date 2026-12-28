@@ -1,6 +1,6 @@
 import {
   getActiveDataSourceLabel,
-  useCloudAppDataSync,
+  isCloudAppDataSync,
   isSupabaseDataSource,
 } from '@/config/dataSource'
 import { getRepositories } from '@/data/repositories'
@@ -51,7 +51,7 @@ function discardDemoAndFictionalLocalData(): void {
 
   // Sem servidor, o seed fictício guardava os dados reais no backup.
   // Só restaura se o armazenamento real estiver vazio, para não sobrescrever dados atuais.
-  if (!useCloudAppDataSync() && fictionalWasActive && backupRaw && !realStored) {
+  if (!isCloudAppDataSync() && fictionalWasActive && backupRaw && !realStored) {
     try {
       replaceAppDataCache(JSON.parse(backupRaw) as AppData)
     } catch {
@@ -73,7 +73,7 @@ function discardDemoAndFictionalLocalData(): void {
 export async function initDataLayer(): Promise<void> {
   discardDemoAndFictionalLocalData()
 
-  if (!useCloudAppDataSync()) {
+  if (!isCloudAppDataSync()) {
     const { generateSeedData } = await import('@/mocks/localSeedData')
     setLocalSeedFactory(generateSeedData)
     initAppData()

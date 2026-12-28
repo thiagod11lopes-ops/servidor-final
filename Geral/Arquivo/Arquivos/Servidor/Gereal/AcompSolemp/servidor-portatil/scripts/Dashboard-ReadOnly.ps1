@@ -1,5 +1,7 @@
-# Painel do servidor somente para visualizacao pelo Gestor.
+# Painel do servidor no portal: Gestor somente visualiza; Admin tem acesso total.
 $script:DashboardReadOnly = $false
+$script:DashboardViewEmbed = $false
+$script:DashboardViewAdmin = $false
 $script:ViewSessions = @{}
 $script:ViewCookieName = 'acomp_dash_view'
 
@@ -23,20 +25,20 @@ function Set-ViewCookie($Req, $Res, [string]$Token = '') {
   $Res.Headers.Add('Set-Cookie', "$($script:ViewCookieName)=$Token; Path=/painel-servidor/; HttpOnly; SameSite=Strict; Max-Age=$age$secure")
 }
 
-function Test-ViewManager([string]$UserId, [string]$SessionId) {
+function Get-ViewManagerPerfil([string]$UserId, [string]$SessionId) {
   $uid = [guid]::Empty
   $sid = [guid]::Empty
-  if (-not [guid]::TryParse($UserId, [ref]$uid)) { return $false }
-  if (-not [guid]::TryParse($SessionId, [ref]$sid)) { return $false }
+  if (-not [guid]::TryParse($UserId, [ref]$uid)) { return '' }
+  if (-not [guid]::TryParse($SessionId, [ref]$sid)) { return '' }
 
   $sql = @"
-SELECT lower(u.email)
+SELECT lower(u.email) || '|' || upper(p.perfil)
 FROM public.profiles p
 JOIN auth.users u ON u.id = p.id
 JOIN auth.sessions s ON s.user_id = u.id
 WHERE p.id = '$($uid.ToString())'::uuid
   AND s.id = '$($sid.ToString())'::uuid
-  AND upper(p.perfil) IN ('GESTOR', 'ADMINISTRADOR')
+  AND upper(p.perfil) = 'ADMINISTRADOR'
   AND (s.not_after IS NULL OR s.not_after > now())
   AND (u.banned_until IS NULL OR u.banned_until > now())
   AND u.deleted_at IS NULL
@@ -52,22 +54,21 @@ WHERE p.id = '$($uid.ToString())'::uuid
   } finally {
     $ErrorActionPreference = $prev
   }
-  if ($code -ne 0) { throw 'Nao foi possivel verificar o acesso do Gestor.' }
-  $email = ([string]($lines | Where-Object { $_ } | Select-Object -First 1)).Trim().ToLowerInvariant()
-  if (-not $email) { return $false }
+  if ($code -ne 0) { throw 'Nao foi possivel verificar o acesso do Admin.' }
+  $first = $lines | Where-Object { $_ } | Select-Object -First 1
+  if ($null -eq $first -or [string]::IsNullOrWhiteSpace([string]$first)) { return '' }
+  $row = ([string]$first).Trim()
+  if (-not $row) { return '' }
+  $parts = $row.Split('|')
+  $email = ([string]$parts[0]).Trim().ToLowerInvariant()
+  $perfil = if ($parts.Length -gt 1) { ([string]$parts[1]).Trim().ToUpperInvariant() } else { '' }
+  if (-not $email) { return '' }
+  if ($perfil -eq 'ADMINISTRADOR') { return 'ADMINISTRADOR' }
+  return ''
+}
 
-  $cfgPath = Join-Path (Get-ServidorRoot) 'state\gestor-config.json'
-  if (Test-Path -LiteralPath $cfgPath) {
-    $cfg = Get-Content -LiteralPath $cfgPath -Raw -Encoding UTF8 | ConvertFrom-Json
-    $allowedEmail = ([string]$cfg.gestorEmail).Trim().ToLowerInvariant()
-    $allowedCode = Normalize-HnmdCodigo ([string]$cfg.gestorCodigo)
-    if ($allowedEmail -or $allowedCode) {
-      $matchesAllowed = $allowedEmail -and $email -eq $allowedEmail
-      if ($allowedCode -and $email -eq (Get-HnmdAuthEmail $allowedCode)) { $matchesAllowed = $true }
-      if (-not $matchesAllowed) { return $false }
-    }
-  }
-  return $true
+function Test-ViewManager([string]$UserId, [string]$SessionId) {
+  return [bool](Get-ViewManagerPerfil $UserId $SessionId)
 }
 
 function Get-ViewSession([System.Net.HttpListenerRequest]$Req) {
@@ -81,10 +82,13 @@ function Get-ViewSession([System.Net.HttpListenerRequest]$Req) {
   }
   if ($now -ge $s.checkAt) {
     try {
-      if (-not (Test-ViewManager $s.userId $s.sessionId)) {
+      $perfil = Get-ViewManagerPerfil $s.userId $s.sessionId
+      if (-not $perfil) {
         $script:ViewSessions.Remove($token)
         return $null
       }
+      $s.perfil = $perfil
+      $s.fullAccess = ($perfil -eq 'ADMINISTRADOR')
       $s.checkAt = $now.AddSeconds(15)
     } catch {
       return $null
@@ -117,7 +121,8 @@ function New-ViewSession([string]$AccessToken) {
   }
   $claims = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($part)) | ConvertFrom-Json
   if ([string]$claims.sub -ne [string]$user.id) { return @{ status = 401 } }
-  if (-not (Test-ViewManager ([string]$user.id) ([string]$claims.session_id))) {
+  $perfil = Get-ViewManagerPerfil ([string]$user.id) ([string]$claims.session_id)
+  if (-not $perfil) {
     return @{ status = 403 }
   }
 
@@ -133,6 +138,8 @@ function New-ViewSession([string]$AccessToken) {
   $script:ViewSessions[$token] = @{
     userId = [string]$user.id
     sessionId = [string]$claims.session_id
+    perfil = $perfil
+    fullAccess = ($perfil -eq 'ADMINISTRADOR')
     expires = $now.AddHours(8)
     checkAt = $now.AddSeconds(15)
   }
@@ -141,9 +148,9 @@ function New-ViewSession([string]$AccessToken) {
 
 function Test-ViewAllowedRead([string]$Path) {
   $allowed = @(
-    '/index.html', '/app.js', '/setores-hnmd.js', '/readonly.js', '/styles.css',
+    '/index.html', '/app.js', '/setores-hnmd.js', '/readonly.js', '/embed.js', '/styles.css',
     '/bg-forest.jpg', '/favicon.ico', '/favicon.png',
-    '/api/metrics', '/api/health', '/api/server', '/api/setores-hnmd',
+    '/api/metrics', '/api/health', '/api/server', '/api/atualizacao', '/api/setores-hnmd',
     '/api/usuarios-hnmd', '/api/audit-access', '/api/gestor-usage', '/api/dados-files'
   )
   if ($allowed -ccontains $Path) { return $true }
@@ -187,7 +194,8 @@ function ConvertTo-ViewFile([string]$Path, [byte[]]$Bytes) {
     $text = $text.Replace("url('/bg-forest.jpg", "url('/painel-servidor/bg-forest.jpg")
   } else {
     $text = [regex]::Replace($text, '(href|src)="/(styles\.css|setores-hnmd\.js|app\.js|tutorial/)', '$1="/painel-servidor/$2')
-    $text = $text.Replace('<script src="/painel-servidor/setores-hnmd.js', '<script src="/painel-servidor/readonly.js" defer></script>' + "`n    " + '<script src="/painel-servidor/setores-hnmd.js')
+    $boot = if ($script:DashboardViewAdmin) { '/painel-servidor/embed.js' } else { '/painel-servidor/readonly.js' }
+    $text = $text.Replace('<script src="/painel-servidor/setores-hnmd.js', ('<script src="' + $boot + '" defer></script>' + "`n    " + '<script src="/painel-servidor/setores-hnmd.js'))
   }
   return ,([Text.Encoding]::UTF8.GetBytes($text))
 }
