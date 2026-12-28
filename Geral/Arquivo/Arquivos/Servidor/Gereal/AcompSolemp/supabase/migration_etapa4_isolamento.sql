@@ -524,7 +524,7 @@ declare
   v_id text;
 begin
   if tg_table_name = 'auditoria'
-     and new.id = 'exclusao-' || coalesce(new.data->>'pedidoId', '')
+     and to_jsonb(new)->>'id' = 'exclusao-' || coalesce(new.data->>'pedidoId', '')
      and new.data->>'tipo' = 'exclusao_timeline' then
     return new;
   end if;
