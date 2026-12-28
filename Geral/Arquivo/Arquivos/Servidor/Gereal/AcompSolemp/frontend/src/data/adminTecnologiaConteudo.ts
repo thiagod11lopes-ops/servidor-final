@@ -289,13 +289,14 @@ export const ADMIN_TECNOLOGIA_ABAS: AdminDocAba[] = [
           'Essa regra vale na tela e no servidor. Senha fora da regra é recusada.',
           'No computador servidor, o painel também guarda uma cópia protegida pela DPAPI do Windows, no escopo LocalMachine. Essa cópia fica no próprio servidor e serve à administração local.',
           'A lista pública de login não mostra senha nem máscara de senha.',
-          'A recuperação de senha usa o fluxo de redefinição do Supabase Auth, com link de uso controlado.',
+          'A recuperação de senha gera um novo token de primeiro acesso. O usuário usa esse token para definir a senha nova.',
         ],
       },
       {
         titulo: 'Token de primeiro acesso',
         paragrafos: [
           'Enquanto o usuário ainda não definiu a senha, o servidor gera um token de primeiro acesso. Esse token não é o JWT da sessão. Ele só libera a criação da senha.',
+          'Na redefinição de senha, o administrador gera um novo token de primeiro acesso. O usuário informa esse token e define a senha nova.',
         ],
         itens: [
           'O token tem 8 caracteres, gerados pelo servidor com letras e números, sem caracteres fáceis de confundir.',
@@ -315,7 +316,7 @@ export const ADMIN_TECNOLOGIA_ABAS: AdminDocAba[] = [
           'O token de acesso vale 1 hora.',
           'O cliente Supabase guarda a sessão no navegador e renova o token automaticamente.',
           'Sem sessão válida, as telas internas voltam para a entrada.',
-          'A redefinição de senha por e-mail também usa token de acesso e token de renovação emitidos pelo GoTrue.',
+          'A redefinição de senha gera um novo token de primeiro acesso, usado só para definir a senha nova.',
         ],
       },
       {

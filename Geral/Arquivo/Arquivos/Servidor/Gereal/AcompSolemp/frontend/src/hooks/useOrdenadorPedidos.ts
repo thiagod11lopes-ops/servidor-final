@@ -16,7 +16,7 @@ export function ordenadorPedidosQueryOptions(userId: string | undefined) {
     queryFn: () => ordenadorService.listTimelines(userId!),
     enabled: Boolean(userId),
     staleTime: 30_000,
-    refetchOnMount: false as const,
+    refetchOnMount: 'always' as const,
     refetchOnWindowFocus: false as const,
     refetchInterval: ORDENADOR_SAFETY_POLL_MS,
   }
@@ -34,7 +34,7 @@ export function useOrdenadorPedido(id: string) {
     queryFn: () => ordenadorService.getById(id, user!.id),
     enabled: Boolean(id && user?.id),
     staleTime: 30_000,
-    refetchOnMount: false,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
     // Sem polling próprio: a lista já faz a verificação periódica e o evento invalida o detalhe.
     refetchInterval: false,

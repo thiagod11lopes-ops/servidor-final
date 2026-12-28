@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Box, Paper, Tab, Tabs, Typography, Alert } from '@mui/material'
 import ArchiveIcon from '@mui/icons-material/Archive'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -9,6 +10,7 @@ import { etapaArquivoMostraEmpenho } from '@/utils/processoArquivamento'
 import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
 
 export default function GestorArquivadosPage() {
+  const navigate = useNavigate()
   const { data: processos = [], isLoading } = useProcessosArquivadosGestor()
   const [aba, setAba] = useState(0)
 
@@ -75,6 +77,7 @@ export default function GestorArquivadosPage() {
                 etapaExibeValorIndenizar(processo.etapaChave),
               )}
               emptyMessage="Nenhum processo arquivado."
+              onAbrirTimeline={(processo) => navigate(`/gestor/timeline/${processo.pedidoId}`)}
             />
           </>
         )}

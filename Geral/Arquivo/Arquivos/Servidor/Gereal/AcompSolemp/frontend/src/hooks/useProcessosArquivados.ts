@@ -18,6 +18,7 @@ export function useProcessosArquivadosSetor(
         ? processoArquivadoService.listByEtapaChave(chaves[0])
         : processoArquivadoService.listByEtapaChaves(chaves),
     enabled: chaves.length > 0,
+    refetchOnMount: 'always',
   })
 }
 
@@ -25,5 +26,6 @@ export function useProcessosArquivadosGestor() {
   return useQuery({
     queryKey: ['processos-arquivados', 'gestor'],
     queryFn: () => processoArquivadoService.listAll(),
+    refetchOnMount: 'always',
   })
 }

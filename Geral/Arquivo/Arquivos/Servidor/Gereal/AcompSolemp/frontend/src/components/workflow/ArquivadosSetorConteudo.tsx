@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Box, Tab, Tabs, Typography } from '@mui/material'
 import ArchiveIcon from '@mui/icons-material/Archive'
 import type { ProcessoArquivado } from '@/types'
 import { ProcessosArquivadosTable } from '@/components/workflow/ProcessosArquivadosTable'
-import type { AbaArquivadosSetor } from '@/utils/setorNav'
+import { usePortalPaths } from '@/contexts/DemoRouteContext'
+import { pathTimelinesDoPortal, type AbaArquivadosSetor } from '@/utils/setorNav'
 import { etapaArquivoMostraEmpenho } from '@/utils/processoArquivamento'
 import { etapaExibeValorIndenizar } from '@/utils/pedidoIndenizacaoImh'
 
@@ -22,6 +24,9 @@ export function ArquivadosSetorConteudo({
   processos: ProcessoArquivado[]
   emptyMessage: string
 }) {
+  const { navigatePortal } = usePortalPaths()
+  const location = useLocation()
+  const timelinesPath = pathTimelinesDoPortal(location.pathname)
   const [aba, setAba] = useState(0)
   const variasAbas = abas.length > 1
   const abaAtual = variasAbas ? abas[Math.min(aba, abas.length - 1)] : abas[0]
@@ -62,6 +67,11 @@ export function ArquivadosSetorConteudo({
           showEmpenho={etapaArquivoMostraEmpenho(abaAtual?.etapa)}
           showNotaFiscal={abaAtual?.etapa === 'DIV_MAT_EMPENHADO'}
           showValorIndenizado={etapaExibeValorIndenizar(abaAtual?.etapa)}
+          onAbrirTimeline={(processo) =>
+            navigatePortal(
+              `${timelinesPath}/${processo.pedidoId}?etapa=${encodeURIComponent(processo.etapaChave)}`,
+            )
+          }
         />
       )}
     </>

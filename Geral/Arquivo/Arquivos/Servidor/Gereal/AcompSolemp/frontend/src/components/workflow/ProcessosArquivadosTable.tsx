@@ -24,6 +24,7 @@ interface ProcessosArquivadosTableProps {
   showEmpenho?: boolean
   showNotaFiscal?: boolean
   showValorIndenizado?: boolean
+  onAbrirTimeline?: (processo: ProcessoArquivado) => void
 }
 
 function ValorIndenizadoArquivoCell({
@@ -54,6 +55,7 @@ export function ProcessosArquivadosTable({
   showEmpenho = true,
   showNotaFiscal = false,
   showValorIndenizado = false,
+  onAbrirTimeline,
 }: ProcessosArquivadosTableProps) {
   const [planilhaOpen, setPlanilhaOpen] = useState(false)
   const [processoSelecionado, setProcessoSelecionado] = useState<ProcessoArquivado | null>(null)
@@ -169,28 +171,40 @@ export function ProcessosArquivadosTable({
       {
         id: 'acoes',
         header: 'Ações',
-        cell: ({ row }) =>
-          podeAbrirPlanilha(row.original) ? (
-            <Tooltip title="Abrir planilha arquivada">
+        cell: ({ row }) => (
+          <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+            {onAbrirTimeline ? (
               <Button
                 size="small"
-                variant="outlined"
-                onClick={() => {
-                  setProcessoSelecionado(row.original)
-                  setPlanilhaOpen(true)
-                }}
+                variant="contained"
+                onClick={() => onAbrirTimeline(row.original)}
               >
-                Ver planilha
+                Ver timeline
               </Button>
-            </Tooltip>
-          ) : (
-            <Chip label={row.original.arquivoNome} size="small" variant="outlined" />
-          ),
+            ) : null}
+            {podeAbrirPlanilha(row.original) ? (
+              <Tooltip title="Abrir planilha arquivada">
+                <Button
+                  size="small"
+                  variant="outlined"
+                  onClick={() => {
+                    setProcessoSelecionado(row.original)
+                    setPlanilhaOpen(true)
+                  }}
+                >
+                  Ver planilha
+                </Button>
+              </Tooltip>
+            ) : onAbrirTimeline ? null : (
+              <Chip label={row.original.arquivoNome} size="small" variant="outlined" />
+            )}
+          </Box>
+        ),
       },
     )
 
     return base
-  }, [showSetor, showEmpenho, showNotaFiscal, showValorIndenizado])
+  }, [showSetor, showEmpenho, showNotaFiscal, showValorIndenizado, onAbrirTimeline])
 
   return (
     <>

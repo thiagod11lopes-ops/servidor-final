@@ -125,6 +125,8 @@ export function getDemoHomeRouteForPerfil(perfil: UserRole): string {
 }
 
 export function getEtapasAtivasIds(pedido: Pedido): string[] {
+  // Processo concluído guarda a última etapa em etapaAtualId, mas a fila já está vazia.
+  if (pedido.concluido) return []
   if (pedido.etapasAtivasIds?.length) return pedido.etapasAtivasIds
   return pedido.etapaAtualId ? [pedido.etapaAtualId] : []
 }
